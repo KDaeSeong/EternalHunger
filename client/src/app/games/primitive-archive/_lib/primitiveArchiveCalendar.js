@@ -1,5 +1,7 @@
 // This leaf owns only observed annual time and the population snapshot. It must
 // not infer births, ages, family links, or a person's unobserved prior service.
+export const ANNUAL_SUCCESSION_PREPARATION_YEARS = 20;
+
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const integer = value => Number.isSafeInteger(value) && value >= 0;
 const shape = (value, keys) => record(value) && Object.keys(value).length === keys.length
@@ -159,7 +161,7 @@ export function annualPersonSummary(state, actorId) {
   return { observed: true, observedYears: lastObservedYear - person.observedFromYear, serviceYears,
     serviceEnded: person.serviceUntilYear !== null, observedFromYear: person.observedFromYear,
     serviceFromYear: person.serviceFromYear, serviceUntilYear: person.serviceUntilYear,
-    warning: person.serviceUntilYear === null && serviceYears !== null && serviceYears >= 20,
+    warning: person.serviceUntilYear === null && serviceYears !== null && serviceYears >= ANNUAL_SUCCESSION_PREPARATION_YEARS,
     expectedHandoverYear: person.serviceFromYear === null ? null : person.serviceFromYear + 25 };
 }
 

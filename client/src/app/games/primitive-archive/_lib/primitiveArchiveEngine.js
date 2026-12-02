@@ -10,6 +10,7 @@ import {
   WORLD_REGIONS,
   TRIBE_PROJECTS,
   TRIBE_JOBS,
+  TRIBE_FOOD_VALUES,
   RIVAL_TRIBES,
   SEASONS,
   ITEMS,
@@ -58,9 +59,10 @@ import { createProjectTradition, normalizeProjectTradition, reserveProjectTradit
   settleProjectTradition, markProjectTraditionCompleted, projectTraditionReason, reserveProcessingTradition,
   processingTraditionBonus, settleProcessingTradition, processingTraditionReason,
   reserveEducationTradition, educationTraditionBonus, settleEducationTradition, educationTraditionReason } from './primitiveArchiveProjectTradition.js';
-import { isValidTribeWorkPolicy, normalizeTribeWorkPolicy, tribeWorkPolicyDetails,
+import { TRIBE_WORK_POLICIES, isValidTribeWorkPolicy, normalizeTribeWorkPolicy, tribeWorkPolicyDetails,
   prioritizeTribeWorkPolicy } from './primitiveArchiveWorkPolicy.js';
-import { isAnnualMode, isValidAnnualCalendar, createAnnualCalendar, advanceAnnualCalendar, syncAnnualCalendarPeople, annualCensus, annualCalendarSummary } from './primitiveArchiveCalendar.js';
+import { ANNUAL_SUCCESSION_PREPARATION_YEARS, isAnnualMode, isValidAnnualCalendar, createAnnualCalendar, advanceAnnualCalendar,
+  syncAnnualCalendarPeople, annualCensus, annualCalendarSummary } from './primitiveArchiveCalendar.js';
 import { DEFAULT_TRIBE_PROCESSING_PLAN, isValidTribeProcessingPlan,
   normalizeTribeProcessingPlan } from './primitiveArchiveProcessing.js';
 import { DEFAULT_TRIBE_EDUCATION_PLAN, isValidTribeEducationPlan,
@@ -454,9 +456,9 @@ export function retireFounderAction(state, actorId) {
   return addLog(result.ok ? result.state : current, result.ok ? result.message : result.reason);
 }
 
-export function ancestralRiteAction(state, actorId, founderId) {
+export function ancestralRiteAction(state, actorId, founderId, domain) {
   const current = state;
-  const result = runAncestralRite(current, { actorId, founderId });
+  const result = runAncestralRite(current, { actorId, founderId, domain });
   // The offering consumes real stock; it is not a free research/action turn.
   return addLog(result.ok ? result.state : current, result.ok ? result.message : result.reason);
 }
@@ -1198,18 +1200,6 @@ function projectRowsForNormalizedState(current) {
   });
 }
 
-const TRIBE_FOOD_VALUES = [
-  ['berry', 1],
-  ['meat', 1],
-  ['grain', 1],
-  ['milled_grain', 2],
-  ['fish', 1],
-  ['milk', 1],
-  ['jerky', 2],
-  ['cooked_meat', 2],
-  ['packed_ration', 3],
-];
-
 function tribeFoodStock(inventory = {}) {
   return TRIBE_FOOD_VALUES.reduce(
     (sum, [itemId, value]) => sum + Number(inventory[itemId] || 0) * value,
@@ -1440,6 +1430,7 @@ export function tribeSummary(state) {
 }
 
 function tribeWorkPolicyUnlocked(state) {
+  if (isAnnualMode(state)) return true;
   // STATE_WORKFORCE is a civic. Old saves may still carry its authoritative
   // completion in the legacy research map, which normalizeCivics already reads.
   return Boolean(normalizeCivics(state.civics, state.research).completed?.STATE_WORKFORCE);
@@ -1468,10 +1459,12 @@ function tribeWorkPolicySummary(state, tribe) {
     const movable = Math.max(0, tribe.population - assigned)
       + Object.values(tribe.autoAssignments).reduce((sum, count) => sum + Number(count || 0), 0);
     const stored = forecastTribeFood(state, Object.fromEntries(TRIBE_JOBS.map(job => [job.id, 0])), true);
-    const reserveNeed = (Math.ceil(tribe.population / 4) + lineageHousehold(state).extraRations) * 2;
+    const reserveNeed = communityFoodNeed(state) * 2;
     const targets = tribeWorkPolicyTargets(state);
+    const safeSpecialization = stored.totalShortage <= 0 && stored.partyShortage <= 0
+      && (isAnnualMode(state) || stored.days[1].reserve >= reserveNeed);
     applicationBlockedReason = !movable ? '이동할 자동·미배치 일손이 없어 현재 수동 배치를 유지합니다.'
-      : stored.totalShortage > 0 || stored.partyShortage > 0 || stored.days[1].reserve < reserveNeed
+      : !safeSpecialization
         ? '기존 비축의 식량 안전이 부족하여 기존 식량 우선 배치를 적용합니다.'
         : id === 'construction' && targets.projectRemaining <= 0 ? '실제 자재와 남은 작업이 있는 유효한 선택 사업이 없어 기존 배치를 적용합니다.'
           : id === 'research' && targets.researchRemaining <= 0 ? '남은 RP가 있는 유효한 목표 기술이 없어 기존 배치를 적용합니다.' : '';
@@ -1489,7 +1482,7 @@ export function changeTribeWorkPolicyAction(state, policyId) {
   }
   const details = tribeWorkPolicyDetails({ id: policyId, unlocked: true, ended: false });
   return addLog({ ...state, tribe: { ...state.tribe, workPolicy: policyId } },
-    `공동체 운영 방침: ${details.label}. 다음 자동 운영 또는 다음 아침 재배치부터 적용하며, 실제 일손·식량 안전·자재·남은 필요량을 사용합니다.`);
+    `공동체 운영 방침: ${details.label}. ${isAnnualMode(state) ? '다음 1년 운영' : '다음 자동 운영 또는 다음 아침 재배치'}부터 적용하며, 실제 일손·식량 안전·자재·남은 필요량을 사용합니다.`);
 }
 
 function adjustedTribeJob(tribe, jobId, direction) {
@@ -1570,14 +1563,13 @@ export function annualWorkPolicyComparison(state) {
     assumptions: ['같은 비축과 수동 배치를 유지하고 다음 연도의 실제 자동 배치·공동 정산을 비교합니다.',
       '시설 자동 연구·제도와 세대 인계는 제외합니다. 전망은 실행이나 장기 성과 보장이 아닙니다.'], policies: [], warnings: [] };
   if (reason) return result;
-  for (const [id, label] of [['balanced', '균형 운영'], ['construction', '건설 우선'], ['research', '기록 우선']]) {
-    const input = { ...state, tribe: { ...state.tribe, workPolicy: id }, day: state.day + 1, calendar: advanceAnnualCalendar(state) };
-    const prepared = autoAssignTribeWorkers(input, 'settlement', 0, true);
-    const next = settleTribeDay(prepared, true);
+  for (const { id, label } of TRIBE_WORK_POLICIES) {
+    const input = { ...state, tribe: { ...state.tribe, workPolicy: id } };
+    const next = settleTribeDay(prepareAnnualWorkforce(input, 'settlement', true), true);
     const receipt = next.tribe.lastProduction;
     const values = [
       ['foodProduction', '생산 식량', '단위', tribeFoodStock(receipt.gains)],
-      ['foodAvailable', '시작 비축 + 직업 생산 식량', '단위', tribeFoodStock(prepared.inventory) + tribeFoodStock(receipt.gains)],
+      ['foodAvailable', '시작 비축 + 직업 생산 식량', '단위', tribeFoodStock(state.inventory) + tribeFoodStock(receipt.gains)],
       ['foodStock', '정산 후 식량', '단위', tribeFoodStock(next.inventory)],
       ['shortage', '배식 부족', '단위', receipt.shortage],
       ['projectWork', '실제 사업 작업', '작업', receipt.projectWork],
@@ -1602,7 +1594,6 @@ export function annualWorkPolicyComparison(state) {
       return { ...row, value, delta: value - (baseline.get(row.id) || 0) };
     });
   }
-  if (!tribeWorkPolicyUnlocked(state)) result.warnings.push('국가 노동력 미확립: 전문 방침은 균형 운영으로 적용됩니다.');
   if (result.policies.slice(1).every(policy => policy.rows.every(row => row.delta === 0))) {
     result.warnings.push('이번 정산의 산출은 같습니다. 안전 비축·고정 수동 배치·해금과 목표의 남은 작업 조건 때문에 자동 일손을 바꿀 여지가 없을 수 있습니다.');
   }
@@ -1909,6 +1900,9 @@ export function selectProjectAction(state, projectId) {
 }
 
 export function projectTraditionSummary(state, actorId = '') {
+  const annualMode = isAnnualMode(state);
+  const nextSettlement = annualMode ? '다음 연간 정산' : '다음 아침';
+  const duePeriod = day => annualMode && day > state.calendar.startedDay ? `정착 ${day - state.calendar.startedDay}년` : `${day}일차 아침`;
   const tradition = normalizeProjectTradition(state.projectTradition, state);
   const faith = normalizeAncestralFaith(state.ancestralFaith, state);
   const projects = normalizeProjectState(state.projects);
@@ -1931,7 +1925,7 @@ export function projectTraditionSummary(state, actorId = '') {
             : '이미 다음 아침의 전승 사업이 예약되어 있습니다. 선택을 바꿔도 예약을 옮기거나 환급하지 않습니다.'
             : tradition.lastReservedDay === state.day ? '전승 사업은 하루 한 건만 예약할 수 있습니다.'
               : faith.origin !== 'new_run' || faith.active?.domain !== 'craft' || !(faith.active.remaining >= 1)
-                ? '오늘 유효한 제작·건설 가르침 또는 가호의 남은 사용권 1회가 필요합니다.'
+                ? `${annualMode ? '올해' : '오늘'} 유효한 제작·건설 가르침 또는 가호의 남은 사용권 1회가 필요합니다.`
                 : !source || source.status === 'unconfirmed' ? '전승 제공자의 실제 생애와 기여를 확인할 수 없습니다.'
                   : !project ? '현재 선택된 공동 사업이 없습니다.'
                     : projects.completed?.[project.id] ? '현재 선택한 사업은 이미 완성되었습니다.'
@@ -1949,10 +1943,10 @@ export function projectTraditionSummary(state, actorId = '') {
     costText: '제작·건설 전승 사용권 1회 · AP/ST 소모 0 · 보유 AP 1 이상 필요 · 기존 사업 자재와 실제 건설대 일손 별도',
     effectText: '바로 다음 아침, 같은 사업의 실제 기본 건설 작업이 있을 때만 남은 필요량 안에서 작업 최대 +1. 하루 한 건이며 선택 변경·일손 0·자재 부족·완성 시 만료합니다. 이월·환급·추가 완성 보상은 없습니다.',
     summaryText: state.ended ? '런이 종료되어 예약된 추가 전승 작업은 실행되지 않습니다.'
-      : pending?.kind === 'education' ? `${nameOf(pending.founderId)}의 전승을 ${getCivic(pending.civicId)?.name || '공교육'}의 ${pending.dueDay}일차 아침 교육에 예약했습니다.`
-        : pending?.kind === 'processing' ? `${nameOf(pending.founderId)}의 전승을 ${processingNameOf(pending.actionId)}의 ${pending.dueDay}일차 아침 가공에 예약했습니다.`
-        : pending ? `${nameOf(pending.founderId)}의 전승을 ${projectNameOf(pending.projectId)}의 ${pending.dueDay}일차 아침 공동 작업에 예약했습니다.`
-      : reason || `${source.name}의 제작·건설 사용권 1회를 ${project.name}의 다음 아침 공동 작업에 맡길 수 있습니다.`,
+      : pending?.kind === 'education' ? `${nameOf(pending.founderId)}의 전승을 ${getCivic(pending.civicId)?.name || '공교육'}의 ${duePeriod(pending.dueDay)} 교육에 예약했습니다.`
+        : pending?.kind === 'processing' ? `${nameOf(pending.founderId)}의 전승을 ${processingNameOf(pending.actionId)}의 ${duePeriod(pending.dueDay)} 가공에 예약했습니다.`
+        : pending ? `${nameOf(pending.founderId)}의 전승을 ${projectNameOf(pending.projectId)}의 ${duePeriod(pending.dueDay)} 공동 작업에 예약했습니다.`
+      : reason || `${source.name}의 제작·건설 사용권 1회를 ${project.name}의 ${nextSettlement} 공동 작업에 맡길 수 있습니다.`,
     evidenceText: source ? `${source.name}의 실제 제작 ${Number(source.tallies.craft || 0)}회 · 캠프 관리 ${Number(source.tallies.camp || 0)}회 · 공동 사업 ${Number(source.tallies.project || 0)}회가 제작·건설 전승의 근거입니다. 살아 있는 인물은 가르침, 확인된 사망자는 가호로 이어집니다.`
       : '실제 제작·캠프 관리·공동 사업 기여가 합계 3회 이상인 창건자의 당일 제작·건설 전승이 필요합니다.',
     pending: pending ? { ...pending } : null,
@@ -4276,8 +4270,8 @@ export function survivalSupplySummary(state) {
   };
 }
 
-export function settlementOperationsSummary(state) {
-  if (isAnnualMode(state)) return annualOperationsSummary(state);
+export function settlementOperationsSummary(state, annual) {
+  if (isAnnualMode(state)) return annualOperationsSummary(state, annual);
   // Use the existing pure settlement calculations without constructing the
   // full normalized run for this read.
   const current = { ...state, day: Math.max(1, Number(state.day || 1)),
@@ -4397,26 +4391,27 @@ function annualStartReason(state, requirements = annualStartRequirements(state))
         : requirements.some((row) => !row.done) ? '거처와 공동체 일손이 필요합니다.' : '';
 }
 
-function annualPlan(state) {
-  let planned = autoAssignTribeWorkers(state, 'settlement', 1, true);
-  const trade = planned.annualTradeRoute ? projectAnnualTradeRoute(planned) : null;
-  if (trade?.canOperate) planned = { ...planned, inventory: trade.inventory, tribe: { ...planned.tribe, assignments: trade.assignments } };
-  const census = annualCensus(planned);
-  const production = tribeProductionForDay(planned.tribe.assignments, productionPeriod(planned, 1), planned);
-  const food = consumeTribeFood(addItems(planned.inventory, Object.entries(production)), census.foodNeed);
-  const education = tribeEducationCalculation(planned, normalizeTribeState(planned.tribe));
-  const builders = Number(planned.tribe.assignments.builder || 0);
-  const scholars = Number(planned.tribe.assignments.scholar || 0);
-  const lineage = lineageSummary(planned);
-  return { census, assignments: { ...planned.tribe.assignments }, production,
+function prepareAnnualWorkforce(state, source, preview = false) {
+  const advanced = { ...state, day: state.day + 1, calendar: advanceAnnualCalendar(state) };
+  return autoAssignTribeWorkers(advanced, source, 0, preview);
+}
+
+function annualPlan(state, lineage) {
+  const prepared = prepareAnnualWorkforce(state, 'settlement', true);
+  const settled = settleTribeDay(prepared, true);
+  const census = prepared.calendar.lastCensus;
+  const receipt = settled.tribe.lastProduction;
+  const { assignments, gains: production, foodNeed, foodProvided, shortage } = receipt;
+  const education = receipt.education;
+  return { census, assignments, production,
     productionText: formatGains(Object.entries(production)), foodNeed: census.foodNeed,
-    foodStock: tribeFoodStock(planned.inventory), producedFood: tribeFoodStock(production),
-    provided: food.provided, shortage: food.shortage, remainingFood: tribeFoodStock(food.inventory),
-    educationText: education.statusText || education.blockedReason || '설정한 공교육이 없습니다.',
-    investmentText: `건설대 ${builders}명 · 기록대 ${scholars}명. 실제 착수 자재·종이와 남은 연구량 안에서 집행합니다.`,
+    foodStock: tribeFoodStock(state.inventory), producedFood: tribeFoodStock(production),
+    provided: foodProvided, shortage, remainingFood: tribeFoodStock(settled.inventory),
+    educationText: education?.reason || (education ? `공교육 +${education.appliedPoints}CP` : '설정한 공교육이 없습니다.'),
+    investmentText: `건설대 ${assignments.builder || 0}명 · 기록대 ${assignments.scholar || 0}명. 사업 작업 +${receipt.projectWork} · 기록대 연구 +${receipt.researchPoints}RP.`,
     successionText: lineage.rows.filter(row => row.warning).length
       ? '활동 20년 이상인 인물이 있습니다. 후계 준비와 실제 인계를 확인하세요.' : '후계 준비·은퇴와 관찰 생애는 연간 기록을 따릅니다.',
-    note: '자동 일손 배치 뒤의 다음 한 해 직업 생산과 현재 인구 배식 전망입니다. 사업 착수 자재·완성 보상·새 인구는 포함하지 않습니다.' };
+    note: `현재 운영 방침으로 배식 ${foodProvided}/${foodNeed}단위를 전망합니다. 교역·사업 보상·가공도 정산 순서대로 반영합니다.` };
 }
 
 export function annualTradeRouteSummary(state) {
@@ -4458,26 +4453,27 @@ export function annualSettlementSummary(state) {
   const startRequirements = annualMode ? [] : annualStartRequirements(state);
   const startReason = annualMode ? '이미 연간 운영 중입니다.' : annualStartReason(state, startRequirements);
   const advanceReason = !annualMode ? '먼저 연간 운영으로 전환해야 합니다.'
-    : state.ended ? '종료된 문명입니다.' : !livingParty(state).length ? '문명을 운영할 활동 인물이 없습니다.' : '';
-  const receipt = annualMode && state.calendar.completedYears > 0
-    && state.tribe?.lastProduction?.day === state.calendar.lastSettledDay ? state.tribe.lastProduction : null;
+    : state.ended ? '종료된 문명입니다.' : !livingParty(state).length ? '문명을 운영할 활동 인물이 없습니다.'
+      : !calendar.enabled || !Number.isSafeInteger(calendar.year) || !Number.isSafeInteger(state.day + 1) ? '연간 달력을 확인해야 합니다.' : '';
+  const lineage = calendar.enabled ? lineageSummary(state) : null;
   return { ...calendar, mode: annualMode ? 'annual' : 'daily', annualMode,
     startRequirements,
     canStart: !startReason, startReason, canAdvance: !advanceReason, advanceReason,
-    plan: annualMode ? annualPlan(state) : null, lastReceipt: receipt,
+    plan: !advanceReason ? annualPlan(state, lineage) : null, lastReceipt: calendar.receipt,
+    workPolicy: TRIBE_WORK_POLICIES.find(policy => policy.id === (state.tribe?.workPolicy || 'balanced')),
+    handovers: lineage ? annualHandoverRows(state, lineage) : [],
     timingText: `${state.annualTradeRoute ? '시작 비축과 일손 확인 → 가능한 연간 교역 및 일손 1명 전용 → ' : ''}직업 생산 → 건설·전승 → 공교육 → 기록대 연구 → 전체 인구 배식 → 가공 → 시설 자동 연구·사회 제도 → 세대 인계 순서로 한 해를 정산합니다.` };
 }
 
-function annualOperationsSummary(state) {
-  const summary = annualSettlementSummary(state);
-  const { plan, lastReceipt } = summary;
-  const issues = plan.shortage > 0 ? [{ id: 'ration', tabId: 'tribe',
-    text: `다음 연간 배식이 ${plan.shortage}단위 부족할 전망입니다. 부족해도 해는 진행되며 기존 사기·성장 감소를 적용합니다.` }] : [];
+function annualOperationsSummary(state, summary = annualSettlementSummary(state)) {
+  const { plan, lastReceipt, census } = summary;
+  const issues = plan?.shortage > 0 ? [{ id: 'ration', tabId: 'tribe',
+    text: `다음 연간 배식이 ${plan.shortage}단위 부족할 전망입니다. 1년 운영을 선택하면 사기와 성장 감소를 반영해 정산합니다.` }] : [];
   return { enabled: true, ended: state.ended, day: state.day, tone: issues.length ? 'warning' : 'ready',
-    summaryText: `다음 한 해 생산 ${plan.producedFood} / 전체 인구 배식 ${plan.foodNeed}단위`,
+    summaryText: plan ? `다음 한 해 생산 ${plan.producedFood} / 전체 인구 배식 ${plan.foodNeed}단위` : summary.advanceReason,
     timingText: summary.timingText, issues, investments: [],
-    rows: [{ id: 'stock', title: '전체 공동체 비축', text: `작업자 ${plan.census.workers}명 · 준비 후계 ${plan.census.prepared}명 · 은퇴자 ${plan.census.retired}명 · 활동 인물 ${plan.census.active}명 · 식량 ${plan.foodStock}단위` },
-      { id: 'annual', title: '다음 한 해 전망', text: `${plan.productionText} · 배식 ${plan.provided}/${plan.foodNeed} · 부족 ${plan.shortage}. ${plan.note}` },
+    rows: [...(census ? [{ id: 'stock', title: '전체 공동체 비축', text: `작업자 ${census.workers}명 · 준비 후계 ${census.prepared}명 · 은퇴자 ${census.retired}명 · 활동 인물 ${census.active}명 · 식량 ${tribeFoodStock(state.inventory)}단위` }] : []),
+      ...(plan ? [{ id: 'annual', title: '다음 한 해 전망', text: `${plan.productionText} · 배식 ${plan.provided}/${plan.foodNeed} · 부족 ${plan.shortage}단위` }] : []),
       { id: 'receipt', title: '최근 연간 정산', text: lastReceipt
         ? `${state.calendar.completedYears}년차 · ${formatGains(Object.entries(lastReceipt.gains || {}))} · 배식 ${lastReceipt.foodProvided}/${lastReceipt.foodNeed} · 부족 ${lastReceipt.shortage}` : '아직 연간 정산 기록이 없습니다.' }] };
 }
@@ -4489,17 +4485,82 @@ export function startAnnualSettlementAction(state, expected, { observedLifetimeY
     '연간 공동체 운영으로 전환했습니다. 한 번의 운영은 한 해이며 기존 일일 기록과 인물의 신체 상태를 보존합니다.');
 }
 
-export function runSettlementYearAction(state, expected, options = {}) {
-  if (!isAnnualMode(state) || !annualStampMatches(state, expected) || state.ended || !livingParty(state).length) return state;
-  if (!isValidAnnualCalendar(state.calendar, state)) throw new RangeError('Invalid annual calendar');
-  let next = { ...state, day: state.day + 1, calendar: advanceAnnualCalendar(state) };
-  next = autoAssignTribeWorkers(next, options.autoWorkforce ? 'auto' : 'settlement', 0);
-  next = settleTribeDay(next);
+function annualWorkPolicyMetrics(settled) {
+  const { gains, shortage, projectWork, researchPoints } = settled.tribe.lastProduction;
+  return { foodProduction: tribeFoodStock(gains), foodStock: tribeFoodStock(settled.inventory),
+    shortage, projectWork, researchPoints, gains: { ...gains } };
+}
+
+function finishSettlementYear(previous, settled, source) {
+  const receipt = settled.tribe.lastProduction;
+  const actual = annualWorkPolicyMetrics(settled);
+  const balanced = receipt.workPolicy === 'balanced' ? actual : annualWorkPolicyMetrics(settleTribeDay(
+    prepareAnnualWorkforce({ ...previous, tribe: { ...previous.tribe, workPolicy: 'balanced' } }, source, true), true));
+  const policyComparison = { version: 1, foodProduction: actual.foodProduction, foodStock: actual.foodStock, balanced };
+  let next = { ...settled, tribe: { ...settled.tribe, lastProduction: { ...receipt, policyComparison } } };
   next = autoCivicsForDay(autoResearchForDay(next));
   next = tickLineageYear(next);
   next = syncAnnualCalendarPeople({ ...next, ap: next.apMax });
   next = withNormalizedAcademicSelections(next);
   return addLog(next, `공동체 ${next.calendar.completedYears}년차 운영 완료. 실제 생산·건설·교육·연구·배식·가공과 세대 기록을 정산했습니다.`);
+}
+
+function canSettleAnnualYear(state, expected) {
+  return isAnnualMode(state) && annualStampMatches(state, expected) && !state.ended && livingParty(state).length > 0;
+}
+
+export function runSettlementYearAction(state, expected, options = {}) {
+  if (!canSettleAnnualYear(state, expected)) return state;
+  const source = options.autoWorkforce ? 'auto' : 'settlement';
+  return finishSettlementYear(state, settleTribeDay(prepareAnnualWorkforce(state, source)), source);
+}
+
+function annualHandoverRows(state, lineage) {
+  const members = new Map(lineage.rows.map(row => [row.actorId, row]));
+  const handovers = lineage.rows.flatMap(row => {
+    const heir = members.get(row.successorId);
+    if (!heir || heir.enteredDay <= state.calendar.startedDay) return [];
+    return [{ actorId: row.actorId, name: row.name, successorName: heir.name,
+      year: heir.enteredDay - state.calendar.startedDay }];
+  });
+  const recentYear = Math.max(0, ...handovers.map(row => row.year));
+  return handovers.filter(row => row.year === recentYear);
+}
+
+export const ANNUAL_OPERATION_LIMIT = 5;
+
+export function runSettlementYearsAction(state, expected) {
+  const records = [];
+  if (!canSettleAnnualYear(state, expected)) return { state, records, stops: [] };
+  let current = state;
+  let lineage = lineageSummary(current);
+  for (let step = 0; step < ANNUAL_OPERATION_LIMIT; step++) {
+    const year = current.calendar.completedYears + 1;
+    const due = lineage.rows.filter(row => row.warning && !row.successorId
+      && row.annual.serviceYears === ANNUAL_SUCCESSION_PREPARATION_YEARS);
+    if (due.length) return { state: current, records, stops: [{ kind: 'succession', year: year - 1, people: due }] };
+    const settled = settleTribeDay(prepareAnnualWorkforce(current, 'settlement'));
+    const { foodNeed, foodProvided, shortage } = settled.tribe.lastProduction;
+    // Keep the current year intact if the actual economy would leave a ration unpaid.
+    if (shortage > 0) return { state: current, records, stops: [{ kind: 'food', year, foodNeed, foodProvided, shortage }] };
+    const next = finishSettlementYear(current, settled, 'settlement');
+    records.push({ year, receipt: next.tribe.lastProduction });
+    const stops = [];
+    const projects = TRIBE_PROJECTS.filter(project => next.projects?.completed?.[project.id] && !current.projects?.completed?.[project.id]);
+    if (projects.length) stops.push({ kind: 'project', year, projects: projects.map(({ id, name }) => ({ id, name })) });
+    const nextLineage = lineageSummary(next);
+    const previouslyReady = new Set(lineage.rows.filter(row => row.canPrepare).map(row => row.actorId));
+    const ready = nextLineage.rows.filter(row => row.warning && !row.successorId
+      && (row.annual.serviceYears === ANNUAL_SUCCESSION_PREPARATION_YEARS || (row.canPrepare && !previouslyReady.has(row.actorId))));
+    if (ready.length) stops.push({ kind: 'succession', year, people: ready });
+    const handovers = annualHandoverRows(next, nextLineage).filter(row => row.year === year);
+    if (handovers.length) stops.push({ kind: 'handover', year, people: handovers });
+    if (next.ended) stops.push({ kind: 'ended', year });
+    if (stops.length) return { state: next, records, stops };
+    current = next;
+    lineage = nextLineage;
+  }
+  return { state: current, records, stops: [{ kind: 'limit', year: current.calendar.completedYears }] };
 }
 
 // Advance the existing settlement boundary without inventing personal actions.
@@ -8110,8 +8171,11 @@ function autoAssignTribeWorkers(state, assignmentSource = 'auto', forecastOffset
     ? ['forager', 'hunter', 'builder', 'logger', 'herbalist', 'miner', 'quarryman', 'scholar', 'farmer', 'fisher', 'herder', 'trapper']
     : ['forager', 'hunter', 'builder', 'logger', 'herbalist', 'farmer', 'fisher', 'herder', 'trapper', 'miner', 'quarryman', 'scholar'];
   const policyId = normalizeTribeWorkPolicy(tribe.workPolicy);
+  // Annual specialization can use only labor left after the ordinary food
+  // priority, once start-of-year stock covers the next two whole censuses.
+  const safeSpecialization = canDiversify || (isAnnualMode(state) && storedFood.totalShortage <= 0 && storedFood.partyShortage <= 0);
   const policyPlan = policyId === 'balanced' ? { priority, targets, applied: 'balanced' }
-    : prioritizeTribeWorkPolicy({ id: policyId, unlocked: tribeWorkPolicyUnlocked(state), safeReserve: canDiversify,
+    : prioritizeTribeWorkPolicy({ id: policyId, unlocked: tribeWorkPolicyUnlocked(state), safeReserve: safeSpecialization,
       population, priority, targets, ...tribeWorkPolicyTargets(state) });
 
   while (unassigned > 0) {

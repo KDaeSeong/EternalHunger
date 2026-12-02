@@ -357,6 +357,18 @@ export const RIVAL_TRIBES = [
   },
 ];
 
+export const TRIBE_FOOD_VALUES = [
+  ['berry', 1],
+  ['meat', 1],
+  ['grain', 1],
+  ['milled_grain', 2],
+  ['fish', 1],
+  ['milk', 1],
+  ['jerky', 2],
+  ['cooked_meat', 2],
+  ['packed_ration', 3],
+];
+
 export const ITEMS = {
   wood: { name: '나무', icon: 'wood', weight: 1 },
   stone: { name: '돌', icon: 'stone', weight: 1 },
@@ -2469,7 +2481,7 @@ export function normalizeTribeState(value = {}) {
   const base = initTribeState();
   if (!isValidOptionalTribeProcessing(value)) throw new RangeError('Invalid tribe processing state');
   if (!isValidOptionalTribeEducation(value)) throw new RangeError('Invalid tribe education state');
-  if (!isValidTribeProductionReceipt(value.lastProduction, TRIBE_JOBS.map(job => job.id))) {
+  if (!isValidTribeProductionReceipt(value.lastProduction, TRIBE_JOBS.map(job => job.id), ITEMS)) {
     throw new RangeError('Invalid tribe production receipt');
   }
   const population = Math.min(24, Math.max(1, Math.floor(Number(value.population || base.population))));

@@ -180,10 +180,10 @@
   overflow-wrap: anywhere;
 }
 
-.primitive-era :is(.primitive-action-choice, .primitive-camp-action-entry, .primitive-job-panel, #primitive-archive-action-recipe, #primitive-archive-processing, #primitive-archive-active-people)[tabindex="-1"] {
+.primitive-era :is(.primitive-action-choice, .primitive-camp-action-entry, .primitive-job-panel, #primitive-archive-action-recipe, #primitive-archive-processing, #primitive-archive-active-people, #primitive-archive-work-policy, #primitive-archive-public-works, #primitive-archive-founder-teachings, .primitive-founders__person)[tabindex="-1"] {
   scroll-margin-block: 0.5rem;
 }
-.primitive-era :is(.primitive-action-choice, .primitive-camp-action-entry, .primitive-job-panel, #primitive-archive-action-recipe, #primitive-archive-processing, #primitive-archive-active-people)[tabindex="-1"]:focus {
+.primitive-era :is(.primitive-action-choice, .primitive-camp-action-entry, .primitive-job-panel, #primitive-archive-action-recipe, #primitive-archive-processing, #primitive-archive-active-people, #primitive-archive-work-policy, #primitive-archive-public-works, #primitive-archive-founder-teachings, .primitive-founders__person)[tabindex="-1"]:focus {
   outline: 2px solid var(--era-focus);
   outline-offset: 2px;
 }
@@ -202,6 +202,38 @@
   width: 100%;
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
+}
+.primitive-era .primitive-annual-batch-report {
+  margin-block: 8px;
+  padding: 8px;
+  border: var(--era-control-border);
+  border-radius: var(--era-block-radius);
+  background: var(--era-sunk);
+}
+.primitive-era .primitive-annual-batch-report ul {
+  margin-block: 4px;
+  padding-inline-start: 1.2rem;
+}
+.primitive-era .primitive-annual-batch-report li + li {
+  margin-block-start: 4px;
+}
+.primitive-era .primitive-annual-policy-receipt {
+  margin-block-start: 6px;
+  overflow-x: auto;
+}
+.primitive-era .primitive-annual-policy-receipt table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.primitive-era .primitive-annual-policy-receipt caption {
+  text-align: start;
+  font-weight: 700;
+}
+.primitive-era .primitive-annual-policy-receipt :is(th, td) {
+  border-block-end: 1px solid var(--era-line);
+  padding: 4px;
+  text-align: start;
 }
 .primitive-era .primitive-work-policy-comparison :is(th, td) {
   padding: 5px 8px;

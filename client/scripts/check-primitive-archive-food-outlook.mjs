@@ -85,7 +85,8 @@ function actualPageFocusProps(state) {
   const scope = { React, PrimitiveArchiveFocusPanel: Focus, focusPlan: inputs.plan, operations: inputs.operations,
     annual: inputs.annual, annualMode: inputs.annual.annualMode, inventoryRows: inputs.inventoryRows, state,
     checkpoint: { ready: true }, settlementDayControl: null, selectArchiveTab() {}, openCompletionHelp() {},
-    completionHelpBlocked: false, annualStartControl: null, annualYearControl: null };
+    completionHelpBlocked: false, annualStartControl: null, annualYearControl: null,
+    annualBatchControl: null, annualBatchReport: null, actionVersionRef: { current: 0 } };
   const compiled = ts.transpileModule(`const node = (${found[0]});`, {
     compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.None },
   }).outputText;

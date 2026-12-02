@@ -7,6 +7,8 @@ const stages = { active: '활동 중', elder: '인계 준비기', retired: '은�
 const roleKeys = { 정찰: 'scout', 사냥: 'hunt', 제작: 'craft', 지원: 'support' };
 
 // Display evidence only. This index never creates people or repairs saved history.
+export const archivePersonRecordId = actorId => `primitive-archive-person-${encodeURIComponent(actorId)}`;
+
 export function archiveIdentityIndex(state) {
   const source = record(state) ? state : {};
   const party = Array.isArray(source.party) ? source.party.filter(actor => record(actor) && text(actor.id)) : [];

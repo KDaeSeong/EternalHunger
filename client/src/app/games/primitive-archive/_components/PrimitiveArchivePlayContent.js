@@ -85,6 +85,8 @@ import {
   runSettlementDayAction,
   startAnnualSettlementAction,
   runSettlementYearAction,
+  runSettlementYearsAction,
+  ANNUAL_OPERATION_LIMIT,
   annualSettlementSummary,
   annualTradeRouteSummary,
   annualWorkPolicyComparison,
@@ -211,6 +213,7 @@ export default function PrimitiveArchivePlayContent() {
   const [activeTabId, setActiveTabId] = useState('actions');
   const [requirementHelpRequest, setRequirementHelpRequest] = useState(null);
   const [guidanceFocus, setGuidanceFocus] = useState(null);
+  const [annualBatchReport, setAnnualBatchReport] = useState(null);
   const [actorId, setActorIdValue] = useState('shiroko');
   const actorSelectionRef = useRef('shiroko');
   const setActorId = useCallback((value) => {
@@ -464,7 +467,8 @@ export default function PrimitiveArchivePlayContent() {
     }
   };
   const selectArchiveTab = (tabId, destination) => {
-    if (destination && (stateRef.current !== state || state.ended)) return;
+    if (destination && stateRef.current !== state) return;
+    if (destination && state.ended && (destination.actorId || destination.technologyId || destination.processingActionId)) return;
     if (destination?.actorId) {
       if (!state.party.some(member => member.id === destination.actorId && member.hp > 0)) return;
       setActorId(destination.actorId);
@@ -555,7 +559,7 @@ export default function PrimitiveArchivePlayContent() {
     state, archiveVictory, facilities: campFacilities, recipes, regions, processing: tribe.processing,
   }), [state, archiveVictory, campFacilities, recipes, regions, tribe.processing]);
   const supplies = useMemo(() => survivalSupplySummary(state), [state]);
-  const operations = useMemo(() => settlementOperationsSummary(state), [state]);
+  const operations = useMemo(() => settlementOperationsSummary(state, annual), [state, annual]);
   const rivals = useMemo(() => rivalTribeRows(state, actorId), [actorId, state]);
   const selectedProject = projects.find((project) => project.selected && !project.completed)
     || projects.find((project) => project.available && !project.completed)
@@ -636,8 +640,9 @@ export default function PrimitiveArchivePlayContent() {
     const element = document.getElementById(guidanceFocus.elementId);
     const featurePanel = document.getElementById('primitive-archive-feature-panel');
     if (!element || !featurePanel?.contains(element)) return;
-    const disclosure = element.closest('details');
-    if (disclosure) disclosure.open = true;
+    for (let parent = element; parent && parent !== featurePanel; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS') parent.open = true;
+    }
     element.focus({ preventScroll: true });
     element.scrollIntoView({ block: 'nearest' });
   }, [guidanceFocus]);
@@ -764,7 +769,7 @@ export default function PrimitiveArchivePlayContent() {
         : '다음 사회 제도를 선택하면 선행 조건과 영감 진행도를 여기에서 확인할 수 있습니다.';
 
   const actionOwnerSession = captureAuthSession();
-  const applyAction = (label, updater, fallbackText = '') => {
+  const applyAction = (label, updater, fallbackText = '', { skipUnchanged = false } = {}) => {
     if (!isCurrentAuthSession(actionOwnerSession) || !checkpoint.ready || !checkpoint.exclusive || !checkpoint.canMutate() || busy || shopControlsBusy || shopStartRef.current) return;
     const previousState = stateRef.current;
     // A run saved while the developer screen was open to everyone keeps its record
@@ -773,6 +778,7 @@ export default function PrimitiveArchivePlayContent() {
       ? updateDeveloperToolsAction(previousState, { enabled: false })
       : previousState;
     const nextState = updater(actingState);
+    if (skipUnchanged && nextState === previousState) return;
     actionVersionRef.current += 1;
     const previousMilestones = civilizationMilestoneRows(previousState);
     const nextMilestones = civilizationMilestoneRows(nextState);
@@ -841,10 +847,10 @@ export default function PrimitiveArchivePlayContent() {
       ? retireFounderAction(current, memberId) : current);
   };
 
-  const runAncestralRite = (founderId) => {
-    if (stateRef.current.runId !== state.runId) return;
+  const runAncestralRite = (founderId, domain) => {
+    if (!actor?.id || stateRef.current.runId !== state.runId || (annualMode && !nationalRequestIsCurrent())) return;
     applyAction('가르침·가호', (current) => current.runId === state.runId
-      ? ancestralRiteAction(current, actor.id, founderId) : current);
+      && (!annualMode || nationalRequestIsCurrent()) ? ancestralRiteAction(current, actor.id, founderId, domain) : current);
   };
 
   const runSafeGather = (resourceId) => {
@@ -1338,6 +1344,18 @@ export default function PrimitiveArchivePlayContent() {
     if (!annualRequestIsCurrent() || !annual.canAdvance) return;
     applyAction('공동체 1년 운영', current => runSettlementYearAction(current, annualExpected));
   };
+  const runSettlementYears = () => {
+    if (!annualRequestIsCurrent() || !annual.canAdvance) return;
+    let report;
+    applyAction('공동체 연속 운영', current => {
+      if (!annualRequestIsCurrent()) return current;
+      report = runSettlementYearsAction(current, annualExpected);
+      return report.state;
+    }, '', { skipUnchanged: true });
+    if (report?.stops.length) setAnnualBatchReport({
+      records: report.records, stops: report.stops, version: actionVersionRef.current,
+    });
+  };
   const annualControlsBlocked = !hydrated || !checkpoint.ready || !checkpoint.exclusive
     || Boolean(busy) || shopControlsBusy || Boolean(shopStartRef.current);
   const nationalRequestIsCurrent = () => annualMode && annualRequestIsCurrent()
@@ -1380,6 +1398,12 @@ export default function PrimitiveArchivePlayContent() {
     <GameControlButton action="auto" cue="off" className="primitive-settlement-day"
       disabled={annualControlsBlocked || !annual.canAdvance} onClick={runSettlementYear}
       aria-label={`정착 ${annual.year}년 공동체 1년 운영`}>정착 {annual.year}년 · 1년 운영</GameControlButton>
+  ) : null;
+  const annualBatchControl = annualMode && !state.ended ? (
+    <GameControlButton action="auto" cue="off" className="primitive-settlement-day"
+      disabled={annualControlsBlocked || !annual.canAdvance} onClick={runSettlementYears}>
+      최대 {ANNUAL_OPERATION_LIMIT}년 연속 운영
+    </GameControlButton>
   ) : null;
 
   const playMetrics = annualMode ? [
@@ -1541,12 +1565,14 @@ export default function PrimitiveArchivePlayContent() {
         inventoryRows={inventoryRows} ready={checkpoint.ready} ended={state.ended}
         dayControl={annualMode ? null : settlementDayControl} onNavigate={selectArchiveTab}
         onCompletionHelp={openCompletionHelp} completionHelpBlocked={completionHelpBlocked}
+        annualBatchControl={annualBatchControl} annualBatchReport={annualBatchReport?.version === actionVersionRef.current ? annualBatchReport : null}
         annual={annual} annualStartControl={annualStartControl} annualYearControl={annualYearControl} />
       <PrimitiveArchiveInventoryBar inventory={state.inventory} inventoryRows={inventoryRows} />
 
       <PrimitiveArchiveFeatureTabs
         annual={annual}
         annualYearControl={annualYearControl}
+        annualBatchControl={annualBatchControl}
         annualPolicyComparisonControl={<PrimitiveArchiveWorkPolicyComparison comparison={annualPolicyComparison} />}
         annualTradeRouteControl={<PrimitiveArchiveTradeRoute tradeRoute={annualTradeRoute}
           onConfigure={configureAnnualTradeRoute} blocked={annualControlsBlocked || state.ended} />}

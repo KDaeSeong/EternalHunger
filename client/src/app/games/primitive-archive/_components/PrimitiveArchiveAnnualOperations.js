@@ -1,7 +1,9 @@
 import { GameControlButton } from '../../_components/GamePlayPrimitives';
 import { RIVAL_TRIBES } from '../_lib/primitiveArchiveData';
 import { itemName } from '../_lib/primitiveArchiveEngine';
+import { archivePersonRecordId } from '../_lib/primitiveArchiveIdentity';
 import { ANNUAL_TRADE_JOBS } from '../_lib/primitiveArchiveTradeRoute';
+import { TRIBE_WORK_POLICIES } from '../_lib/primitiveArchiveWorkPolicy';
 
 const gainsText = gains => Object.entries(gains || {}).filter(([, qty]) => Number(qty) > 0)
   .map(([id, qty]) => `${itemName(id)} ${qty}개`).join(' · ') || '생산 없음';
@@ -36,7 +38,66 @@ export function PrimitiveArchiveAnnualTransition({ annual, control, onNavigate, 
   </div>;
 }
 
-export default function PrimitiveArchiveAnnualOperations({ annual, yearControl, onNavigate, blocked = false }) {
+function AnnualPolicyReceipt({ receipt }) {
+  const comparison = receipt?.policyComparison;
+  if (!comparison) return null;
+  const policy = TRIBE_WORK_POLICIES.find(row => row.id === receipt.workPolicy);
+  const { balanced } = comparison;
+  const rows = [
+    ['foodProduction', '생산 식량', comparison.foodProduction, balanced.foodProduction, '단위'],
+    ['foodStock', '정산 후 식량', comparison.foodStock, balanced.foodStock, '단위'],
+    ['shortage', '배식 부족', receipt.shortage, balanced.shortage, '단위'],
+    ['projectWork', '사업 작업량', receipt.projectWork, balanced.projectWork, ''],
+    ['researchPoints', '기록대 연구', receipt.researchPoints, balanced.researchPoints, 'RP'],
+  ];
+  const products = new Set([...Object.keys(receipt.gains), ...Object.keys(balanced.gains)]);
+  for (const id of products) {
+    const actual = receipt.gains[id] || 0;
+    const forecast = balanced.gains[id] || 0;
+    if (actual !== forecast) rows.push([`production:${id}`, `${itemName(id)} 생산`, actual, forecast, '개']);
+  }
+  const amount = value => value.toLocaleString('ko-KR', { maximumFractionDigits: 2 });
+  return <div className="primitive-annual-policy-receipt">
+    <table>
+      <caption>{policy?.label || '운영 방침'} 실제 정산 · 같은 시작 조건의 균형 운영 전망과 비교</caption>
+      <thead><tr><th scope="col">항목</th><th scope="col">실제</th><th scope="col">균형 전망</th><th scope="col">차이</th></tr></thead>
+      <tbody>{rows.map(([id, label, actual, forecast, unit]) => {
+        const difference = actual - forecast;
+        return <tr key={id}><th scope="row">{label}</th><td>{amount(actual)} {unit}</td><td>{amount(forecast)} {unit}</td>
+          <td>{difference > 0 ? '+' : ''}{amount(difference)} {unit}</td></tr>;
+      })}</tbody>
+    </table>
+  </div>;
+}
+
+function AnnualBatchReport({ report, onNavigate, blocked }) {
+  if (!report) return null;
+  const count = report.records.length;
+  const stopLinks = {
+    food: ['tribe', 'primitive-archive-workforce', '일손·비축 확인'],
+    project: ['tribe', 'primitive-archive-public-works', '공공사업 확인'],
+    succession: ['founders', 'primitive-archive-active-people', '후계 준비 확인'],
+  };
+  return <section className="primitive-annual-batch-report" aria-label="연속 운영 정산">
+    <strong role="status">{count ? `${count}년 운영 완료` : '다음 해 운영 전 확인'}</strong>
+    <ul>{report.stops.map(stop => {
+      const link = stopLinks[stop.kind];
+      const message = stop.kind === 'food' ? `정착 ${stop.year}년 배식 전망 ${stop.foodProvided}/${stop.foodNeed} · ${stop.shortage}단위 부족`
+        : stop.kind === 'project' ? `정착 ${stop.year}년 완공 · ${stop.projects.map(row => row.name).join(' · ')}`
+          : stop.kind === 'succession' ? `정착 ${stop.year}년 후계 준비 · ${stop.people.map(row => row.name).join(' · ')}`
+            : stop.kind === 'handover' ? `정착 ${stop.year}년 세대 인계 · ${stop.people.map(row => `${row.name} → ${row.successorName}`).join(' · ')}`
+              : stop.kind === 'ended' ? '문명 운영이 종료되었습니다.' : `정착 ${stop.year}년까지 정산했습니다.`;
+      return <li key={stop.kind}>{message} {link ? <GameControlButton action="target" cue="off" disabled={blocked}
+        onClick={() => onNavigate?.(link[0], { elementId: link[1] })}>{link[2]}</GameControlButton> : null}</li>;
+    })}</ul>
+    {count > 1 ? <details>
+      <summary>연도별 방침 정산 · {count}년</summary>
+      {report.records.map(({ year, receipt }) => <div key={year}><strong>정착 {year}년</strong><AnnualPolicyReceipt receipt={receipt} /></div>)}
+    </details> : null}
+  </section>;
+}
+
+export default function PrimitiveArchiveAnnualOperations({ annual, yearControl, batchControl, batchReport, onNavigate, blocked = false }) {
   if (!annual?.annualMode) return null;
   const plan = annual.plan || {};
   const census = annual.census || {};
@@ -47,7 +108,7 @@ export default function PrimitiveArchiveAnnualOperations({ annual, yearControl, 
   const firstReceipt = receipt && annual.completedYears === 1;
   const counted = annual.lastCensus;
   const finished = !annual.canAdvance;
-  const receiptContent = receipt ? <dl className="primitive-operations__rows">
+  const receiptContent = receipt ? <><dl className="primitive-operations__rows">
     <div><dt>정산 당시 배식 인구</dt><dd>{counted ? `${counted.total}명 · 필요 ${counted.foodNeed}단위` : '인구 기록 없음'}</dd></div>
     <div><dt>실제 생산</dt><dd>{gainsText(receipt.gains)}</dd></div>
     <div><dt>실제 배식</dt><dd>제공 {receipt.foodProvided ?? 0} / 필요 {receipt.foodNeed ?? 0} · 부족 {receipt.shortage ?? 0}단위</dd></div>
@@ -55,7 +116,7 @@ export default function PrimitiveArchiveAnnualOperations({ annual, yearControl, 
     {trade ? <div><dt>실제 연간 교역</dt><dd>{tradeRival} · {trade.status === 'applied'
       ? `${tradeJob} ${trade.workers}명 전용 · 제공 ${gainsText(trade.spent)} → 받음 ${gainsText(trade.received)}`
       : `교역 건너뜀 · ${trade.reason}`}</dd></div> : null}
-  </dl> : <p>정착 전의 일일 영수증을 연간 실적으로 바꾸지 않습니다. 1년 운영 뒤 실제 결과를 표시합니다.</p>;
+  </dl><AnnualPolicyReceipt receipt={receipt} /></> : <p>첫 1년 운영 뒤부터 이곳에 실제 연간 정산을 표시합니다.</p>;
   const successionText = annual.lineageMode === 'legacy' ? '기존 생애 정책 유지 · 새 후계·자연사 추가 없음'
     : `20년 활동 뒤 인계 안내 · 25년 활동 시 준비된 후계 인계 · ${annual.observedLifetimeYears === null ? '자동 생애 종료 없음' : `관찰 생애 ${annual.observedLifetimeYears}년`}`;
   return <article className="primitive-focus-night primitive-annual-operations" data-tone={plan.shortage > 0 ? 'warning' : 'ready'} aria-label="연간 공동체 운영">
@@ -67,7 +128,7 @@ export default function PrimitiveArchiveAnnualOperations({ annual, yearControl, 
         <li>올해 생산·배식 전망에서 식량 부족 여부를 확인합니다.</li>
         <li><GameControlButton action="primitive-job" cue="off" disabled={blocked || typeof onNavigate !== 'function'}
           onClick={() => onNavigate?.('tribe', { elementId: 'primitive-archive-workforce' })}>일손 배치 확인</GameControlButton> 생산에 필요한 일손을 배치합니다.</li>
-        <li>아래 1년 운영을 실행한 뒤 실제 정산에서 생산·배식 결과를 비교합니다.</li>
+        <li>운영 방침을 고르고 1년 뒤 실제 정산에서 균형 운영 전망과 비교합니다.</li>
       </ol>
     </div> : null}
     {firstReceipt ? <section className="primitive-annual-receipt" aria-label="첫해 실제 정산">
@@ -76,15 +137,27 @@ export default function PrimitiveArchiveAnnualOperations({ annual, yearControl, 
     </section> : null}
     <dl className="primitive-operations__rows">
       <div><dt>함께 살아가는 인구</dt><dd>일손 {census.workers || 0}명 · 활동 대원 {census.active || 0}명 · 준비 후계 {census.prepared || 0}명 · 생존 은퇴자 {census.retired || 0}명 · 총 {census.total || 0}명</dd></div>
-      {!finished ? <div><dt>올해 생산·배식 전망</dt><dd>{plan.productionText || '생산 전망 확인 중'}<br />현재 식량 {plan.foodStock ?? 0} + 생산 {plan.producedFood ?? 0} → 필요 {plan.foodNeed ?? census.foodNeed ?? 0} / 제공 {plan.provided ?? 0} / 부족 {plan.shortage ?? 0}단위 · 배식 후 {plan.remainingFood ?? 0}단위</dd></div> : null}
+      {!finished ? <div><dt>올해 생산·배식 전망</dt><dd>{plan.productionText || '생산 전망 확인 중'}<br />시작 식량 {plan.foodStock ?? 0} · 직업 생산 {plan.producedFood ?? 0}단위<br />배식 {plan.provided ?? 0}/{plan.foodNeed ?? census.foodNeed ?? 0} · 부족 {plan.shortage ?? 0}단위 · 정산 후 {plan.remainingFood ?? 0}단위</dd></div> : null}
       {!finished ? <div><dt>투자와 공교육</dt><dd>{plan.investmentText || '공동체에서 일손 배치를 확인하세요.'}<br />{plan.educationText || '공교육 계획을 확인하세요.'}</dd></div> : null}
       <div><dt>세대와 계승</dt><dd>{plan.successionText || successionText}</dd></div>
     </dl>
-    {!finished ? <p className="primitive-annual-note">현재 인구와 운영 배치에 따른 전망입니다. 사업 자재·완성 보상·정산 중 인구 변화가 실제 결과를 바꿀 수 있습니다. 식량 부족은 공동체 사기와 성장에 영향을 줍니다.</p> : null}
-    <div className="primitive-operations__day-control">
-      {yearControl}
-      {!annual.canAdvance && annual.advanceReason ? <span>{annual.advanceReason}</span> : null}
-    </div>
+    {!finished ? <div className="primitive-annual-links">
+      <GameControlButton action="primitive-job" cue="off" disabled={blocked} onClick={() => onNavigate?.('tribe', { elementId: 'primitive-archive-work-policy' })}>
+        운영 방침 · {annual.workPolicy?.label || '균형 운영'}
+      </GameControlButton>
+      {yearControl}{batchControl}
+    </div> : annual.advanceReason ? <p>{annual.advanceReason}</p> : null}
+    {batchControl ? <p className="primitive-annual-note">연속 운영은 배식이 부족할 해의 직전, 사업 완공, 후계 준비나 인계 시점에 멈춥니다.</p> : null}
+    <AnnualBatchReport report={batchReport} onNavigate={onNavigate} blocked={blocked} />
+    {annual.handovers?.length ? <section className="primitive-annual-batch-report" aria-label="최근 세대 인계">
+      <strong>최근 세대 인계 · 정착 {annual.handovers[0].year}년</strong>
+      <ul>{annual.handovers.map(row => <li key={row.actorId}>{row.name} → {row.successorName}{' '}
+        <GameControlButton action="archive" cue="off" disabled={blocked}
+          onClick={() => onNavigate?.('founders', { elementId: archivePersonRecordId(row.actorId) })}>업적·전승 기록</GameControlButton>
+      </li>)}</ul>
+      {!finished ? <GameControlButton action="archive" cue="off" disabled={blocked}
+        onClick={() => onNavigate?.('founders', { elementId: 'primitive-archive-founder-teachings' })}>가르침과 시조신</GameControlButton> : null}
+    </section> : null}
     {!firstReceipt ? <details className="primitive-annual-receipt">
       <summary>{receipt ? `최근 실제 정산 · 정착 ${annual.receiptYear}년` : '연간 실제 정산 전'}</summary>
       {receiptContent}

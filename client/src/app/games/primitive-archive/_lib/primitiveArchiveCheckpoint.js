@@ -1,4 +1,4 @@
-import { GAME_SLUG, SAVE_VERSION, TRIBE_JOBS } from './primitiveArchiveData';
+import { GAME_SLUG, ITEMS, SAVE_VERSION, TRIBE_JOBS } from './primitiveArchiveData';
 import { isValidFounderHistory } from './primitiveArchiveFounders';
 import { isValidLineage } from './primitiveArchiveLineage';
 import { isValidAncestralFaith } from './primitiveArchiveAncestralFaith';
@@ -251,7 +251,9 @@ export function isValidRunState(value) {
     || !isValidTribeWorkPolicy(value.tribe?.workPolicy)
     || !isValidOptionalTribeProcessing(value.tribe)
     || !isValidOptionalTribeEducation(value.tribe)
-    || !isValidTribeProductionReceipt(value.tribe?.lastProduction, TRIBE_JOBS.map(job => job.id))
+    || !isValidTribeProductionReceipt(value.tribe?.lastProduction, TRIBE_JOBS.map(job => job.id), ITEMS)
+    || (value.tribe?.lastProduction?.policyComparison && (value.calendar?.mode !== 'annual'
+      || value.tribe.lastProduction.day !== value.calendar.lastSettledDay))
     || !isValidFounderHistory(value.founderHistory, { runId: value.runId, day: value.day })
     || !isValidLineage(value.lineage, value)
     || !isValidAnnualCalendar(value.calendar, value)

@@ -63,7 +63,7 @@ function CompletionProgress({ guide, onHelp, blocked, annualMode }) {
 }
 
 export default function PrimitiveArchiveFocusPanel({ plan, operations, dayControl, onNavigate, annual, annualStartControl, annualYearControl,
-  onCompletionHelp, completionHelpBlocked = false, inventoryRows, ready = true, ended = false }) {
+  annualBatchControl, annualBatchReport, onCompletionHelp, completionHelpBlocked = false, inventoryRows, ready = true, ended = false }) {
   if (!plan) return null;
   const { objective, night, blocked, supplies } = plan;
   const completionObjective = (plan.completion?.candidates || []).some(candidate => candidate.kind === objective.kind && candidate.id === objective.id);
@@ -76,12 +76,13 @@ export default function PrimitiveArchiveFocusPanel({ plan, operations, dayContro
         <span className="primitive-focus-eyebrow">공동체 운영 · 1회는 1년</span>
         <h2>{blocked ? objective.title : annual.canAdvance ? `정착 ${annual.year}년 운영 준비` : '공동체 운영 종료'}</h2>
         <p>{blocked ? objective.detail : annual.canAdvance
-          ? '생산 배치와 실제 비축, 공교육·시설·후계를 확인한 뒤 1년을 운영합니다. 개인의 허기나 밤 대비를 반복하지 않습니다.'
+          ? '운영 방침을 고르고 생산·배식, 공공사업과 후계 준비를 확인하세요. 1년씩 정산하거나 판단이 필요한 시점까지 이어서 운영할 수 있습니다.'
           : annual.advanceReason}</p>
         <p>{annual.lineageMode === 'legacy' ? '이전 런은 기존 생애 정책을 유지하며 새 후계·자연사를 추가하지 않습니다.' : `20년 활동 뒤 인계 안내 · 25년 활동 시 준비된 후계 인계 · ${annualLifetime}. 실제 나이를 뜻하지 않습니다.`}</p>
         <CompletionProgress guide={plan.completion} onHelp={onCompletionHelp} blocked={blocked || completionHelpBlocked} annualMode />
       </article>
-      <PrimitiveArchiveAnnualOperations annual={annual} yearControl={annualYearControl} onNavigate={onNavigate} blocked={blocked} />
+      <PrimitiveArchiveAnnualOperations annual={annual} yearControl={annualYearControl} batchControl={annualBatchControl}
+        batchReport={annualBatchReport} onNavigate={onNavigate} blocked={blocked} />
     </section>
   );
   const foodOutlook = primitiveArchiveFoodOutlook({ supplies, inventoryRows, ready: ready && !blocked,

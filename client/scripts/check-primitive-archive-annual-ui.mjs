@@ -53,7 +53,7 @@ function declaration(source, name) {
 const names = ['actionOwnerSession', 'applyAction', 'annualExpected', 'annualExpectedState', 'annualExpectedVersion',
   'annualExpectedSession', 'annualRequestIsCurrent', 'startAnnualSettlement', 'runSettlementYear',
   'annualControlsBlocked', 'annualStartControl', 'annualYearControl', 'resetAutoDayGoal', 'resetWorkerComparison', 'replaceState', 'handleRestoredRun'];
-names.push('runCamp', 'runUtility', 'prepareSuccessor', 'nationalRequestIsCurrent', 'configureAnnualTradeRoute');
+names.push('runCamp', 'runUtility', 'prepareSuccessor', 'nationalRequestIsCurrent', 'configureAnnualTradeRoute', 'runSettlementYears', 'annualBatchControl');
 const compiled = ts.transpileModule(names.map(name => declaration(playSource, name)).join('\n'), {
   compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.ESNext },
 }).outputText;
@@ -71,7 +71,7 @@ const fresh = (id = 'annual-ui-fresh', legacy = false) => {
 const annualState = (id, legacy = false) => { const state = fresh(id, legacy); return engine.startAnnualSettlementAction(state, stamp(state), { observedLifetimeYears: 60 }); };
 const annualSummary = state => ({ ...engine.annualSettlementSummary(state), lineageMode: state.lineage.mode });
 function harness(state = fresh(), overrides = {}) {
-  const calls = { states: [], feedback: [], tabs: [], texts: [], actors: [], goals: [], reports: [], epochs: [], workerChoices: [], workerEpochs: [] };
+  const calls = { states: [], feedback: [], tabs: [], texts: [], actors: [], goals: [], reports: [], epochs: [], workerChoices: [], workerEpochs: [], batches: [] };
   const stateRef = { current: state }, actionVersionRef = { current: 0 };
   const session = { current: 1 };
   let held = true;
@@ -94,10 +94,11 @@ function harness(state = fresh(), overrides = {}) {
     eraArrivalTimerRef: { current: null }, feedbackRef: { current: {} }, baseMusicScene: 'archive-camp',
     playGameSfx() {}, setMusicScene() {}, setArrivingEraId() {}, setMessage() {},
     setState: value => calls.states.push(value), setActionResult: value => calls.texts.push(value),
+    setAnnualBatchReport: value => calls.batches.push(value),
     setActionFeedback: value => calls.feedback.push(value), setActiveTabId: value => calls.tabs.push(value),
     setActorId: value => calls.actors.push(value), setRequirementHelpRequest() {}, setInitialShopRunId() {},
     setNewRunDifficulty() {}, setZoneId() {}, setRecipeId() {}, setSelectedRecruitId() {}, ...overrides };
-  const view = new Function(...Object.keys(scope), `${compiled}\nreturn {${names.filter(name => ['applyAction', 'startAnnualSettlement', 'runSettlementYear', 'annualStartControl', 'annualYearControl', 'replaceState', 'handleRestoredRun', 'runCamp', 'runUtility', 'prepareSuccessor', 'configureAnnualTradeRoute'].includes(name)).join(',')}};`)(...Object.values(scope));
+  const view = new Function(...Object.keys(scope), `${compiled}\nreturn {${names.filter(name => ['applyAction', 'startAnnualSettlement', 'runSettlementYear', 'annualStartControl', 'annualYearControl', 'replaceState', 'handleRestoredRun', 'runCamp', 'runUtility', 'prepareSuccessor', 'configureAnnualTradeRoute', 'annualBatchControl'].includes(name)).join(',')}};`)(...Object.values(scope));
   return { ...view, calls, scope, stateRef, actionVersionRef, session, lease: value => { held = value; } };
 }
 const priorWindow = globalThis.window;
@@ -266,9 +267,69 @@ try {
     const firstHtml = render(AnnualOperations, { annual: annualSummary(first) });
     assert.doesNotMatch(firstHtml, /첫해 운영 순서/);
     assert.ok(firstHtml.indexOf('첫해 실제 정산') < firstHtml.indexOf('올해 생산·배식 전망'));
+    assert.match(firstHtml, /균형 운영 실제 정산 · 같은 시작 조건의 균형 운영 전망과 비교/);
     const second = engine.runSettlementYearAction(first, stamp(first));
     assert.match(render(AnnualOperations, { annual: annualSummary(second) }), /최근 실제 정산 · 정착 2년/);
     assert.equal(nodes(AnnualOperations({ annual: annualSummary(second) }), node => node.type === 'section' && node.props['aria-label'] === '첫해 실제 정산').length, 0);
+  });
+  await check('real multi-year control pauses without committing an unsafe year and keeps single-year play available', () => {
+    const state = annualState('annual-batch-stop');
+    state.tribe.assignments.builder = state.tribe.population;
+    state.inventory = { berry: 0, wood: 0, stone: 0, fiber: 0 };
+    const view = harness(state), routes = [];
+    view.annualBatchControl.props.onClick();
+    assert.equal(view.stateRef.current, state);
+    assert.deepEqual(view.calls.states, []);
+    assert.equal(view.actionVersionRef.current, 0);
+    const batchReport = view.calls.batches.at(-1);
+    assert.equal(batchReport.stops[0].kind, 'food');
+    const props = { annual: annualSummary(state), batchControl: view.annualBatchControl, batchReport,
+      yearControl: view.annualYearControl, onNavigate: (...args) => routes.push(args) };
+    const tree = AnnualOperations(props);
+    const report = nodes(tree, node => node.type?.name === 'AnnualBatchReport')[0];
+    assert.ok(report);
+    const resolve = nodes(report.type(report.props), node => node.type === 'button' && text(node) === '일손·비축 확인')[0];
+    assert.ok(resolve); resolve.props.onClick();
+    assert.deepEqual(routes, [['tribe', { elementId: 'primitive-archive-workforce' }]]);
+    assert.match(render(AnnualOperations, props), /다음 해 운영 전 확인.*배식 전망.*부족/);
+    view.annualYearControl.props.onClick();
+    assert.equal(view.stateRef.current.calendar.completedYears, 1);
+    view.annualBatchControl.props.onClick();
+    assert.equal(view.calls.batches.length, 1);
+    const lost = harness(state); lost.lease(false); lost.annualBatchControl.props.onClick();
+    assert.deepEqual(lost.calls.batches, []);
+  });
+  await check('real multi-year callback commits one state and exposes the receipts for each completed year', () => {
+    const state = annualState('annual-batch-quiet');
+    state.projects.selectedProjectId = '';
+    const view = harness(state);
+    view.annualBatchControl.props.onClick(); view.annualBatchControl.props.onClick();
+    assert.equal(view.calls.states.length, 1);
+    assert.equal(view.calls.batches.length, 1);
+    const batchReport = view.calls.batches[0];
+    assert.equal(view.stateRef.current.calendar.completedYears, 5);
+    assert.deepEqual(batchReport.records.map(row => row.year), [1, 2, 3, 4, 5]);
+    const html = render(AnnualOperations, { annual: annualSummary(view.stateRef.current), batchReport });
+    assert.match(html, /5년 운영 완료/); assert.match(html, /연도별 방침 정산 · 5년/);
+  });
+  await check('an actual handover links to the durable founder record and the teachings section', () => {
+    let state = annualState('annual-handover-link');
+    state = engine.runSettlementYearAction(state, stamp(state));
+    const founderId = state.party[0].id;
+    state = engine.prepareSuccessorAction(state, founderId);
+    for (let i = 1; i < 25; i++) state = engine.runSettlementYearAction(state, stamp(state));
+    const routes = [], annual = annualSummary(state);
+    const root = AnnualOperations({ annual, onNavigate: (...args) => routes.push(args) });
+    assert.match(text(root), /최근 세대 인계 · 정착 25년/);
+    for (const label of ['업적·전승 기록', '가르침과 시조신']) {
+      const link = nodes(root, node => node.type === 'button' && text(node) === label)[0];
+      assert.ok(link); link.props.onClick();
+    }
+    const elementId = `primitive-archive-person-${encodeURIComponent(founderId)}`;
+    assert.deepEqual(routes, [['founders', { elementId }], ['founders', { elementId: 'primitive-archive-founder-teachings' }]]);
+    const html = render(Founders, { state, lineage: engine.lineageSummary(state), foundersRows: founderHistoryRows(state), annual });
+    assert.ok(html.includes(`id="${elementId}"`));
+    assert.ok(html.includes('id="primitive-archive-founder-teachings"'));
   });
   await check('annual route form applies only to the current writer and the yearly overview shows the actual exchange', () => {
     const state = annualState('annual-trade-ui');

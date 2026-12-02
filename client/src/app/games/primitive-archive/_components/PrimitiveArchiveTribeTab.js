@@ -29,6 +29,7 @@ export default function PrimitiveArchiveTribeTab({
   actionFeedback,
   annual,
   annualYearControl,
+  annualBatchControl,
   annualPolicyComparisonControl,
   annualTradeRouteControl,
   nationalControlsBlocked = false,
@@ -50,6 +51,7 @@ export default function PrimitiveArchiveTribeTab({
   runDiplomacy,
   supplies,
   projectTradition,
+  reserveProjectTradition,
   processingTradition,
   processingHelpRequest,
   reserveProcessingTradition,
@@ -68,7 +70,7 @@ export default function PrimitiveArchiveTribeTab({
 }) {
   const annualMode = Boolean(annual?.annualMode);
   const annualBlocked = nationalControlsBlocked || Boolean(busy) || !hydrated || Boolean(state?.ended);
-  const nationalUnlocked = Boolean(tribe.workPolicy?.unlocked);
+  const nationalUnlocked = Boolean(state?.civics?.completed?.STATE_WORKFORCE ?? state?.research?.completed?.STATE_WORKFORCE);
   const executeDiplomacy = annualMode ? runNationalDiplomacy : runDiplomacy;
   const executeJobAdjustment = annualMode ? adjustNationalTribeJob : adjustTribeJob;
   const executeWorkPolicy = annualMode ? changeNationalTribeWorkPolicy : changeTribeWorkPolicy;
@@ -141,10 +143,10 @@ export default function PrimitiveArchiveTribeTab({
       <section className="games-panel primitive-job-panel" id="primitive-archive-workforce" tabIndex={-1} aria-label="직업 배치">
         <PrimitiveArchivePanelTitle action="primitive-job" title="직업 배치" meta={`미배치 ${tribe.unassigned}명 · AP 소모 없음`} />
         <p>{jobEditBlockedReason || (annualMode ? '1년 운영 때 자동·미배치 일손을 생산과 실행 가능한 사업에 맞춰 배분합니다. 직접 고정한 일손은 유지하며 활동 대원·준비 후계·생존 은퇴자도 공동 배식에 포함합니다.' : '하루 자동 운영 또는 정착 이후 다음 정산 때 자동 배치 일손과 미배치 인원을 식량·실행 가능한 사업에 맞춰 다시 배분합니다. 직접 조정한 직업의 일손은 유지하며, 이전 저장 기록의 배치도 보존합니다.')}</p>
-        {workPolicy ? <div className="primitive-work-policy" role="group" aria-label="자동 일손 운영 방침">
+        {workPolicy ? <div className="primitive-work-policy" id="primitive-archive-work-policy" tabIndex={-1} role="group" aria-label="자동 일손 운영 방침">
           <h3>자동 일손 운영 방침 · {workPolicy.label}</h3>
           <p>{workPolicy.costText || '방침 설정은 AP를 쓰지 않습니다.'}</p>
-          <p>{annualMode ? '다음 1년 운영 때 자동·미배치 일손에 적용합니다.' : workPolicy.timingText || '다음 하루 자동 운영 또는 정산 때 자동·미배치 일손에 적용합니다.'} 방침을 선택해도 지금 배치는 바뀌지 않으며, 직접 고정한 일손과 식량 확보를 먼저 지킵니다.</p>
+          <p>{annualMode ? '두 해의 공동 배식을 비축으로 감당할 수 있으면, 다음 운영에서 배식용 일손을 확보한 뒤 건설이나 기록에 집중합니다.' : workPolicy.timingText || '다음 하루 자동 운영 또는 정산 때 자동·미배치 일손에 적용합니다.'} 방침을 선택해도 지금 배치는 바뀌지 않으며, 직접 고정한 일손과 식량 확보를 먼저 지킵니다.</p>
           {policyStatusReason ? <p className="primitive-work-policy__reason">{policyStatusReason}</p> : null}
           <div className="primitive-work-policy__options">
             {(workPolicy.options || []).map((option) => {
@@ -230,7 +232,7 @@ export default function PrimitiveArchiveTribeTab({
         </div> : <p>연간 실제 정산 전입니다. 정착 전의 생산 기록은 기존 일차 기록에 보존됩니다.</p>}
       </section>
 
-      {annualMode ? <section className="games-panel primitive-annual-management">
+      {annualMode ? <section className="games-panel primitive-annual-management" id="primitive-archive-public-works" tabIndex={-1}>
         <PrimitiveArchivePanelTitle action="target" title="공공사업 우선 목표" meta="목표 지정 → 연간 건설" />
         <p>목표 지정은 시간·행동력·재료를 쓰지 않습니다. 연간 운영 때 실제 건설대와 자재가 있으면 착수하며, 직접 고정한 일손과 식량 확보를 먼저 지킵니다.</p>
         {projects.map(project => <div key={project.id} className="primitive-work-policy__receipt">
@@ -243,6 +245,12 @@ export default function PrimitiveArchiveTribeTab({
             {project.completed ? '완성' : project.selected ? '현재 목표' : !project.available ? '잠김' : '목표 지정'}
           </GameControlButton>
         </div>)}
+        {projectTradition?.enabled ? <div className="primitive-work-policy__receipt">
+          <span><strong>공공사업 전승</strong> · {projectTradition.summaryText}</span>
+          <GameControlButton action="primitive-project" cue="off"
+            disabled={annualBlocked || !projectTradition.canReserve || typeof reserveProjectTradition !== 'function'}
+            onClick={() => reserveProjectTradition?.()}>다음 정산에 전승 예약</GameControlButton>
+        </div> : null}
         {annualTradeRouteControl}
       </section> : null}
 
@@ -328,7 +336,7 @@ export default function PrimitiveArchiveTribeTab({
       {annualMode ? <section className="games-panel primitive-annual-management">
         <PrimitiveArchivePanelTitle action="primitive-job" title="선택 후 연간 운영" />
         <p>노동 방침·공공사업·즉시 교섭 후의 실제 재고로 한 해를 정산합니다. 관리 AP가 0이어도 1년 운영은 가능합니다.</p>
-        {annualYearControl}
+        <div className="primitive-annual-links">{annualYearControl}{annualBatchControl}</div>
         {!annual.canAdvance ? <p>{annual.advanceReason}</p> : null}
         {annual.lastReceipt ? <div className="primitive-tribe-ledger">
           <div><span>실제 연간 정산</span><strong>{annual.completedYears}년 · {annual.lastCensus?.total}명 · 배식 {lastProduction.foodProvided}/{lastProduction.foodNeed} · 부족 {lastProduction.shortage}</strong></div>

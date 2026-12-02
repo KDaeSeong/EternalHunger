@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from 'react';
 import { ITEMS, TECH_TREE, TRIBE_PROJECTS, WORLD_REGIONS, ZONES } from '../_lib/primitiveArchiveData';
 import PrimitiveArchivePortrait from './PrimitiveArchivePortrait';
 import PrimitiveArchivePersonIdentity from './PrimitiveArchivePersonIdentity';
-import { archiveIdentityIndex } from '../_lib/primitiveArchiveIdentity';
+import { archiveIdentityIndex, archivePersonRecordId } from '../_lib/primitiveArchiveIdentity';
 import { annualPersonSummary } from '../_lib/primitiveArchiveCalendar';
 import { isValidLineage } from '../_lib/primitiveArchiveLineage';
 import { isValidProjectTradition } from '../_lib/primitiveArchiveProjectTradition';
@@ -47,9 +47,8 @@ const STAGE_LABELS = { active: '활동 중', elder: '후계 인계 예고', reti
 const FAITH_STATUS_LABELS = { living: '생존 인물의 가르침', retired: '은퇴한 인물의 가르침',
   deceased: '사후 시조신의 가호', unconfirmed: '생애 상태 미확인' };
 
-const personRecordId = actorId => `primitive-archive-person-${encodeURIComponent(actorId)}`;
 function openPersonRecord(event, actorId) {
-  const target = event.currentTarget.ownerDocument?.getElementById(personRecordId(actorId));
+  const target = event.currentTarget.ownerDocument?.getElementById(archivePersonRecordId(actorId));
   if (!target) return;
   event.preventDefault();
   for (let parent = target; parent; parent = parent.parentElement) {
@@ -59,7 +58,7 @@ function openPersonRecord(event, actorId) {
   target.scrollIntoView?.({ block: 'nearest' });
 }
 function PersonRecordLink({ person, children }) {
-  return <a href={`#${personRecordId(person.actorId)}`} onClick={event => openPersonRecord(event, person.actorId)}>{children || person.name}</a>;
+  return <a href={`#${archivePersonRecordId(person.actorId)}`} onClick={event => openPersonRecord(event, person.actorId)}>{children || person.name}</a>;
 }
 
 function FounderPortrait({ member, compact = false }) {
@@ -216,9 +215,9 @@ export default function PrimitiveArchiveFoundersTab({ foundersRows = [], state, 
         </details> : null}
       </section>
 
-      <section className="games-panel primitive-founders__decisions" aria-labelledby="primitive-ancestral-title">
+      <section className="games-panel primitive-founders__decisions" id="primitive-archive-founder-teachings" tabIndex={-1} aria-labelledby="primitive-ancestral-title">
         <h3 id="primitive-ancestral-title">가르침과 시조신</h3>
-        {ancestralFaith?.active ? <p className="primitive-founders__active" role="status">{ancestralFaith.activeFounderName} · {ancestralFaith.activeDomainLabel} · {ancestralFaith.activeEffectText || '효과 확인 필요'} · 오늘 {ancestralFaith.active.remaining}회 남음</p> : null}
+        {ancestralFaith?.active ? <p className="primitive-founders__active" role="status">{ancestralFaith.activeFounderName} · {ancestralFaith.activeDomainLabel} · {ancestralFaith.activeEffectText || '효과 확인 필요'} · {annualMode ? '올해' : '오늘'} {ancestralFaith.active.remaining}회 남음</p> : null}
         {ancestralFaith?.active && ancestralFaith.activeResponse ? <p className="primitive-founders__response">{ancestralFaith.activeFounderName}: “{ancestralFaith.activeResponse}”</p> : null}
         <details className="primitive-founders__rules"><summary>실제 비용·효과·사용 조건</summary>
           <p>{ancestralFaith?.costText || '비용 정보를 불러오는 중입니다.'}</p>
@@ -235,6 +234,9 @@ export default function PrimitiveArchiveFoundersTab({ foundersRows = [], state, 
                 <button type="button" disabled={!canUse} aria-label={`${row.name}의 ${label}`} title={controlsBusy ? '저장 작업 중입니다.' : row.message || `${ancestralFaith?.costText || '비용 확인 필요'} · ${ancestralFaith?.effectText || '효과 확인 필요'}`}
                   onClick={() => { if (canUse) runAncestralRite(row.founderId); }}>{label}</button>
               </div>
+              {row.otherDomains?.map(domain => <button type="button" key={domain.id} disabled={!canUse}
+                aria-label={`${row.name}의 ${domain.label} ${label}`} title={row.message || domain.effectText}
+                onClick={() => { if (canUse) runAncestralRite(row.founderId, domain.id); }}>{domain.label} {label}</button>)}
               {row.message ? <p className="primitive-founders__muted">{row.message}</p> : null}
               {linkedRecord({ actorId: row.founderId }) ? <PersonRecordLink person={{ actorId: row.founderId }}>이 인물의 생전 활동·전승 기록</PersonRecordLink> : null}
               <details className="primitive-founders__rules"><summary>전승의 근거·효과·인물의 말</summary><p>{row.legend}</p>{row.effectText ? <p>{row.effectText}</p> : null}{row.response ? <p>{row.name}: “{row.response}”</p> : null}</details>
@@ -255,7 +257,7 @@ export default function PrimitiveArchiveFoundersTab({ foundersRows = [], state, 
             const status = row.deathRecord || life?.stage === 'deceased' ? '사망 기록' : life?.stage === 'retired' ? '은퇴·생존' : row.living ? '생존' : '생존 미확인';
             const origin = row.isFounder === true ? '창건 인물' : row.foundersKnown ? '합류 인물' : '관찰된 인물';
             return (
-              <details className="games-panel primitive-founders__person" id={personRecordId(row.actorId)} tabIndex={-1} key={row.actorId || index} open={index === 0}>
+              <details className="games-panel primitive-founders__person" id={archivePersonRecordId(row.actorId)} tabIndex={-1} key={row.actorId || index} open={index === 0}>
                 <summary>
                   <span className="primitive-founders__identity">
                     <FounderPortrait member={row} />

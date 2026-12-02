@@ -15,13 +15,14 @@ export function normalizeTribeWorkPolicy(value) {
   return value === undefined ? 'balanced' : value;
 }
 
-export function isValidTribeProductionReceipt(receipt, jobIds) {
+export function isValidTribeProductionReceipt(receipt, jobIds, items) {
   if (!receipt || typeof receipt !== 'object') return true;
   const hasPolicy = Object.hasOwn(receipt, 'workPolicy');
   const hasAssignments = Object.hasOwn(receipt, 'assignments');
+  const hasComparison = Object.hasOwn(receipt, 'policyComparison');
   // Older receipts remain observations of their own time. Do not infer either
   // missing field from today's selected policy, jobs or population.
-  if (!hasPolicy && !hasAssignments) return true;
+  if (!hasPolicy && !hasAssignments && !hasComparison) return true;
   if (Array.isArray(receipt)) return false;
   if (hasPolicy && (typeof receipt.workPolicy !== 'string' || !isValidTribeWorkPolicy(receipt.workPolicy))) return false;
   if (hasAssignments) {
@@ -35,6 +36,21 @@ export function isValidTribeProductionReceipt(receipt, jobIds) {
       total += count;
     }
     if (total > 24) return false;
+  }
+  if (hasComparison) {
+    const comparison = receipt.policyComparison;
+    const validNumber = value => Number.isFinite(value) && value >= 0;
+    const baselineFields = ['foodProduction', 'foodStock', 'shortage', 'projectWork', 'researchPoints'];
+    if (!hasPolicy || !comparison || Object.keys(comparison).length !== 4 || comparison.version !== 1
+      || !validNumber(comparison.foodProduction) || !validNumber(comparison.foodStock)
+      || !comparison.balanced || Object.keys(comparison.balanced).length !== baselineFields.length + 1
+      || !baselineFields.every(key => Object.hasOwn(comparison.balanced, key) && validNumber(comparison.balanced[key]))
+      || !['shortage', 'projectWork', 'researchPoints'].every(key => validNumber(receipt[key]))) return false;
+    const validGains = gains => gains && typeof gains === 'object' && !Array.isArray(gains)
+      && Object.entries(gains).every(([id, count]) => Object.hasOwn(items, id) && validNumber(count));
+    if (!validGains(receipt.gains) || !validGains(comparison.balanced.gains)) return false;
+    if (receipt.workPolicy === 'balanced' && baselineFields.some(key => comparison.balanced[key]
+      !== (Object.hasOwn(comparison, key) ? comparison[key] : receipt[key]))) return false;
   }
   return true;
 }
