@@ -187,7 +187,7 @@
   outline: 2px solid var(--era-focus);
   outline-offset: 2px;
 }
-.primitive-era :is(.primitive-work-policy-comparison, .primitive-annual-trade-route, .primitive-processing-plan__objective) {
+.primitive-era :is(.primitive-work-policy-comparison, .primitive-annual-trade-route, .primitive-processing-plan__objective, .primitive-project-trade-funding) {
   margin-block: 8px;
   padding: 8px;
   border: var(--era-control-border);
@@ -243,6 +243,24 @@
 .primitive-era .primitive-annual-trade-route .primitive-annual-links > div {
   min-width: min(100%, 16rem);
   flex: 1;
+}
+.primitive-era .primitive-project-supply ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  padding: 0;
+  list-style: none;
+}
+.primitive-era .primitive-project-supply {
+  padding-block-end: 8px;
+  border-block-end: 1px solid var(--era-line);
+}
+.primitive-era .primitive-project-trade-funding p {
+  margin-block: 4px 0;
+}
+.primitive-era .primitive-annual-trade-route td small {
+  display: block;
+  color: var(--era-ink-soft);
 }
 .primitive-era .primitive-camp-action__reason {
   display: block;

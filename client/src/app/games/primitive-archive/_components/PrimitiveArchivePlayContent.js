@@ -89,6 +89,7 @@ import {
   ANNUAL_OPERATION_LIMIT,
   annualSettlementSummary,
   annualTradeRouteSummary,
+  annualProjectTradeComparison,
   annualWorkPolicyComparison,
   settlementDayStatus,
   runEatAction,
@@ -214,6 +215,7 @@ export default function PrimitiveArchivePlayContent() {
   const [requirementHelpRequest, setRequirementHelpRequest] = useState(null);
   const [guidanceFocus, setGuidanceFocus] = useState(null);
   const [annualBatchReport, setAnnualBatchReport] = useState(null);
+  const [tradeComparisonChoice, setTradeComparisonChoice] = useState(null);
   const [actorId, setActorIdValue] = useState('shiroko');
   const actorSelectionRef = useRef('shiroko');
   const setActorId = useCallback((value) => {
@@ -555,6 +557,10 @@ export default function PrimitiveArchivePlayContent() {
     ? annualWorkPolicyComparison(state) : null, [activeTabId, annualMode, state]);
   const annualTradeRoute = useMemo(() => annualMode && activeTabId === 'tribe'
     ? annualTradeRouteSummary(state) : null, [activeTabId, annualMode, state]);
+  const comparisonRival = tradeComparisonChoice?.runId === state.runId
+    && tradeComparisonChoice.projectId === annualTradeRoute?.project?.id ? tradeComparisonChoice.rivalId : '';
+  const projectTradeComparison = useMemo(() => comparisonRival ? annualProjectTradeComparison(state, comparisonRival) : null,
+    [comparisonRival, state]);
   const completionGuide = useMemo(() => primitiveArchiveCompletionGuide({
     state, archiveVictory, facilities: campFacilities, recipes, regions, processing: tribe.processing,
   }), [state, archiveVictory, campFacilities, recipes, regions, tribe.processing]);
@@ -1574,7 +1580,10 @@ export default function PrimitiveArchivePlayContent() {
         annualYearControl={annualYearControl}
         annualBatchControl={annualBatchControl}
         annualPolicyComparisonControl={<PrimitiveArchiveWorkPolicyComparison comparison={annualPolicyComparison} />}
-        annualTradeRouteControl={<PrimitiveArchiveTradeRoute tradeRoute={annualTradeRoute}
+        annualTradeRouteControl={<PrimitiveArchiveTradeRoute tradeRoute={annualTradeRoute} comparison={projectTradeComparison}
+          onCompare={rivalId => setTradeComparisonChoice({ rivalId, runId: state.runId, projectId: annualTradeRoute?.project?.id })}
+          onOpenMap={() => selectArchiveTab('map')}
+          onOpenWorkforce={() => selectArchiveTab('tribe', { elementId: 'primitive-archive-workforce' })}
           onConfigure={configureAnnualTradeRoute} blocked={annualControlsBlocked || state.ended} />}
         nationalControlsBlocked={annualControlsBlocked}
         selectNationalProject={selectNationalProject}

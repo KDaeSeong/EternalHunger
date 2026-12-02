@@ -68,7 +68,8 @@ import { DEFAULT_TRIBE_PROCESSING_PLAN, isValidTribeProcessingPlan,
 import { DEFAULT_TRIBE_EDUCATION_PLAN, isValidTribeEducationPlan,
   normalizeTribeEducationPlan } from './primitiveArchiveEducation.js';
 import { normalizeAutoDayGoal } from './primitiveArchiveAutoDayGoals.js';
-import { ANNUAL_TRADE_JOBS, ANNUAL_TRADE_PROJECT_ID, isValidAnnualTradeRouteState, projectAnnualTradeRoute } from './primitiveArchiveTradeRoute.js';
+import { ANNUAL_TRADE_JOBS, ANNUAL_TRADE_PROJECT_ID, isValidAnnualTradeRouteState, projectAnnualTradeRoute,
+  recordProjectTradeFunding } from './primitiveArchiveTradeRoute.js';
 
 export {
   GAME_SLUG,
@@ -1144,12 +1145,15 @@ function completeProjectIfReady(state, project, source = '') {
   if (Number(projectState.progress?.[project.id] || 0) < Number(project.work || 0)) return state;
   const completed = { ...projectState.completed, [project.id]: true };
   const rewardEntries = Object.entries(project.reward || {});
+  const funding = projectState.tradeFunding?.[project.id];
   const next = {
     ...state,
     inventory: addItems(state.inventory, rewardEntries),
     projects: {
       ...projectState,
       completed,
+      ...(funding ? { tradeFunding: { ...projectState.tradeFunding,
+        [project.id]: { ...funding, completedYear: state.calendar.completedYears } } } : {}),
       selectedProjectId: nextAvailableProjectId(state, completed),
       lastCompletedId: project.id,
       completionSerial: Number(projectState.completionSerial || 0) + 1,
@@ -1187,6 +1191,7 @@ function projectRowsForNormalizedState(current) {
       available,
       hasCost,
       canWork: available && hasCost,
+      ...(projects.tradeFunding?.[project.id] ? { tradeFunding: projects.tradeFunding[project.id] } : {}),
       missingPrereqs,
       costText: formatRequires(project.cost || {}),
       statusLabel: completed
@@ -3992,12 +3997,14 @@ function settleTribeDay(state, preview = false) {
     const projectState = normalizeProjectState(next.projects);
     let committed = Boolean(projectState.resourceCommitted?.[selectedProject.id]);
     if (!committed && hasResources(next.inventory, selectedProject.cost || {})) {
+      const tradeFunding = recordProjectTradeFunding(next, selectedProject, trade?.receipt, builders);
       next = {
         ...next,
         inventory: spendResources(next.inventory, selectedProject.cost || {}),
         projects: {
           ...projectState,
           resourceCommitted: { ...projectState.resourceCommitted, [selectedProject.id]: true },
+          ...(tradeFunding ? { tradeFunding } : {}),
         },
       };
       committed = true;
@@ -4418,11 +4425,26 @@ export function annualTradeRouteSummary(state) {
   const workforce = isAnnualMode(state) && !state.ended && state.projects?.completed?.[ANNUAL_TRADE_PROJECT_ID]
     ? autoAssignTribeWorkers(state, 'settlement', 1, true) : state;
   const projection = projectAnnualTradeRoute(workforce);
+  const project = isAnnualMode(state) ? projectRowsForNormalizedState(state).find(row => row.selected && !row.completed) : null;
+  const materials = project && !project.committed ? Object.entries(project.cost).map(([id, required]) => {
+    const stock = Number(state.inventory?.[id] || 0);
+    return { id, name: itemName(id), stock, required, missing: Math.max(0, required - stock) };
+  }) : [];
+  const rivals = RIVAL_TRIBES.filter(row => state.diplomacy?.contacts?.[row.id]?.known).map(row => {
+    const supplies = materials.flatMap(material => {
+      const net = (row.tradeReward[material.id] || 0) - (row.tradeCost[material.id] || 0);
+      const amount = Math.min(material.missing, net);
+      return amount > 0 ? [{ id: material.id, name: material.name, amount }] : [];
+    });
+    return { id: row.id, name: row.name, costText: formatRequires(row.tradeCost),
+      rewardText: formatGains(Object.entries(row.tradeReward)), canPay: hasResources(state.inventory, row.tradeCost), supplies };
+  });
   return { unlocked: projection.unlocked, configured: projection.configured,
     rivalId: state.annualTradeRoute?.rivalId || '', fromJobId: state.annualTradeRoute?.fromJobId || 'builder',
     canOperate: projection.canOperate, reason: projection.reason,
-    rivals: RIVAL_TRIBES.filter(row => state.diplomacy?.contacts?.[row.id]?.known).map(row => ({ id: row.id, name: row.name,
-      costText: formatRequires(row.tradeCost), rewardText: formatGains(Object.entries(row.tradeReward)) })),
+    project: project ? { id: project.id, name: project.name, available: project.available, committed: project.committed,
+      missingPrereqs: project.missingPrereqs, remainingWork: project.work - project.progress, materials } : null,
+    rivals,
     jobs: ANNUAL_TRADE_JOBS.map(row => ({ ...row, workers: Number(workforce.tribe?.assignments?.[row.id] || 0) })),
     costText: projection.rival ? formatRequires(projection.rival.tradeCost) : '',
     rewardText: projection.rival ? formatGains(Object.entries(projection.rival.tradeReward)) : '',
@@ -4491,18 +4513,21 @@ function annualWorkPolicyMetrics(settled) {
     shortage, projectWork, researchPoints, gains: { ...gains } };
 }
 
-function finishSettlementYear(previous, settled, source) {
-  const receipt = settled.tribe.lastProduction;
-  const actual = annualWorkPolicyMetrics(settled);
-  const balanced = receipt.workPolicy === 'balanced' ? actual : annualWorkPolicyMetrics(settleTribeDay(
-    prepareAnnualWorkforce({ ...previous, tribe: { ...previous.tribe, workPolicy: 'balanced' } }, source, true), true));
-  const policyComparison = { version: 1, foodProduction: actual.foodProduction, foodStock: actual.foodStock, balanced };
-  let next = { ...settled, tribe: { ...settled.tribe, lastProduction: { ...receipt, policyComparison } } };
+function finishSettlementYear(previous, settled, source, preview = false) {
+  let next = settled;
+  if (!preview) {
+    const receipt = settled.tribe.lastProduction;
+    const actual = annualWorkPolicyMetrics(settled);
+    const balanced = receipt.workPolicy === 'balanced' ? actual : annualWorkPolicyMetrics(settleTribeDay(
+      prepareAnnualWorkforce({ ...previous, tribe: { ...previous.tribe, workPolicy: 'balanced' } }, source, true), true));
+    const policyComparison = { version: 1, foodProduction: actual.foodProduction, foodStock: actual.foodStock, balanced };
+    next = { ...settled, tribe: { ...settled.tribe, lastProduction: { ...receipt, policyComparison } } };
+  }
   next = autoCivicsForDay(autoResearchForDay(next));
   next = tickLineageYear(next);
   next = syncAnnualCalendarPeople({ ...next, ap: next.apMax });
   next = withNormalizedAcademicSelections(next);
-  return addLog(next, `공동체 ${next.calendar.completedYears}년차 운영 완료. 실제 생산·건설·교육·연구·배식·가공과 세대 기록을 정산했습니다.`);
+  return preview ? next : addLog(next, `공동체 ${next.calendar.completedYears}년차 운영 완료. 실제 생산·건설·교육·연구·배식·가공과 세대 기록을 정산했습니다.`);
 }
 
 function canSettleAnnualYear(state, expected) {
@@ -4513,6 +4538,51 @@ export function runSettlementYearAction(state, expected, options = {}) {
   if (!canSettleAnnualYear(state, expected)) return state;
   const source = options.autoWorkforce ? 'auto' : 'settlement';
   return finishSettlementYear(state, settleTribeDay(prepareAnnualWorkforce(state, source)), source);
+}
+
+const PROJECT_TRADE_FORECAST_YEARS = 5;
+
+export function annualProjectTradeComparison(state, rivalId) {
+  if (!isAnnualMode(state) || state.ended || !isValidAnnualCalendar(state.calendar, state)
+    || !projectAnnualTradeRoute(state).unlocked || !RIVAL_TRIBES.some(row => row.id === rivalId)
+    || state.diplomacy?.contacts?.[rivalId]?.known !== true) return null;
+  const project = projectRowsForNormalizedState(state).find(row => row.selected && row.available);
+  if (!project) return null;
+  const branches = ANNUAL_TRADE_JOBS.map(job => ({ job,
+    state: configureAnnualTradeRouteAction(state, { rivalId, fromJobId: job.id }),
+    completedYear: null, researchPoints: 0, firstReceipt: null }));
+  let years = 0;
+  let stop = null;
+  while (years < PROJECT_TRADE_FORECAST_YEARS) {
+    const year = state.calendar.completedYears + years + 1;
+    if (!Number.isSafeInteger(year) || branches.some(branch => branch.state.ended || !livingParty(branch.state).length
+      || !Number.isSafeInteger(branch.state.day + 1))) {
+      stop = { kind: 'ended', year };
+      break;
+    }
+    const settlements = branches.map(branch => settleTribeDay(prepareAnnualWorkforce(branch.state, 'settlement', true), true));
+    const shortages = settlements.flatMap((settled, index) => settled.tribe.lastProduction.shortage > 0
+      ? [{ job: branches[index].job.name, amount: settled.tribe.lastProduction.shortage }] : []);
+    if (shortages.length) {
+      stop = { kind: 'food', year, shortages };
+      break;
+    }
+    for (const [index, branch] of branches.entries()) {
+      const settled = settlements[index];
+      const receipt = settled.tribe.lastProduction;
+      branch.firstReceipt ||= { tradeRoute: receipt.tradeRoute, builders: receipt.assignments.builder || 0,
+        projectWork: receipt.projectWork, researchPoints: receipt.researchPoints };
+      branch.researchPoints += receipt.researchPoints;
+      if (settled.projects.completed?.[project.id]) branch.completedYear ??= year;
+      branch.state = finishSettlementYear(branch.state, settled, 'settlement', true);
+    }
+    years++;
+  }
+  return { projectId: project.id, rivalId, limit: PROJECT_TRADE_FORECAST_YEARS, years, stop,
+    options: branches.map(branch => ({ jobId: branch.job.id, jobName: branch.job.name,
+      completedYear: branch.completedYear, researchPoints: branch.researchPoints, firstReceipt: branch.firstReceipt,
+      progress: Number(branch.state.projects.progress?.[project.id] || 0),
+      funding: branch.state.projects.tradeFunding?.[project.id] || null })) };
 }
 
 function annualHandoverRows(state, lineage) {

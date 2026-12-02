@@ -1,4 +1,4 @@
-import { RIVAL_TRIBES } from './primitiveArchiveData.js';
+import { RIVAL_TRIBES, TRIBE_PROJECTS } from './primitiveArchiveData.js';
 
 export const ANNUAL_TRADE_PROJECT_ID = 'early-modern-trade-route';
 export const ANNUAL_TRADE_JOBS = [{ id: 'builder', name: '건설대' }, { id: 'scholar', name: '기록대' }];
@@ -7,7 +7,31 @@ const exactKeys = (value, keys) => record(value) && Object.keys(value).length ==
 const goodsEqual = (actual, expected) => exactKeys(actual, Object.keys(expected))
   && Object.entries(expected).every(([id, quantity]) => actual[id] === quantity);
 
+function isValidProjectTradeFunding(state) {
+  if (!Object.hasOwn(state.projects || {}, 'tradeFunding')) return true;
+  if (state.calendar?.mode !== 'annual' || !state.projects.completed?.[ANNUAL_TRADE_PROJECT_ID]
+    || !record(state.projects.tradeFunding) || !Object.keys(state.projects.tradeFunding).length) return false;
+  return Object.entries(state.projects.tradeFunding).every(([projectId, entry]) => {
+    const project = TRIBE_PROJECTS.find(row => row.id === projectId && row.id !== ANNUAL_TRADE_PROJECT_ID);
+    if (!project || !exactKeys(entry, ['version', 'year', 'completedYear', 'rivalId', 'fromJobId', 'builders', 'paid', 'supplied'])
+      || entry.version !== 1 || !Number.isSafeInteger(entry.year) || entry.year < 1 || entry.year > state.calendar.completedYears
+      || !Number.isInteger(entry.builders) || entry.builders < 1 || entry.builders > 24
+      || state.projects.resourceCommitted?.[projectId] !== true || !goodsEqual(entry.paid, project.cost)
+      || !ANNUAL_TRADE_JOBS.some(job => job.id === entry.fromJobId) || !record(entry.supplied)
+      || !Object.keys(entry.supplied).length) return false;
+    const rival = RIVAL_TRIBES.find(row => row.id === entry.rivalId);
+    if (!rival || state.diplomacy?.contacts?.[entry.rivalId]?.known !== true) return false;
+    if (!Object.entries(entry.supplied).every(([id, count]) => Number.isFinite(count) && count > 0
+      && Object.hasOwn(project.cost, id) && Object.hasOwn(rival.tradeReward, id)
+      && count <= project.cost[id] && count <= rival.tradeReward[id] - (rival.tradeCost[id] || 0))) return false;
+    return state.projects.completed?.[projectId]
+      ? Number.isSafeInteger(entry.completedYear) && entry.completedYear >= entry.year && entry.completedYear <= state.calendar.completedYears
+      : entry.completedYear === null;
+  });
+}
+
 export function isValidAnnualTradeRouteState(state) {
+  if (!isValidProjectTradeFunding(state)) return false;
   if (Object.hasOwn(state, 'annualTradeRoute')) {
     const route = state.annualTradeRoute;
     if (!exactKeys(route, ['version', 'rivalId', 'fromJobId']) || route.version !== 1
@@ -29,6 +53,26 @@ export function isValidAnnualTradeRouteState(state) {
     && goodsEqual(receipt.spent, {}) && goodsEqual(receipt.received, {});
   return Boolean(rival && (applied || skipped) && state.calendar?.mode === 'annual'
     && state.projects?.completed?.[ANNUAL_TRADE_PROJECT_ID]);
+}
+
+export function recordProjectTradeFunding(state, project, exchange, builders) {
+  const previous = state.projects?.tradeFunding;
+  if (exchange?.status !== 'applied' || project.id === ANNUAL_TRADE_PROJECT_ID) return previous;
+  const supplied = Object.fromEntries(Object.entries(project.cost).flatMap(([id, required]) => {
+    const net = (exchange.received[id] || 0) - (exchange.spent[id] || 0);
+    if (net <= 0) return [];
+    // Count the part of the actual payment that this year's net delivery made
+    // possible. Starting stocks and this year's real production count first.
+    const withoutTrade = Math.max(0, Number(state.inventory[id] || 0) - net);
+    const contribution = Math.min(net, Math.max(0, required - withoutTrade));
+    return contribution > 0 ? [[id, contribution]] : [];
+  }));
+  if (!Object.keys(supplied).length) return previous;
+  const { rivalId, fromJobId } = exchange;
+  return { ...previous, [project.id]: {
+    version: 1, year: state.calendar.completedYears, completedYear: null, rivalId, fromJobId,
+    builders, paid: { ...project.cost }, supplied,
+  } };
 }
 
 // Project from pre-production stock. The assigned worker is diverted only when

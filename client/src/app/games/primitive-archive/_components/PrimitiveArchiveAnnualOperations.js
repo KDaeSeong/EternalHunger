@@ -169,6 +169,8 @@ export default function PrimitiveArchiveAnnualOperations({ annual, yearControl, 
         else onNavigate?.('founders', { elementId: 'primitive-archive-active-people' });
       }}>현역 대원 보기</GameControlButton>
       <GameControlButton action="primitive-job" cue="off" disabled={blocked} onClick={() => onNavigate?.('tribe')}>생산·배식·교육</GameControlButton>
+      <GameControlButton action="target" cue="off" disabled={blocked}
+        onClick={() => onNavigate?.('tribe', { elementId: 'primitive-archive-public-works' })}>공공사업·교역</GameControlButton>
       <GameControlButton action="camp" cue="off" disabled={blocked} onClick={() => onNavigate?.('camp')}>시설 투자</GameControlButton>
     </div>
   </article>;

@@ -10,7 +10,22 @@ import {
 import { PrimitiveArchivePanelTitle } from './PrimitiveArchiveVisuals';
 import PrimitiveArchiveProcessingPlan, { PrimitiveArchiveProcessingTradition } from './PrimitiveArchiveProcessingPlan';
 import PrimitiveArchiveEducationPlan from './PrimitiveArchiveEducationPlan';
+import { ITEMS, RIVAL_TRIBES } from '../_lib/primitiveArchiveData';
 import { productionRequirementGuide } from '../_lib/primitiveArchiveProductionRequirementGuide';
+import { ANNUAL_TRADE_JOBS } from '../_lib/primitiveArchiveTradeRoute';
+
+function ProjectTradeFunding({ funding }) {
+  if (!funding) return null;
+  const rival = RIVAL_TRIBES.find(row => row.id === funding.rivalId);
+  const job = ANNUAL_TRADE_JOBS.find(row => row.id === funding.fromJobId);
+  const goodsText = goods => Object.entries(goods).map(([id, count]) => `${ITEMS[id]?.name || id} ${count}개`).join(' · ');
+  return <div className="primitive-project-trade-funding" aria-label="사업에 투입된 교역 자재">
+    <strong>교역 자재 투입 기록</strong>
+    <p>정착 {funding.year}년 착수 · {rival?.name} · {job?.name} 일손 1명 전용 · 건설대 실제 작업 {funding.builders}명</p>
+    <p>착수 자재 {goodsText(funding.paid)} · 그해 교역이 메운 부족분 {goodsText(funding.supplied)}</p>
+    {funding.completedYear !== null ? <p>정착 {funding.completedYear}년 완공</p> : null}
+  </div>;
+}
 
 function diplomacyDisabledText(rival, action, annualMode = false) {
   if (rival.actedToday) return annualMode ? '올해 교섭을 완료했습니다.' : '오늘 교섭을 완료했습니다.';
@@ -235,23 +250,27 @@ export default function PrimitiveArchiveTribeTab({
       {annualMode ? <section className="games-panel primitive-annual-management" id="primitive-archive-public-works" tabIndex={-1}>
         <PrimitiveArchivePanelTitle action="target" title="공공사업 우선 목표" meta="목표 지정 → 연간 건설" />
         <p>목표 지정은 시간·행동력·재료를 쓰지 않습니다. 연간 운영 때 실제 건설대와 자재가 있으면 착수하며, 직접 고정한 일손과 식량 확보를 먼저 지킵니다.</p>
-        {projects.map(project => <div key={project.id} className="primitive-work-policy__receipt">
-          <span>{project.name} · {project.progress}/{project.work} · {project.statusLabel}<br />
-            {project.committed ? '착수 자재 투입 완료' : `착수 재료: ${project.costText}`}<br />
-            {!project.available && !project.completed ? `필요 연구: ${project.missingPrereqs.join(' · ')}` : !project.hasCost && !project.committed ? '현재 자재 부족 · 목표 지정 후 확보 가능' : project.effectText}</span>
-          <GameControlButton action="target" cue="off"
-            disabled={annualBlocked || project.completed || !project.available || project.selected}
-            onClick={() => selectNationalProject?.(project.id)}>
-            {project.completed ? '완성' : project.selected ? '현재 목표' : !project.available ? '잠김' : '목표 지정'}
-          </GameControlButton>
+        {projects.map(project => <div key={project.id}>
+          <div className="primitive-work-policy__receipt">
+            <span>{project.name} · {project.progress}/{project.work} · {project.statusLabel}<br />
+              {project.committed ? '착수 자재 투입 완료' : `착수 재료: ${project.costText}`}<br />
+              {!project.available && !project.completed ? `필요 연구: ${project.missingPrereqs.join(' · ')}` : !project.hasCost && !project.committed ? '현재 자재 부족 · 목표 지정 후 확보 가능' : project.effectText}</span>
+            <GameControlButton action="target" cue="off"
+              disabled={annualBlocked || project.completed || !project.available || project.selected}
+              onClick={() => selectNationalProject?.(project.id)}>
+              {project.completed ? '완성' : project.selected ? '현재 목표' : !project.available ? '잠김' : '목표 지정'}
+            </GameControlButton>
+          </div>
+          {project.tradeFunding ? <ProjectTradeFunding funding={project.tradeFunding} /> : null}
+          {project.selected && !project.completed ? annualTradeRouteControl : null}
         </div>)}
+        {!projects.some(project => project.selected && !project.completed) ? annualTradeRouteControl : null}
         {projectTradition?.enabled ? <div className="primitive-work-policy__receipt">
           <span><strong>공공사업 전승</strong> · {projectTradition.summaryText}</span>
           <GameControlButton action="primitive-project" cue="off"
             disabled={annualBlocked || !projectTradition.canReserve || typeof reserveProjectTradition !== 'function'}
             onClick={() => reserveProjectTradition?.()}>다음 정산에 전승 예약</GameControlButton>
         </div> : null}
-        {annualTradeRouteControl}
       </section> : null}
 
       {annualMode ? <section className="games-panel primitive-annual-management">

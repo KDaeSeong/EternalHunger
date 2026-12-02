@@ -1,0 +1,249 @@
+import './lib/register-simulation-modules.mjs';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire, registerHooks } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ts from 'typescript';
+
+const require = createRequire(import.meta.url);
+const nextImage = require('next/image');
+globalThis.__projectTradeTestImage = nextImage.default || nextImage;
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === 'next/image') return { url: 'data:text/javascript,export default globalThis.__projectTradeTestImage;', shortCircuit: true };
+    if (specifier.startsWith('next/')) return { url: pathToFileURL(require.resolve(specifier)).href, shortCircuit: true };
+    return next(specifier, context);
+  },
+  load(url, context, next) {
+    if (!url.includes('/src/') || !url.includes('/_components/') || !url.endsWith('.js')) return next(url, context);
+    return { format: 'module', shortCircuit: true, source: ts.transpileModule(readFileSync(new URL(url), 'utf8'), {
+      compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext },
+    }).outputText };
+  },
+});
+
+const base = new URL('../src/app/games/primitive-archive/', import.meta.url);
+const engine = await import(new URL('_lib/primitiveArchiveEngine.js', base));
+const data = await import(new URL('_lib/primitiveArchiveData.js', base));
+const checkpoint = await import(new URL('_lib/primitiveArchiveCheckpoint.js', base));
+const { default: TradeRoute } = await import(new URL('_components/PrimitiveArchiveTradeRoute.js', base));
+const { default: TribeTab } = await import(new URL('_components/PrimitiveArchiveTribeTab.js', base));
+
+const ROUTE = 'early-modern-trade-route';
+const WORKS = 'irrigation-ditch';
+const SUPPLIER = 'river-clay';
+const CIVIC_IDS = new Set(data.CIVIC_TREE.map(row => row.id));
+const TECHNOLOGIES = new Map(data.TECH_TREE.map(row => [row.id, row]));
+const stamp = state => ({ runId: state.runId, day: state.day, ap: state.ap, updatedAt: state.updatedAt,
+  completedYears: state.calendar?.completedYears ?? null });
+const year = state => engine.runSettlementYearAction(state, stamp(state));
+const completedResearch = (state, id) => Boolean(state.research.completed[id] || state.civics.completed[id]);
+const withTrade = (state, fromJobId) => engine.configureAnnualTradeRouteAction(state, { rivalId: SUPPLIER, fromJobId });
+
+function findPrerequisite(state, target) {
+  if (completedResearch(state, target)) return '';
+  for (const prerequisite of TECHNOLOGIES.get(target).prereqs || []) {
+    const pending = findPrerequisite(state, prerequisite);
+    if (pending) return pending;
+  }
+  return target;
+}
+
+function checkpointRoundTrip(state) {
+  const storageMap = new Map();
+  const storage = { getItem: key => storageMap.get(key) ?? null, setItem: (key, value) => storageMap.set(key, value) };
+  const written = checkpoint.writeCheckpoint(storage, 'project-trade-test', state, { expectedRevision: 0 });
+  assert.equal(written.status, 'ready', written.error);
+  const loaded = checkpoint.readCheckpoint(storage, 'project-trade-test');
+  assert.equal(loaded.status, 'ready');
+  const restored = engine.normalizeState(loaded.checkpoint.current);
+  assert.deepEqual(restored, engine.normalizeState(state));
+  return restored;
+}
+
+function startNaturalCampaign() {
+  let seed = 7;
+  const rng = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+  let state = engine.createNewState({ difficulty: 'normal', rng, runId: 'project-trade-seed-7' });
+  for (let step = 0; step < 120 && !state.ended && !engine.annualSettlementSummary(state).canStart; step++) {
+    state = engine.runAutoDayAction(state, { rng });
+  }
+  assert.ok(engine.annualSettlementSummary(state).canStart);
+  const settlementDay = state.day;
+  state = engine.startAnnualSettlementAction(state, stamp(state));
+  state = engine.changeTribeWorkPolicyAction(state, 'research');
+  let handoverYear = null;
+  for (let turn = 0; turn < 75 && !state.ended && !state.projects.completed[ROUTE]; turn++) {
+    const elapsed = state.calendar.completedYears;
+    if (elapsed === 20) {
+      state = engine.prepareSuccessorAction(state, 'noa');
+      assert.ok(state.lineage.prepared.some(row => row.mentorId === 'noa'));
+    }
+    if (elapsed === 25) {
+      const handover = engine.annualSettlementSummary(state).handovers.find(row => row.actorId === 'noa');
+      assert.equal(handover?.year, 25);
+      handoverYear = handover.year;
+      state = checkpointRoundTrip(state);
+    }
+    if (elapsed >= 25 && completedResearch(state, 'OCEANIC_CARTOGRAPHY')) {
+      if (state.projects.selectedProjectId !== ROUTE) {
+        state = engine.selectProjectAction(state, ROUTE);
+        state = engine.changeTribeWorkPolicyAction(state, 'construction');
+      }
+    } else {
+      const actor = state.party.find(row => row.hp > 0 && row.role === '제작') || state.party.find(row => row.hp > 0);
+      while (state.ap > 0) {
+        const id = findPrerequisite(state, 'OCEANIC_CARTOGRAPHY');
+        if (!id) break;
+        const previousAp = state.ap;
+        if (CIVIC_IDS.has(id)) {
+          if (state.civics.selectedCivicId !== id) state = engine.selectCivicAction(state, id);
+          state = engine.runCivicAction(state, actor.id, { rng });
+        } else {
+          if (state.research.selectedTechId !== id) state = engine.selectTechAction(state, id);
+          state = engine.runResearchAction(state, actor.id, { rng });
+        }
+        assert.ok(state.ap < previousAp, `${id} must use the real available research action`);
+      }
+    }
+    state = year(state);
+  }
+  assert.equal(handoverYear, 25);
+  assert.equal(state.projects.completed[ROUTE], true);
+  assert.equal(state.projects.resourceCommitted[ROUTE], true);
+  assert.ok(state.calendar.completedYears > handoverYear);
+  assert.equal(state.diplomacy.contacts[SUPPLIER].known, false);
+  const unknown = engine.annualTradeRouteSummary(state);
+  assert.ok(unknown.rivals.every(row => row.id !== SUPPLIER));
+
+  state = engine.selectRegionAction(state, 'river-ford');
+  const successor = state.lineage.members.find(row => row.actorId === 'noa').successorId;
+  for (let step = 0; step < 4 && !state.diplomacy.contacts[SUPPLIER].known && state.ap > 0; step++) {
+    state = engine.runUtilityAction(state, successor, 'survey', { rng });
+  }
+  assert.equal(state.diplomacy.contacts[SUPPLIER].known, true);
+  assert.equal(state.exploration.revealed['clay-bank'], true);
+  state = engine.selectProjectAction(state, WORKS);
+  for (const [from, to] of [['builder', 'scholar'], ['hunter', 'builder'], ['forager', 'scholar']]) {
+    state = engine.transferTribeWorkerAction(state, from, to);
+  }
+  assert.equal(state.tribe.assignments.builder, 3);
+  assert.equal(state.tribe.assignments.scholar, 2);
+  return { state: checkpointRoundTrip(state), settlementDay, handoverYear };
+}
+
+function compareActualRun(start, comparison, fromJobId) {
+  const planned = comparison.options.find(row => row.jobId === fromJobId);
+  let state = withTrade(checkpointRoundTrip(start), fromJobId);
+  let researchPoints = 0;
+  let completedYear = null;
+  for (let step = 0; step < comparison.years; step++) {
+    const prior = state;
+    state = year(state);
+    const receipt = state.tribe.lastProduction;
+    assert.equal(receipt.tradeRoute.status, 'applied');
+    assert.equal(receipt.tradeRoute.fromJobId, fromJobId);
+    assert.deepEqual(receipt.tradeRoute.spent, { wood: 2, fiber: 1 });
+    assert.deepEqual(receipt.tradeRoute.received, { clay: 3, stone: 2 });
+    if (step === 0) assert.equal(receipt.projectWork, planned.firstReceipt.projectWork);
+    researchPoints += receipt.researchPoints;
+    if (!prior.projects.resourceCommitted[WORKS] && state.projects.resourceCommitted[WORKS]) {
+      const funding = state.projects.tradeFunding[WORKS];
+      assert.equal(funding.completedYear, null);
+      assert.deepEqual(funding.paid, { wood: 4, stone: 4, clay: 2 });
+      assert.deepEqual(funding.supplied, { stone: 1 });
+      assert.equal(state.inventory.stone, prior.inventory.stone + receipt.tradeRoute.received.stone - funding.paid.stone);
+      state = checkpointRoundTrip(state);
+    }
+    if (!completedYear && state.projects.completed[WORKS]) completedYear = state.calendar.completedYears;
+  }
+  assert.equal(completedYear, planned.completedYear);
+  assert.equal(researchPoints, planned.researchPoints);
+  assert.deepEqual(state.projects.tradeFunding[WORKS], planned.funding);
+  state = checkpointRoundTrip(engine.configureAnnualTradeRouteAction(state, { rivalId: '' }));
+  assert.equal(state.projects.completed[WORKS], true);
+  assert.equal(state.projects.tradeFunding[WORKS].completedYear, completedYear);
+  return { state, completedYear, researchPoints };
+}
+
+const originalRandom = Math.random;
+Math.random = () => { throw Error('project trade campaign requested ambient randomness'); };
+try {
+  const { state, settlementDay, handoverYear } = startNaturalCampaign();
+  const before = structuredClone(state);
+  const summary = engine.annualTradeRouteSummary(state);
+  assert.equal(summary.project.id, WORKS);
+  assert.deepEqual(summary.project.materials.find(row => row.id === 'stone'),
+    { id: 'stone', name: '돌', stock: 1, required: 4, missing: 3 });
+  assert.deepEqual(summary.rivals.find(row => row.id === SUPPLIER).supplies, [{ id: 'stone', name: '돌', amount: 2 }]);
+
+  const comparison = engine.annualProjectTradeComparison(state, SUPPLIER);
+  assert.equal(comparison.years, 5);
+  assert.equal(comparison.stop, null);
+  assert.deepEqual(state, before);
+  assert.equal(engine.annualProjectTradeComparison(state, 'sky-ridge'), null);
+  const builder = compareActualRun(state, comparison, 'builder');
+  const scholar = compareActualRun(state, comparison, 'scholar');
+  assert.ok(scholar.completedYear < builder.completedYear);
+  assert.ok(scholar.researchPoints < builder.researchPoints);
+
+  let withoutTrade = state;
+  for (let step = 0; step < comparison.years; step++) withoutTrade = year(withoutTrade);
+  assert.equal(withoutTrade.projects.resourceCommitted[WORKS], false);
+  assert.equal(Object.hasOwn(withoutTrade.projects, 'tradeFunding'), false);
+  console.log('PASS actual unassisted supplies do not start the work; the two trade branches complete it from the same natural save');
+
+  const supplied = { ...state, inventory: { ...state.inventory, stone: 4 } };
+  const fromStock = year(withTrade(supplied, 'builder'));
+  assert.equal(fromStock.projects.resourceCommitted[WORKS], true);
+  assert.equal(fromStock.tribe.lastProduction.tradeRoute.status, 'applied');
+  assert.equal(Object.hasOwn(fromStock.projects, 'tradeFunding'), false);
+  const forged = structuredClone(builder.state);
+  forged.projects.tradeFunding[WORKS].supplied.stone = 3;
+  assert.equal(checkpoint.isValidRunState(forged), false);
+  assert.throws(() => engine.normalizeState(forged), RangeError);
+  console.log('PASS payment from already sufficient reserves creates no trade attribution, and excess credits are rejected');
+
+  const hungry = structuredClone(state);
+  for (const [id] of data.TRIBE_FOOD_VALUES) hungry.inventory[id] = 0;
+  for (const job of engine.TRIBE_JOBS) {
+    hungry.tribe.assignments[job.id] = 0;
+    hungry.tribe.autoAssignments[job.id] = 0;
+  }
+  hungry.tribe.assignments.builder = hungry.tribe.population - 2;
+  hungry.tribe.assignments.scholar = 2;
+  const hungryBefore = structuredClone(hungry);
+  const unsafe = engine.annualProjectTradeComparison(hungry, SUPPLIER);
+  assert.equal(unsafe.years, 0);
+  assert.equal(unsafe.stop.kind, 'food');
+  assert.equal(unsafe.stop.year, state.calendar.completedYears + 1);
+  assert.equal(unsafe.stop.shortages.length, 2);
+  assert.deepEqual(hungry, hungryBefore);
+  console.log('PASS both options use the same comparison period and stop before an unfed year');
+
+  const html = renderToStaticMarkup(React.createElement(TradeRoute, { tradeRoute: summary, comparison,
+    onCompare() {}, onConfigure() {} }));
+  assert.match(html, /돌 · 비축 1\/4개 · 3개 부족/);
+  assert.match(html, /붉은강 부족/);
+  assert.match(html, /돌 2개/);
+  assert.match(html, new RegExp(`정착 ${builder.completedYear}년`));
+  assert.match(html, new RegExp(`정착 ${scholar.completedYear}년`));
+  const restored = scholar.state;
+  const actor = restored.party[0];
+  const ledger = renderToStaticMarkup(React.createElement(TribeTab, { state: restored, annual: engine.annualSettlementSummary(restored),
+    projects: engine.projectRows(restored), hydrated: true, canAct: true, tribe: engine.tribeSummary(restored), actor, actorId: actor.id }));
+  assert.match(ledger, /사업에 투입된 교역 자재/);
+  assert.match(ledger, /그해 교역이 메운 부족분 돌 1개/);
+  assert.match(ledger, new RegExp(`정착 ${scholar.completedYear}년 완공`));
+  console.log('PASS actual trade and public works components render shortages, donor projections and restored payment evidence');
+  console.log(JSON.stringify({ seed: 7, settlementDay, handoverYear, tradeRouteYear: state.calendar.completedYears,
+    startYear: builder.state.projects.tradeFunding[WORKS].year, builder: { complete: builder.completedYear, research: builder.researchPoints },
+    scholar: { complete: scholar.completedYear, research: scholar.researchPoints } }));
+} finally {
+  Math.random = originalRandom;
+}
