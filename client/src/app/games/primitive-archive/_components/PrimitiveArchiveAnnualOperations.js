@@ -114,7 +114,7 @@ export default function PrimitiveArchiveAnnualOperations({ annual, yearControl, 
       {receipt.irrigationGrain ? <><br />그중 관개로 늘어난 곡물 +{receipt.irrigationGrain}개</> : null}</dd></div>
     <div><dt>실제 배식</dt><dd>제공 {receipt.foodProvided ?? 0} / 필요 {receipt.foodNeed ?? 0} · 부족 {receipt.shortage ?? 0}단위</dd></div>
     <div><dt>실제 투자·교육</dt><dd>사업 작업 +{receipt.projectWork || 0} · 연구 +{receipt.researchPoints || 0}RP{receipt.education ? ` · 공교육 +${receipt.education.appliedPoints}CP` : ' · 공교육 영수증 없음'}</dd></div>
-    {trade ? <div><dt>실제 연간 교역</dt><dd>{tradeRival} · {trade.status === 'applied'
+    {trade ? <div><dt>실제 연간 교역</dt><dd>{tradeRival}{trade.offerId ? ' · 곡물 교역' : ''} · {trade.status === 'applied'
       ? `${tradeJob} ${trade.workers}명 전용 · 제공 ${gainsText(trade.spent)} → 받음 ${gainsText(trade.received)}`
       : `교역 건너뜀 · ${trade.reason}`}</dd></div> : null}
   </dl><AnnualPolicyReceipt receipt={receipt} /></> : <p>첫 1년 운영 뒤부터 이곳에 실제 연간 정산을 표시합니다.</p>;

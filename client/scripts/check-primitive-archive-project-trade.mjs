@@ -28,6 +28,7 @@ const base = new URL('../src/app/games/primitive-archive/', import.meta.url);
 const engine = await import(new URL('_lib/primitiveArchiveEngine.js', base));
 const data = await import(new URL('_lib/primitiveArchiveData.js', base));
 const checkpoint = await import(new URL('_lib/primitiveArchiveCheckpoint.js', base));
+const { ANNUAL_GRAIN_TRADE_OFFER } = await import(new URL('_lib/primitiveArchiveTradeRoute.js', base));
 const { default: TradeRoute } = await import(new URL('_components/PrimitiveArchiveTradeRoute.js', base));
 const { default: TribeTab } = await import(new URL('_components/PrimitiveArchiveTribeTab.js', base));
 const { default: AnnualOperations } = await import(new URL('_components/PrimitiveArchiveAnnualOperations.js', base));
@@ -256,7 +257,87 @@ function verifyAnnualIrrigation(beforeCompletion) {
   assert.match(panel, /정산 후 식량 비축/);
   assert.match(panel, /사업 실제 작업/);
   console.log('PASS paid irrigation starts the year after trade-funded construction and both restored workforce choices match crops, rations and the next project');
-  return { projectId, year: keptState.calendar.completedYears, kept, moved };
+  return { state: keptState, result: { projectId, year: keptState.calendar.completedYears, kept, moved } };
+}
+
+function verifyGrainTradeAfterIrrigation(irrigated) {
+  const projectId = 'stone-monument';
+  const grainRoute = { rivalId: SUPPLIER, fromJobId: 'scholar', offerId: ANNUAL_GRAIN_TRADE_OFFER.id };
+  let state = engine.selectRegionAction(checkpointRoundTrip(irrigated), 'clay-bank');
+  let seed = 9;
+  const rng = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+  const scout = state.party.find(row => row.hp > 0 && row.role === '정찰');
+  for (let step = 0; step < 4 && state.ap > 0 && !state.exploration.revealed['north-ridge']; step++) {
+    state = engine.runUtilityAction(state, scout.id, 'survey', { rng });
+  }
+  assert.equal(state.exploration.revealed['north-ridge'], true);
+  assert.equal(state.inventory.rune_shard, 1);
+  state = engine.selectProjectAction(state, projectId);
+  for (let step = 0; step < 5; step++) state = year(state);
+  const start = checkpointRoundTrip(state);
+  assert.equal(start.projects.selectedProjectId, projectId);
+  assert.equal(start.inventory.stone, 8);
+  assert.equal(start.projects.resourceCommitted[projectId], false);
+
+  const before = structuredClone(start);
+  const comparison = engine.annualGrainTradeComparison(start, grainRoute.fromJobId);
+  assert.equal(comparison.years, 5);
+  assert.equal(comparison.stop, null);
+  assert.deepEqual(start, before);
+  const run = (id, input) => {
+    const forecast = comparison.options.find(row => row.id === id);
+    let current = checkpointRoundTrip(input);
+    let startedYear = null;
+    let completedYear = null;
+    let stoneReceived = 0;
+    for (let step = 0; step < comparison.years; step++) {
+      current = year(current);
+      const trade = current.tribe.lastProduction.tradeRoute;
+      if (step === 0) assert.deepEqual(trade || null, forecast.firstTrade);
+      if (trade) {
+        assert.equal(trade.offerId, grainRoute.offerId);
+        assert.deepEqual(trade.spent, { grain: 3 });
+        assert.deepEqual(trade.received, { stone: 2 });
+        stoneReceived += trade.received.stone;
+      }
+      if (current.projects.resourceCommitted[projectId]) startedYear ??= current.calendar.completedYears;
+      if (current.projects.completed[projectId]) completedYear ??= current.calendar.completedYears;
+    }
+    const result = { startedYear, completedYear, stoneReceived, foodStock: data.tribeFoodStock(current.inventory) };
+    assert.deepEqual(result, { startedYear: forecast.startedYear, completedYear: forecast.completedYear,
+      stoneReceived: forecast.stoneReceived, foodStock: forecast.foodStock });
+    assert.equal(current.projects.progress[projectId], forecast.progress);
+    assert.ok(result.completedYear);
+    return { state: checkpointRoundTrip(current), result };
+  };
+  const reserve = run('reserve', start);
+  const trade = run('grain', engine.configureAnnualTradeRouteAction(start, grainRoute));
+  assert.ok(trade.result.startedYear < reserve.result.startedYear);
+  assert.ok(trade.result.completedYear < reserve.result.completedYear);
+  assert.ok(trade.result.foodStock < reserve.result.foodStock);
+  const restored = checkpointRoundTrip(engine.configureAnnualTradeRouteAction(trade.state, { rivalId: '' }));
+  const funding = restored.projects.tradeFunding[projectId];
+  assert.equal(funding.offerId, grainRoute.offerId);
+  assert.deepEqual(funding.supplied, { stone: 1 });
+  assert.equal(funding.completedYear, trade.result.completedYear);
+  const invalid = structuredClone(restored);
+  invalid.projects.tradeFunding[projectId].supplied = { clay: 1 };
+  assert.equal(checkpoint.isValidRunState(invalid), false);
+
+  const summary = engine.annualTradeRouteSummary(start);
+  const html = renderToStaticMarkup(React.createElement(TradeRoute, { tradeRoute: summary, comparison,
+    onCompareGrain() {}, onConfigure() {} }));
+  assert.match(html, /붉은강 부족.*곡물 교역/);
+  assert.match(html, /기간 끝 식량 비축/);
+  assert.match(html, /교역으로 받은 돌/);
+  assert.match(html, new RegExp(`정착 ${trade.result.completedYear}년`));
+  assert.match(html, new RegExp(`정착 ${reserve.result.completedYear}년`));
+  console.log('PASS irrigated grain exports start and finish the real stone monument earlier from the same restored normal campaign');
+  return { startYear: start.calendar.completedYears, reserve: reserve.result, trade: trade.result,
+    fundedStone: funding.supplied.stone };
 }
 
 const originalRandom = Math.random;
@@ -329,10 +410,11 @@ try {
   assert.match(ledger, /그해 교역이 메운 부족분 돌 1개/);
   assert.match(ledger, new RegExp(`정착 ${scholar.completedYear}년 완공`));
   console.log('PASS actual trade and public works components render shortages, donor projections and restored payment evidence');
-  const irrigation = verifyAnnualIrrigation(scholar.beforeCompletion);
+  const { state: irrigated, result: irrigation } = verifyAnnualIrrigation(scholar.beforeCompletion);
+  const grainTrade = verifyGrainTradeAfterIrrigation(irrigated);
   console.log(JSON.stringify({ seed: 7, settlementDay, handoverYear, tradeRouteYear: state.calendar.completedYears,
     startYear: builder.state.projects.tradeFunding[WORKS].year, builder: { complete: builder.completedYear, research: builder.researchPoints },
-    scholar: { complete: scholar.completedYear, research: scholar.researchPoints }, irrigation }));
+    scholar: { complete: scholar.completedYear, research: scholar.researchPoints }, irrigation, grainTrade }));
 } finally {
   Math.random = originalRandom;
 }

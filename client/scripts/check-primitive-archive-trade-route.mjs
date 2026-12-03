@@ -10,6 +10,8 @@ const m = await import('../src/app/games/primitive-archive/_lib/primitiveArchive
 const stamp = s => ({ runId: s.runId, day: s.day, ap: s.ap, updatedAt: s.updatedAt, completedYears: s.calendar?.completedYears ?? null });
 const year = s => e.runSettlementYearAction(s, stamp(s));
 const rival = d.RIVAL_TRIBES[0];
+const grainOffer = m.ANNUAL_GRAIN_TRADE_OFFER;
+const grainChoice = { rivalId: grainOffer.rivalId, fromJobId: 'builder', offerId: grainOffer.id };
 function fixture(job = 'builder') {
   let s = e.createNewState({ runId: 'trade-route-check', now: '2026-11-27T00:00:00.000Z', rng: () => 0.99 });
   s.research.completed = Object.fromEntries(d.TECHNOLOGY_TREE.map(row => [row.id, true]));
@@ -27,6 +29,13 @@ function fixture(job = 'builder') {
   s = e.startAnnualSettlementAction(s, stamp(s));
   assert.equal(s.calendar?.mode, 'annual');
   assert.equal(c.isValidRunState(s), true);
+  return s;
+}
+function grainFixture(food) {
+  const s = fixture();
+  s.diplomacy.contacts[grainOffer.rivalId].known = true;
+  for (const [id] of d.TRIBE_FOOD_VALUES) delete s.inventory[id];
+  Object.assign(s.inventory, food);
   return s;
 }
 let passed = 0;
@@ -151,6 +160,81 @@ check('malformed and forged route saves or receipts are strictly rejected', () =
     assert.throws(() => e.normalizeState(s), RangeError);
   }
 });
+check('grain barter uses actual opening reserves and allows the exact two-year floor', () => {
+  const input = grainFixture({ grain: 9 });
+  const route = e.configureAnnualTradeRouteAction(input, grainChoice);
+  assert.deepEqual(route.annualTradeRoute, { version: 1, ...grainChoice });
+  assert.deepEqual(route.inventory, input.inventory);
+  const forecast = m.projectAnnualTradeRoute(route);
+  assert.deepEqual(m.annualGrainTradeReserve(route), { grain: 9, required: 6, afterPayment: 6, safe: true });
+  assert.equal(forecast.inventory.grain, 6);
+  assert.equal(forecast.inventory.stone - input.inventory.stone, 2);
+  assert.equal(forecast.assignments.builder, input.tribe.assignments.builder - 1);
+  const actual = year(route);
+  assert.deepEqual(actual.tribe.lastProduction.tradeRoute, forecast.receipt);
+  assert.deepEqual(actual.tribe.lastProduction.tradeRoute.spent, { grain: 3 });
+  assert.deepEqual(actual.tribe.lastProduction.tradeRoute.received, { stone: 2 });
+  assert.ok(c.isValidRunState(actual));
+  assert.deepEqual(e.normalizeState(JSON.parse(JSON.stringify(actual))).annualTradeRoute, route.annualTradeRoute);
+  const switched = e.configureAnnualTradeRouteAction(actual, { rivalId: grainOffer.rivalId, fromJobId: 'builder' });
+  assert.equal(Object.hasOwn(switched.annualTradeRoute, 'offerId'), false);
+  assert.deepEqual(m.projectAnnualTradeRoute(switched).receipt.spent, { wood: 2, fiber: 1 });
+});
+check('unsafe grain sales preserve the payment and worker through actual settlement', () => {
+  for (const [food, afterPayment, reason] of [
+    [{ grain: 8 }, 5, /공동 배식 2년분/],
+    [{ grain: 2, berry: 20 }, null, /시작 비축에 교역 자재가 부족/],
+    [{ grain: 3, milled_grain: 3 }, 6, /음식을 통째로 배식/],
+  ]) {
+    const input = grainFixture(food);
+    const route = e.configureAnnualTradeRouteAction(input, grainChoice);
+    assert.equal(m.annualGrainTradeReserve(route).afterPayment, afterPayment);
+    const skipped = m.projectAnnualTradeRoute(route);
+    assert.match(skipped.receipt.reason, reason);
+    assert.equal(skipped.receipt.offerId, grainOffer.id);
+    assert.equal(skipped.receipt.workers, 0);
+    assert.deepEqual(skipped.inventory, input.inventory);
+    assert.deepEqual(skipped.assignments, input.tribe.assignments);
+    const actual = year(route);
+    const withoutTrade = year(input);
+    assert.deepEqual(actual.inventory, withoutTrade.inventory);
+    assert.deepEqual(actual.tribe.lastProduction.assignments, withoutTrade.tribe.lastProduction.assignments);
+    assert.deepEqual(actual.tribe.lastProduction.tradeRoute, skipped.receipt);
+    assert.ok(c.isValidRunState(actual));
+  }
+});
+check('a harvest becomes available to pay for grain barter in the following year', () => {
+  let input = grainFixture({ grain: 2, berry: 20 });
+  for (let worker = 0; worker < 4; worker++) input = e.transferTribeWorkerAction(input, 'builder', 'farmer');
+  const route = e.configureAnnualTradeRouteAction(input, grainChoice);
+  const first = year(route);
+  assert.equal(first.tribe.lastProduction.tradeRoute.status, 'skipped');
+  assert.equal(first.tribe.lastProduction.gains.grain, 4);
+  assert.equal(first.inventory.grain, 6);
+  const second = year(first);
+  assert.equal(second.tribe.lastProduction.tradeRoute.status, 'applied');
+  assert.deepEqual(second.annualTradeRoute, route.annualTradeRoute);
+});
+check('grain terms are bound to the known supplier and malformed saved variants are rejected', () => {
+  const input = grainFixture({ grain: 20 });
+  assert.equal(e.configureAnnualTradeRouteAction(input, { ...grainChoice, rivalId: rival.id }), input);
+  const unknown = structuredClone(input);
+  unknown.diplomacy.contacts[grainOffer.rivalId].known = false;
+  assert.equal(e.configureAnnualTradeRouteAction(unknown, grainChoice), unknown);
+  const actual = year(e.configureAnnualTradeRouteAction(input, grainChoice));
+  for (const mutate of [
+    state => { state.annualTradeRoute.offerId = 'invented'; },
+    state => { state.annualTradeRoute.rivalId = rival.id; },
+    state => { state.tribe.lastProduction.tradeRoute.spent.grain = 2; },
+    state => { state.tribe.lastProduction.tradeRoute.received.clay = 1; },
+    state => { delete state.tribe.lastProduction.tradeRoute.offerId; },
+  ]) {
+    const invalid = structuredClone(actual);
+    mutate(invalid);
+    assert.equal(c.isValidRunState(invalid), false);
+    assert.throws(() => e.normalizeState(invalid), RangeError);
+  }
+});
 const require = createRequire(new URL('../package.json', import.meta.url));
 const React = require('react');
 const ts = require('typescript');
@@ -168,6 +252,16 @@ registerHooks({ resolve(specifier, context, next) {
   }).outputText };
 } });
 const { default: TradeRoute } = await import('../src/app/games/primitive-archive/_components/PrimitiveArchiveTradeRoute.js');
+function clickableProps(tree) {
+  const buttons = [];
+  const visit = node => {
+    if (!node || typeof node !== 'object') return;
+    if (typeof node.props?.onClick === 'function') buttons.push(node.props);
+    React.Children.forEach(node.props?.children, visit);
+  };
+  visit(tree);
+  return buttons;
+}
 check('actual route UI shows exact completed and skipped receipt goods and labor', () => {
   let s = year(e.configureAnnualTradeRouteAction(fixture(), { rivalId: rival.id, fromJobId: 'builder' }));
   let html = renderToStaticMarkup(React.createElement(TradeRoute, { tradeRoute: e.annualTradeRouteSummary(s) }));
@@ -182,12 +276,20 @@ check('UI configuration callbacks only request one route selection or clear', ()
   const s = e.configureAnnualTradeRouteAction(fixture(), { rivalId: rival.id, fromJobId: 'builder' });
   const calls = [];
   const tree = TradeRoute({ tradeRoute: e.annualTradeRouteSummary(s), onConfigure: value => calls.push(value) });
-  const buttons = [];
-  const visit = node => { if (!node || typeof node !== 'object') return;
-    if (typeof node.props?.onClick === 'function') buttons.push(node.props);
-    React.Children.forEach(node.props?.children, visit);
-  };
-  visit(tree); buttons[0].onClick(); buttons.at(-1).onClick();
+  const buttons = clickableProps(tree);
+  buttons[0].onClick(); buttons.at(-1).onClick();
   assert.deepEqual(calls, [{ rivalId: rival.id, fromJobId: 'builder' }, { rivalId: '' }]);
+});
+check('grain preview chooses a donor without configuring a route; only the apply control selects grain terms', () => {
+  const s = grainFixture({ grain: 9 });
+  const calls = [];
+  const tree = TradeRoute({ tradeRoute: e.annualTradeRouteSummary(s), onConfigure: value => calls.push(['configure', value]),
+    onCompareGrain: job => calls.push(['compare', job]) });
+  const buttons = clickableProps(tree);
+  const byText = label => buttons.find(props => React.Children.toArray(props.children).join('') === label);
+  byText('기록대 교역과 비축 비교').onClick();
+  assert.deepEqual(calls, [['compare', 'scholar']]);
+  byText('건설대 1명으로 곡물 교역 설정').onClick();
+  assert.deepEqual(calls, [['compare', 'scholar'], ['configure', grainChoice]]);
 });
 console.log(`ANNUAL_TRADE_ROUTE ${passed} passed; controlled engine/checkpoint checks only`);

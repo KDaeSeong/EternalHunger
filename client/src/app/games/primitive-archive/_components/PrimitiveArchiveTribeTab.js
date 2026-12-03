@@ -21,7 +21,7 @@ function ProjectTradeFunding({ funding }) {
   const goodsText = goods => Object.entries(goods).map(([id, count]) => `${ITEMS[id]?.name || id} ${count}개`).join(' · ');
   return <div className="primitive-project-trade-funding" aria-label="사업에 투입된 교역 자재">
     <strong>교역 자재 투입 기록</strong>
-    <p>정착 {funding.year}년 착수 · {rival?.name} · {job?.name} 일손 1명 전용 · 건설대 실제 작업 {funding.builders}명</p>
+    <p>정착 {funding.year}년 착수 · {rival?.name}{funding.offerId ? ' 곡물 교역' : ''} · {job?.name} 일손 1명 전용 · 건설대 실제 작업 {funding.builders}명</p>
     <p>착수 자재 {goodsText(funding.paid)} · 그해 교역이 메운 부족분 {goodsText(funding.supplied)}</p>
     {funding.completedYear !== null ? <p>정착 {funding.completedYear}년 완공</p> : null}
   </div>;

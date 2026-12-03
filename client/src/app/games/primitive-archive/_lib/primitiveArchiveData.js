@@ -371,6 +371,29 @@ export const TRIBE_FOOD_VALUES = [
   ['packed_ration', 3],
 ];
 
+export function tribeFoodStock(inventory = {}) {
+  return TRIBE_FOOD_VALUES.reduce(
+    (sum, [itemId, value]) => sum + Number(inventory[itemId] || 0) * value,
+    0,
+  );
+}
+
+export function consumeTribeFood(inventory, need) {
+  let remaining = Math.max(0, Number(need || 0));
+  let provided = 0;
+  const spent = {};
+  const next = { ...inventory };
+  TRIBE_FOOD_VALUES.forEach(([itemId, value]) => {
+    while (remaining > 0 && Number(next[itemId] || 0) > 0) {
+      next[itemId] = Number(next[itemId] || 0) - 1;
+      spent[itemId] = Number(spent[itemId] || 0) + 1;
+      provided += value;
+      remaining -= value;
+    }
+  });
+  return { inventory: next, provided, shortage: Math.max(0, remaining), spent };
+}
+
 export const ITEMS = {
   wood: { name: '나무', icon: 'wood', weight: 1 },
   stone: { name: '돌', icon: 'stone', weight: 1 },

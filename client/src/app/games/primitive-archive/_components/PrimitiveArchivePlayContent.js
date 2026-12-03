@@ -87,6 +87,7 @@ import {
   runSettlementYearAction,
   runSettlementYearsAction,
   ANNUAL_OPERATION_LIMIT,
+  annualGrainTradeComparison,
   annualSettlementSummary,
   annualTradeRouteSummary,
   annualProjectTradeComparison,
@@ -557,10 +558,13 @@ export default function PrimitiveArchivePlayContent() {
     ? annualWorkPolicyComparison(state) : null, [activeTabId, annualMode, state]);
   const annualTradeRoute = useMemo(() => annualMode && activeTabId === 'tribe'
     ? annualTradeRouteSummary(state) : null, [activeTabId, annualMode, state]);
-  const comparisonRival = tradeComparisonChoice?.runId === state.runId
-    && tradeComparisonChoice.projectId === annualTradeRoute?.project?.id ? tradeComparisonChoice.rivalId : '';
-  const projectTradeComparison = useMemo(() => comparisonRival ? annualProjectTradeComparison(state, comparisonRival) : null,
-    [comparisonRival, state]);
+  const currentTradeChoice = tradeComparisonChoice?.runId === state.runId
+    && tradeComparisonChoice.projectId === annualTradeRoute?.project?.id ? tradeComparisonChoice : null;
+  const projectTradeComparison = useMemo(() => {
+    if (!currentTradeChoice) return null;
+    return currentTradeChoice.fromJobId ? annualGrainTradeComparison(state, currentTradeChoice.fromJobId)
+      : annualProjectTradeComparison(state, currentTradeChoice.rivalId);
+  }, [currentTradeChoice, state]);
   const completionGuide = useMemo(() => primitiveArchiveCompletionGuide({
     state, archiveVictory, facilities: campFacilities, recipes, regions, processing: tribe.processing,
   }), [state, archiveVictory, campFacilities, recipes, regions, tribe.processing]);
@@ -1590,6 +1594,7 @@ export default function PrimitiveArchivePlayContent() {
         annualPolicyComparisonControl={<PrimitiveArchiveWorkPolicyComparison comparison={annualPolicyComparison} />}
         annualTradeRouteControl={<PrimitiveArchiveTradeRoute tradeRoute={annualTradeRoute} comparison={projectTradeComparison}
           onCompare={rivalId => setTradeComparisonChoice({ rivalId, runId: state.runId, projectId: annualTradeRoute?.project?.id })}
+          onCompareGrain={fromJobId => setTradeComparisonChoice({ fromJobId, runId: state.runId, projectId: annualTradeRoute?.project?.id })}
           onOpenMap={() => selectArchiveTab('map')}
           onOpenWorkforce={() => selectArchiveTab('tribe', { elementId: 'primitive-archive-workforce' })}
           onConfigure={configureAnnualTradeRoute} blocked={annualControlsBlocked || state.ended} />}
