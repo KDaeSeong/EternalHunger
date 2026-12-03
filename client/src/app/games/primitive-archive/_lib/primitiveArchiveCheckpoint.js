@@ -1,4 +1,4 @@
-import { GAME_SLUG, ITEMS, SAVE_VERSION, TRIBE_JOBS } from './primitiveArchiveData';
+import { GAME_SLUG, IRRIGATION_PROJECT_ID, ITEMS, SAVE_VERSION, TRIBE_JOBS } from './primitiveArchiveData';
 import { isValidFounderHistory } from './primitiveArchiveFounders';
 import { isValidLineage } from './primitiveArchiveLineage';
 import { isValidAncestralFaith } from './primitiveArchiveAncestralFaith';
@@ -224,6 +224,7 @@ function isValidCamp(value) {
 }
 
 export function isValidRunState(value) {
+  const production = value?.tribe?.lastProduction;
   if (!isRecord(value)
     || typeof value.runId !== 'string'
     || !value.runId.trim()
@@ -251,9 +252,10 @@ export function isValidRunState(value) {
     || !isValidTribeWorkPolicy(value.tribe?.workPolicy)
     || !isValidOptionalTribeProcessing(value.tribe)
     || !isValidOptionalTribeEducation(value.tribe)
-    || !isValidTribeProductionReceipt(value.tribe?.lastProduction, TRIBE_JOBS.map(job => job.id), ITEMS)
-    || (value.tribe?.lastProduction?.policyComparison && (value.calendar?.mode !== 'annual'
-      || value.tribe.lastProduction.day !== value.calendar.lastSettledDay))
+    || !isValidTribeProductionReceipt(production, TRIBE_JOBS.map(job => job.id), ITEMS)
+    || ((production?.policyComparison || production?.irrigationGrain) && (value.calendar?.mode !== 'annual'
+      || production.day !== value.calendar.lastSettledDay))
+    || (production?.irrigationGrain && !value.projects?.completed?.[IRRIGATION_PROJECT_ID])
     || !isValidFounderHistory(value.founderHistory, { runId: value.runId, day: value.day })
     || !isValidLineage(value.lineage, value)
     || !isValidAnnualCalendar(value.calendar, value)

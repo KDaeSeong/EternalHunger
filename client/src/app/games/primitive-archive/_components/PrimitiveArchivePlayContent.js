@@ -1026,17 +1026,25 @@ export default function PrimitiveArchivePlayContent() {
       && input.tribe?.assignmentSerial === current.tribe?.assignmentSerial
       && input.tribe?.productionSerial === current.tribe?.productionSerial;
   };
+  const setWorkerComparisonChoice = (choice) => {
+    if (choice.fromJobId === workerChoice.fromJobId && choice.toJobId === workerChoice.toJobId) return;
+    workerChoiceRef.current = { ...workerChoiceRef.current, ...choice, epoch: workerChoiceRef.current.epoch + 1 };
+    setWorkerChoice(choice);
+    setWorkerChoiceEpoch(workerChoiceRef.current.epoch);
+  };
   const chooseWorkerComparison = (field, value) => {
     if (!['fromJobId', 'toJobId'].includes(field) || typeof value !== 'string' || !workerRequestIsCurrent()) return;
     const job = workerComparison?.jobs.find(row => row.id === value);
     const valid = field === 'fromJobId' ? value === 'unassigned' || Boolean(job && job.count > 0)
       : value === '' || Boolean(job?.unlocked && value !== workerChoice.fromJobId && value !== 'unassigned');
-    if (!valid || workerChoice[field] === value) return;
+    if (!valid) return;
     const choice = { ...workerChoice, [field]: value };
     if (choice.fromJobId === choice.toJobId) choice.toJobId = '';
-    workerChoiceRef.current = { ...workerChoiceRef.current, ...choice, epoch: workerChoiceRef.current.epoch + 1 };
-    setWorkerChoice(choice);
-    setWorkerChoiceEpoch(workerChoiceRef.current.epoch);
+    setWorkerComparisonChoice(choice);
+  };
+  const chooseIrrigationComparison = () => {
+    if (!workerRequestIsCurrent() || !workerComparison?.irrigation?.canMoveFarmer) return;
+    setWorkerComparisonChoice({ fromJobId: 'farmer', toJobId: 'builder' });
   };
   const applyWorkerComparison = () => {
     if (!workerComparison?.available || !workerRequestIsCurrent(true)) return;
@@ -1052,7 +1060,7 @@ export default function PrimitiveArchivePlayContent() {
   const workerApplyBlocked = workerSelectionBlocked || !checkpoint.exclusive || !checkpoint.canMutate();
   const workerComparisonControl = activeTabId === 'tribe' ? (
     <PrimitiveArchiveWorkerComparison comparison={workerComparison} choice={workerChoice}
-      onChoose={chooseWorkerComparison} onApply={applyWorkerComparison}
+      onChoose={chooseWorkerComparison} onChooseIrrigation={chooseIrrigationComparison} onApply={applyWorkerComparison}
       selectionBlocked={workerSelectionBlocked} applyBlocked={workerApplyBlocked}
       applyBlockedReason={!checkpoint.exclusive ? '다른 탭에서 진행 중이므로 이 탭에서는 비교만 할 수 있습니다.'
         : workerApplyBlocked ? '진행 정보와 저장 상태를 확인한 뒤 배치를 바꿀 수 있습니다.' : ''} />

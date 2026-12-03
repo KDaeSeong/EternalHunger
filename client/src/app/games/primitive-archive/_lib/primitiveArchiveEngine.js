@@ -8,6 +8,7 @@ import {
   DIALOGUES,
   ZONES,
   WORLD_REGIONS,
+  IRRIGATION_PROJECT_ID,
   TRIBE_PROJECTS,
   TRIBE_JOBS,
   TRIBE_FOOD_VALUES,
@@ -60,7 +61,7 @@ import { createProjectTradition, normalizeProjectTradition, reserveProjectTradit
   processingTraditionBonus, settleProcessingTradition, processingTraditionReason,
   reserveEducationTradition, educationTraditionBonus, settleEducationTradition, educationTraditionReason } from './primitiveArchiveProjectTradition.js';
 import { TRIBE_WORK_POLICIES, isValidTribeWorkPolicy, normalizeTribeWorkPolicy, tribeWorkPolicyDetails,
-  prioritizeTribeWorkPolicy } from './primitiveArchiveWorkPolicy.js';
+  prioritizeTribeWorkPolicy, irrigationGrainForFarmers } from './primitiveArchiveWorkPolicy.js';
 import { ANNUAL_SUCCESSION_PREPARATION_YEARS, isAnnualMode, isValidAnnualCalendar, createAnnualCalendar, advanceAnnualCalendar,
   syncAnnualCalendarPeople, annualCensus, annualCalendarSummary } from './primitiveArchiveCalendar.js';
 import { DEFAULT_TRIBE_PROCESSING_PLAN, isValidTribeProcessingPlan,
@@ -1183,6 +1184,8 @@ function projectRowsForNormalizedState(current) {
     const hasCost = committed || hasResources(current.inventory, project.cost || {});
     return {
       ...project,
+      effectText: isAnnualMode(current) && project.id === IRRIGATION_PROJECT_ID
+        ? '완공 이듬해부터 농경대 인원의 절반만큼 곡물 추가(올림)' : project.effectText,
       completed,
       progress,
       progressPct: Math.round((progress / Math.max(1, project.work)) * 100),
@@ -1228,6 +1231,10 @@ function consumeTribeFood(inventory, need) {
   return { inventory: next, provided, shortage: Math.max(0, remaining), spent };
 }
 
+function annualIrrigationActive(state) {
+  return isAnnualMode(state) && Boolean(state.projects?.completed?.[IRRIGATION_PROJECT_ID]);
+}
+
 function tribeProductionForDay(assignments, day, state = null) {
   const jobActive = (jobId) => {
     const job = TRIBE_JOBS.find((row) => row.id === jobId);
@@ -1239,6 +1246,7 @@ function tribeProductionForDay(assignments, day, state = null) {
   const herbalists = jobActive('herbalist') ? Math.max(0, Number(assignments?.herbalist || 0)) : 0;
   const trappers = jobActive('trapper') ? Math.max(0, Number(assignments?.trapper || 0)) : 0;
   const farmers = jobActive('farmer') ? Math.max(0, Number(assignments?.farmer || 0)) : 0;
+  const irrigationGrain = annualIrrigationActive(state) ? irrigationGrainForFarmers(farmers) : 0;
   const herders = jobActive('herder') ? Math.max(0, Number(assignments?.herder || 0)) : 0;
   const fishers = jobActive('fisher') ? Math.max(0, Number(assignments?.fisher || 0)) : 0;
   const miners = jobActive('miner') ? Math.max(0, Number(assignments?.miner || 0)) : 0;
@@ -1250,7 +1258,7 @@ function tribeProductionForDay(assignments, day, state = null) {
       + (loggers >= 2 && today % 3 === 0 ? Math.floor(loggers / 2) : 0),
     berry: Math.ceil(foragers / 2) + (herbalists >= 2 && today % 2 === 0 ? Math.floor(herbalists / 2) : 0),
     resin: loggers > 0 && today % 2 === 0 ? Math.ceil(loggers / 2) : 0,
-    grain: farmers,
+    grain: farmers + irrigationGrain,
     herb: (farmers >= 2 && today % 3 === 0 ? Math.floor(farmers / 2) : 0) + Math.ceil(herbalists / 2),
     fish: Math.ceil(fishers / 2),
     bone: fishers >= 2 && today % 3 === 0 ? Math.floor(fishers / 2) : 0,
@@ -1271,7 +1279,8 @@ function tribeProductionForDay(assignments, day, state = null) {
       + (quarrymen >= 2 && today % 3 === 0 ? Math.floor(quarrymen / 2) : 0),
     obsidian_shard: miners >= 3 && today % 4 === 0 ? 1 : 0,
   };
-  return Object.fromEntries(Object.entries(entries).filter(([, qty]) => qty > 0));
+  const gains = Object.fromEntries(Object.entries(entries).filter(([, qty]) => qty > 0));
+  return { gains, irrigationGrain };
 }
 
 function annualCommunitySupplySources(state) {
@@ -1279,8 +1288,8 @@ function annualCommunitySupplySources(state) {
     const completed = job.techId ? { ...state.research.completed, [job.techId]: true } : state.research.completed;
     // Three workers at the common 12-period boundary expose every existing
     // periodic job output. Only resource IDs are advertised, never these quantities.
-    const resourceIds = Object.keys(tribeProductionForDay({ [job.id]: 3 }, 12,
-      { ...state, research: { ...state.research, completed } }));
+    const { gains } = tribeProductionForDay({ [job.id]: 3 }, 12, { ...state, research: { ...state.research, completed } });
+    const resourceIds = Object.keys(gains);
     return resourceIds.length ? [{ id: job.id, label: job.name, resourceIds,
       researchRequirements: productionGuideResearchRequirements(state, ['SETTLEMENT', job.techId].filter(Boolean)) }] : [];
   });
@@ -1328,7 +1337,7 @@ function forecastTribeFood(state, assignments = state.tribe.assignments, include
   const days = [];
   for (let offset = 1; offset <= 2; offset += 1) {
     const day = productionPeriod(state, offset + firstOffset - 1);
-    const gains = tribeProductionForDay(assignments, day, state);
+    const { gains } = tribeProductionForDay(assignments, day, state);
     const stock = tribeFoodStock(inventory);
     const produced = tribeFoodStock(gains);
     const availableInventory = addItems(inventory, Object.entries(gains));
@@ -1376,7 +1385,7 @@ export function tribeSummary(state) {
   const selectedProject = projectRows(current).find((project) => project.selected && !project.completed);
   const researchStatus = researchSystemStatus(current);
   const nextDay = productionPeriod(current, 1);
-  const nextProduction = tribeProductionForDay(tribe.assignments, nextDay, current);
+  const { gains: nextProduction } = tribeProductionForDay(tribe.assignments, nextDay, current);
   const jobs = TRIBE_JOBS.map((job) => {
     const count = Number(tribe.assignments[job.id] || 0);
     const unlockTech = job.techId ? getTechnology(job.techId) || getCivic(job.techId) : null;
@@ -1384,7 +1393,8 @@ export function tribeSummary(state) {
     const lockedReason = unlocked ? '' : `${unlockTech?.name || job.techId} 연구 필요`;
     let dailyText = job.outputText;
     if (!['builder', 'scholar', 'artisan'].includes(job.id) && unlocked) {
-      dailyText = formatGains(Object.entries(tribeProductionForDay({ [job.id]: count }, nextDay, current)));
+      const { gains } = tribeProductionForDay({ [job.id]: count }, nextDay, current);
+      dailyText = formatGains(Object.entries(gains));
     }
     if (job.id === 'builder') {
       dailyText = selectedProject
@@ -1613,17 +1623,16 @@ export function workerAllocationComparison(state, options = {}) {
   const jobs = TRIBE_JOBS.map(job => ({ id: job.id, name: job.name,
     count: Number.isSafeInteger(state?.tribe?.assignments?.[job.id]) ? state.tribe.assignments[job.id] : 0,
     unlocked: !job.techId || Boolean(state?.research?.completed?.[job.techId]) }));
+  const irrigation = annualIrrigationActive(state)
+    ? { canMoveFarmer: jobs.some(job => job.id === 'farmer' && job.unlocked && job.count > 0) } : null;
   const assumptions = mode === 'annual'
     ? ['다음 연간 달력과 전체 인구 조사 후 실제 자동 일손 재배치를 반영합니다.', '생산·사업 자재와 완성 보상·교육·연구·배식·성장·가공을 같은 순서로 비교합니다. 시설 자동 연구·제도와 연간 세대 인계는 제외합니다.']
     : ['현재 생존자와 후계·은퇴 가구를 고정하고 실제 자동 배치와 현재 비축의 저녁 배식·연료 보충 뒤 다음 아침 경제를 비교합니다.', '미래 밤 피해·사망·새 날씨·후계 인계·시설 자동 연구와 제도는 제외합니다. 공동 정산 안의 성장과 가구 배식 결과는 포함합니다.'];
   const reason = !validOptions ? '일손 비교 요청이 유효하지 않습니다.' : workerTransferReason(state, fromJobId, toJobId);
-  const base = { available: !reason, reason, mode, periodLabel, assumptions, jobs, fromJobId, toJobId, before: null, after: null, rows: [], warnings: [] };
+  const base = { available: !reason, reason, mode, periodLabel, assumptions, jobs, irrigation, fromJobId, toJobId, before: null, after: null, rows: [], warnings: [] };
   if (reason) return base;
   const prepare = (input) => {
-    if (mode === 'annual') {
-      const advanced = { ...input, day: input.day + 1, calendar: advanceAnnualCalendar(input) };
-      return autoAssignTribeWorkers(advanced, 'settlement', 0, true);
-    }
+    if (mode === 'annual') return prepareAnnualWorkforce(input, 'settlement', true);
     const assigned = autoAssignTribeWorkers(input, 'settlement', 1, true);
     return { ...settlementEveningPlan(assigned).state, day: input.day + 1 };
   };
@@ -1653,6 +1662,7 @@ export function workerAllocationComparison(state, options = {}) {
   for (const id of new Set([...Object.keys(before.receipt.gains), ...Object.keys(after.receipt.gains)])) {
     append(`production:${id}`, 'production', itemName(id), '개', before.receipt.gains[id], after.receipt.gains[id]);
   }
+  if (irrigation) append('irrigationGrain', 'production', '관개로 늘어난 곡물', '개', before.receipt.irrigationGrain, after.receipt.irrigationGrain, true);
   for (const id of new Set([...Object.keys(before.inventory), ...Object.keys(after.inventory)])) {
     append(`resource:${id}`, 'resources', itemName(id), '개', before.inventory[id], after.inventory[id]);
   }
@@ -1682,7 +1692,12 @@ export function workerAllocationComparison(state, options = {}) {
   for (const key of ['population', 'morale', 'growthProgress']) append(key, 'operations', { population: '정산 후 일손 인구', morale: '정산 후 사기', growthProgress: '정산 후 성장 진척' }[key], key === 'population' ? '명' : '점', before[key], after[key], true);
   const warnings = [];
   if (before.receipt.shortage || after.receipt.shortage) warnings.push('공동 배식 부족이 있는 비교안은 실제 사기·성장·가구에 불이익을 줍니다.');
-  return { ...base, before, after, rows, warnings };
+  const focusRows = irrigation && fromJobId === 'farmer' && toJobId === 'builder'
+    ? ['production:grain', 'irrigationGrain', 'foodStock', 'shortage', 'projectWork']
+      .map(id => rows.find(row => row.id === id)).filter(Boolean)
+    : [];
+  const orderedRows = focusRows.length ? [...focusRows, ...rows.filter(row => !focusRows.includes(row))] : rows;
+  return { ...base, before, after, rows: orderedRows, warnings };
 }
 
 function relationStatus(value) {
@@ -3874,7 +3889,7 @@ export function actionChance(state, actorId, action, base = 0.55, options = {}) 
     : action === 'hunt'
       ? Number(season.huntMod || 0)
       : 0;
-  const projectBonus = action === 'gather' && hasCompletedProject(state, 'irrigation-ditch') ? 0.05 : 0;
+  const projectBonus = action === 'gather' && hasCompletedProject(state, IRRIGATION_PROJECT_ID) ? 0.05 : 0;
   const preset = difficultyPreset(state);
   const devTools = normalizeDeveloperTools(state?.devTools);
   if (devTools.enabled && devTools.guaranteedSuccess) return 1;
@@ -3981,7 +3996,8 @@ function settleTribeDay(state, preview = false) {
   const trade = isAnnualMode(state) && state.annualTradeRoute ? projectAnnualTradeRoute({ ...state, tribe: configuredTribe }) : null;
   const tribe = trade?.canOperate ? { ...configuredTribe, assignments: trade.assignments } : configuredTribe;
   if (trade?.canOperate) state = { ...state, inventory: trade.inventory };
-  const gains = tribeProductionForDay(tribe.assignments, productionPeriod(state), state);
+  // Production uses the projects that were complete before this year's construction.
+  const { gains, irrigationGrain } = tribeProductionForDay(tribe.assignments, productionPeriod(state), state);
   let next = { ...state, inventory: addItems(state.inventory, Object.entries(gains)) };
   let projectWork = 0;
   let projectBaseWork = 0;
@@ -4097,6 +4113,7 @@ function settleTribeDay(state, preview = false) {
       workPolicy: tribe.workPolicy,
       assignments: { ...tribe.assignments },
       ...(trade?.receipt ? { tradeRoute: trade.receipt } : {}),
+      ...(irrigationGrain > 0 ? { irrigationGrain } : {}),
       gains,
       foodNeed,
       foodProvided: food.provided,
@@ -4295,7 +4312,7 @@ export function settlementOperationsSummary(state, annual) {
   const afterEvening = evening.state;
   const fuelUsed = !ended && campFireActive(afterEvening)
     && !(hasTechPassive(afterEvening, 'CAMP_FUEL_SAVER') && current.day % 2 === 1) ? 1 : 0;
-  const gains = tribeProductionForDay(current.tribe.assignments, current.day + 1, current);
+  const { gains } = tribeProductionForDay(current.tribe.assignments, current.day + 1, current);
   const nextFood = consumeTribeFood(addItems(afterEvening.inventory, Object.entries(gains)), need);
   const pending = livingParty(afterEvening).filter(member => nightSurvivalProjection(afterEvening, member).hunger > 60).length;
   const issues = [];
@@ -4324,7 +4341,7 @@ export function settlementOperationsSummary(state, annual) {
   const assigned = Object.values(current.tribe.assignments).reduce((sum, count) => sum + Number(count || 0), 0);
   const unassigned = Math.max(0, current.tribe.population - assigned);
   const source = unassigned > 0 ? null : TRIBE_JOBS.find(job => Number(current.tribe.assignments[job.id] || 0) > 0
-    && tribeFoodStock(tribeProductionForDay({ [job.id]: current.tribe.assignments[job.id] }, current.day + 1, current)) > 0);
+    && tribeFoodStock(tribeProductionForDay({ [job.id]: current.tribe.assignments[job.id] }, current.day + 1, current).gains) > 0);
   const workerReason = !unassigned && !source ? '이동할 미배치 일손이나 내일 식량을 실제 생산하는 직업의 일손이 없습니다.' : '';
   const project = TRIBE_PROJECTS.find(row => row.id === current.projects.selectedProjectId && !current.projects.completed?.[row.id]);
   const projectReason = !project ? '선택한 미완성 공동 프로젝트가 없습니다.'
@@ -4340,7 +4357,7 @@ export function settlementOperationsSummary(state, annual) {
     const assignments = { ...current.tribe.assignments };
     if (source) assignments[source.id] -= 1;
     if (unassigned || source) assignments[id] += 1;
-    const changed = tribeFoodStock(tribeProductionForDay(assignments, current.day + 1, current));
+    const changed = tribeFoodStock(tribeProductionForDay(assignments, current.day + 1, current).gains);
     const effect = id === 'builder' ? project ? `${project.name} 작업 최대 +1` : '공동 프로젝트 작업 +1'
       : tech ? `${tech.name} 연구 최대 +1RP(남은 필요량까지)` : '목표 기술 연구 +1RP';
     return { id, title: id === 'builder' ? '건설대에 일손 1명 투자' : '기록대에 일손 1명 투자', available: !reason, reason,
@@ -4410,7 +4427,10 @@ function annualPlan(state, lineage) {
   const receipt = settled.tribe.lastProduction;
   const { assignments, gains: production, foodNeed, foodProvided, shortage } = receipt;
   const education = receipt.education;
+  const irrigation = annualIrrigationActive(state)
+    ? { grain: production.grain || 0, extraGrain: receipt.irrigationGrain || 0 } : null;
   return { census, assignments, production,
+    irrigation,
     productionText: formatGains(Object.entries(production)), foodNeed: census.foodNeed,
     foodStock: tribeFoodStock(state.inventory), producedFood: tribeFoodStock(production),
     provided: foodProvided, shortage, remainingFood: tribeFoodStock(settled.inventory),
@@ -6041,7 +6061,7 @@ function zoneBonusQuantityChance(state, context = {}) {
         passiveStackCount(state, 'MODERN_SURVIVAL_TECH_STACK')
         + passiveStackCount(state, 'MODERN_SURVIVAL_CIVIC_STACK')
       ) * 0.03 : 0)
-      + (context.action === 'gather' && hasCompletedProject(state, 'irrigation-ditch') ? 0.12 : 0)
+      + (context.action === 'gather' && hasCompletedProject(state, IRRIGATION_PROJECT_ID) ? 0.12 : 0)
       + (context.action === 'hunt' && hasTechPassive(state, 'ANIMAL_YIELD_UP') ? 0.1 : 0)
       + (context.action === 'hunt' ? (
         passiveStackCount(state, 'MODERN_MILITARY_TECH_STACK')

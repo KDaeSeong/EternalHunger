@@ -30,9 +30,11 @@ const data = await import(new URL('_lib/primitiveArchiveData.js', base));
 const checkpoint = await import(new URL('_lib/primitiveArchiveCheckpoint.js', base));
 const { default: TradeRoute } = await import(new URL('_components/PrimitiveArchiveTradeRoute.js', base));
 const { default: TribeTab } = await import(new URL('_components/PrimitiveArchiveTribeTab.js', base));
+const { default: AnnualOperations } = await import(new URL('_components/PrimitiveArchiveAnnualOperations.js', base));
+const { default: WorkerComparison } = await import(new URL('_components/PrimitiveArchiveWorkerComparison.js', base));
 
 const ROUTE = 'early-modern-trade-route';
-const WORKS = 'irrigation-ditch';
+const WORKS = data.IRRIGATION_PROJECT_ID;
 const SUPPLIER = 'river-clay';
 const CIVIC_IDS = new Set(data.CIVIC_TREE.map(row => row.id));
 const TECHNOLOGIES = new Map(data.TECH_TREE.map(row => [row.id, row]));
@@ -142,6 +144,7 @@ function compareActualRun(start, comparison, fromJobId) {
   let state = withTrade(checkpointRoundTrip(start), fromJobId);
   let researchPoints = 0;
   let completedYear = null;
+  let beforeCompletion = null;
   for (let step = 0; step < comparison.years; step++) {
     const prior = state;
     state = year(state);
@@ -160,7 +163,10 @@ function compareActualRun(start, comparison, fromJobId) {
       assert.equal(state.inventory.stone, prior.inventory.stone + receipt.tradeRoute.received.stone - funding.paid.stone);
       state = checkpointRoundTrip(state);
     }
-    if (!completedYear && state.projects.completed[WORKS]) completedYear = state.calendar.completedYears;
+    if (!completedYear && state.projects.completed[WORKS]) {
+      completedYear = state.calendar.completedYears;
+      beforeCompletion = prior;
+    }
   }
   assert.equal(completedYear, planned.completedYear);
   assert.equal(researchPoints, planned.researchPoints);
@@ -168,7 +174,89 @@ function compareActualRun(start, comparison, fromJobId) {
   state = checkpointRoundTrip(engine.configureAnnualTradeRouteAction(state, { rivalId: '' }));
   assert.equal(state.projects.completed[WORKS], true);
   assert.equal(state.projects.tradeFunding[WORKS].completedYear, completedYear);
-  return { state, completedYear, researchPoints };
+  return { state, completedYear, researchPoints, beforeCompletion };
+}
+
+function verifyAnnualIrrigation(beforeCompletion) {
+  const projectId = 'palisade';
+  const choice = { fromJobId: 'farmer', toJobId: 'builder' };
+  const withFarmer = engine.transferTribeWorkerAction(checkpointRoundTrip(beforeCompletion), 'forager', 'farmer');
+  const completed = checkpointRoundTrip(year(withFarmer));
+  const closing = completed.tribe.lastProduction;
+  assert.equal(completed.projects.completed[WORKS], true);
+  assert.ok(completed.projects.tradeFunding[WORKS].supplied.stone > 0);
+  assert.equal(closing.assignments.farmer, 1);
+  assert.equal(closing.gains.grain, 1);
+  assert.equal(Object.hasOwn(closing, 'irrigationGrain'), false);
+
+  let start = engine.configureAnnualTradeRouteAction(completed, { rivalId: '' });
+  start = engine.selectProjectAction(start, projectId);
+  for (let index = 0; index < 2; index++) start = engine.transferTribeWorkerAction(start, 'builder', 'farmer');
+  assert.equal(start.projects.selectedProjectId, projectId);
+  assert.equal(start.tribe.assignments.farmer, 3);
+  const unchanged = structuredClone(start);
+  const comparison = engine.workerAllocationComparison(start, choice);
+  assert.equal(comparison.available, true);
+  assert.deepEqual(start, unchanged);
+  assert.deepEqual(comparison.rows.slice(0, 5).map(row => row.id),
+    ['production:grain', 'irrigationGrain', 'foodStock', 'shortage', 'projectWork']);
+  const settle = (input, forecast) => {
+    const plan = engine.annualSettlementSummary(input).plan;
+    const result = checkpointRoundTrip(year(input));
+    const receipt = result.tribe.lastProduction;
+    const food = data.TRIBE_FOOD_VALUES.reduce((sum, [id, value]) => sum + (result.inventory[id] || 0) * value, 0);
+    assert.deepEqual(plan.irrigation, { grain: receipt.gains.grain, extraGrain: receipt.irrigationGrain });
+    assert.equal(food, plan.remainingFood);
+    assert.equal(food, receipt.policyComparison.foodStock);
+    assert.equal(food, forecast.foodStock);
+    assert.equal(receipt.shortage, forecast.receipt.shortage);
+    assert.equal(receipt.projectWork, forecast.receipt.projectWork);
+    assert.equal(result.projects.progress[projectId], forecast.projectProgress[projectId]);
+    assert.equal(receipt.gains.grain, forecast.receipt.gains.grain);
+    assert.equal(receipt.irrigationGrain, forecast.receipt.irrigationGrain);
+    return { state: result, outcome: { grain: receipt.gains.grain, extraGrain: receipt.irrigationGrain,
+      food, shortage: receipt.shortage, work: receipt.projectWork } };
+  };
+  const { state: keptState, outcome: kept } = settle(checkpointRoundTrip(start), comparison.before);
+  const { outcome: moved } = settle(engine.transferTribeWorkerAction(checkpointRoundTrip(start), 'farmer', 'builder'), comparison.after);
+  assert.deepEqual([kept.grain, moved.grain], [5, 3]);
+  assert.deepEqual([kept.extraGrain, moved.extraGrain], [2, 1]);
+  assert.ok(kept.food > moved.food);
+  assert.ok(moved.work > kept.work);
+  assert.equal(keptState.calendar.completedYears, completed.calendar.completedYears + 1);
+
+  const olderSave = structuredClone(keptState);
+  delete olderSave.tribe.lastProduction.irrigationGrain;
+  assert.equal(checkpointRoundTrip(olderSave).tribe.lastProduction.irrigationGrain, undefined);
+  const invalid = structuredClone(keptState);
+  invalid.tribe.lastProduction.irrigationGrain++;
+  assert.equal(checkpoint.isValidRunState(invalid), false);
+  assert.throws(() => engine.normalizeState(invalid), RangeError);
+
+  const tight = structuredClone(start);
+  for (const [id] of data.TRIBE_FOOD_VALUES) tight.inventory[id] = 0;
+  for (const job of engine.TRIBE_JOBS) {
+    tight.tribe.assignments[job.id] = 0;
+    tight.tribe.autoAssignments[job.id] = 0;
+  }
+  tight.tribe.assignments.farmer = 3;
+  tight.tribe.assignments.builder = tight.tribe.population - 3;
+  const tightComparison = engine.workerAllocationComparison(tight, choice);
+  assert.equal(tightComparison.before.receipt.shortage, 0);
+  assert.ok(tightComparison.after.receipt.shortage > 0);
+  assert.ok(tightComparison.warnings.length > 0);
+  settle(engine.transferTribeWorkerAction(tight, 'farmer', 'builder'), tightComparison.after);
+
+  const overview = annual => renderToStaticMarkup(React.createElement(AnnualOperations, { annual, onNavigate() {} }));
+  assert.match(overview(engine.annualSettlementSummary(start)), /관개로 늘어나는 곡물 \+2개/);
+  assert.match(overview(engine.annualSettlementSummary(keptState)), /관개로 늘어난 곡물 \+2개/);
+  const panel = renderToStaticMarkup(React.createElement(WorkerComparison, { comparison, choice, onChooseIrrigation() {} }));
+  assert.match(panel, /농경대 1명 → 건설대 비교/);
+  assert.match(panel, /관개로 늘어난 곡물/);
+  assert.match(panel, /정산 후 식량 비축/);
+  assert.match(panel, /사업 실제 작업/);
+  console.log('PASS paid irrigation starts the year after trade-funded construction and both restored workforce choices match crops, rations and the next project');
+  return { projectId, year: keptState.calendar.completedYears, kept, moved };
 }
 
 const originalRandom = Math.random;
@@ -241,9 +329,10 @@ try {
   assert.match(ledger, /그해 교역이 메운 부족분 돌 1개/);
   assert.match(ledger, new RegExp(`정착 ${scholar.completedYear}년 완공`));
   console.log('PASS actual trade and public works components render shortages, donor projections and restored payment evidence');
+  const irrigation = verifyAnnualIrrigation(scholar.beforeCompletion);
   console.log(JSON.stringify({ seed: 7, settlementDay, handoverYear, tradeRouteYear: state.calendar.completedYears,
     startYear: builder.state.projects.tradeFunding[WORKS].year, builder: { complete: builder.completedYear, research: builder.researchPoints },
-    scholar: { complete: scholar.completedYear, research: scholar.researchPoints } }));
+    scholar: { complete: scholar.completedYear, research: scholar.researchPoints }, irrigation }));
 } finally {
   Math.random = originalRandom;
 }

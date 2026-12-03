@@ -110,7 +110,8 @@ export default function PrimitiveArchiveAnnualOperations({ annual, yearControl, 
   const finished = !annual.canAdvance;
   const receiptContent = receipt ? <><dl className="primitive-operations__rows">
     <div><dt>정산 당시 배식 인구</dt><dd>{counted ? `${counted.total}명 · 필요 ${counted.foodNeed}단위` : '인구 기록 없음'}</dd></div>
-    <div><dt>실제 생산</dt><dd>{gainsText(receipt.gains)}</dd></div>
+    <div><dt>실제 생산</dt><dd>{gainsText(receipt.gains)}
+      {receipt.irrigationGrain ? <><br />그중 관개로 늘어난 곡물 +{receipt.irrigationGrain}개</> : null}</dd></div>
     <div><dt>실제 배식</dt><dd>제공 {receipt.foodProvided ?? 0} / 필요 {receipt.foodNeed ?? 0} · 부족 {receipt.shortage ?? 0}단위</dd></div>
     <div><dt>실제 투자·교육</dt><dd>사업 작업 +{receipt.projectWork || 0} · 연구 +{receipt.researchPoints || 0}RP{receipt.education ? ` · 공교육 +${receipt.education.appliedPoints}CP` : ' · 공교육 영수증 없음'}</dd></div>
     {trade ? <div><dt>실제 연간 교역</dt><dd>{tradeRival} · {trade.status === 'applied'
@@ -138,6 +139,9 @@ export default function PrimitiveArchiveAnnualOperations({ annual, yearControl, 
     <dl className="primitive-operations__rows">
       <div><dt>함께 살아가는 인구</dt><dd>일손 {census.workers || 0}명 · 활동 대원 {census.active || 0}명 · 준비 후계 {census.prepared || 0}명 · 생존 은퇴자 {census.retired || 0}명 · 총 {census.total || 0}명</dd></div>
       {!finished ? <div><dt>올해 생산·배식 전망</dt><dd>{plan.productionText || '생산 전망 확인 중'}<br />시작 식량 {plan.foodStock ?? 0} · 직업 생산 {plan.producedFood ?? 0}단위<br />배식 {plan.provided ?? 0}/{plan.foodNeed ?? census.foodNeed ?? 0} · 부족 {plan.shortage ?? 0}단위 · 정산 후 {plan.remainingFood ?? 0}단위</dd></div> : null}
+      {!finished && plan.irrigation ? <div><dt>공동 관개수로</dt>
+        <dd>곡물 총 {plan.irrigation.grain}개 · 그중 관개로 늘어나는 곡물 +{plan.irrigation.extraGrain}개</dd>
+      </div> : null}
       {!finished ? <div><dt>투자와 공교육</dt><dd>{plan.investmentText || '공동체에서 일손 배치를 확인하세요.'}<br />{plan.educationText || '공교육 계획을 확인하세요.'}</dd></div> : null}
       <div><dt>세대와 계승</dt><dd>{plan.successionText || successionText}</dd></div>
     </dl>
@@ -145,6 +149,8 @@ export default function PrimitiveArchiveAnnualOperations({ annual, yearControl, 
       <GameControlButton action="primitive-job" cue="off" disabled={blocked} onClick={() => onNavigate?.('tribe', { elementId: 'primitive-archive-work-policy' })}>
         운영 방침 · {annual.workPolicy?.label || '균형 운영'}
       </GameControlButton>
+      {plan.irrigation ? <GameControlButton action="primitive-job" cue="off" disabled={blocked || typeof onNavigate !== 'function'}
+        onClick={() => onNavigate?.('tribe', { elementId: 'primitive-archive-worker-comparison' })}>농경대 배치 비교</GameControlButton> : null}
       {yearControl}{batchControl}
     </div> : annual.advanceReason ? <p>{annual.advanceReason}</p> : null}
     {batchControl ? <p className="primitive-annual-note">연속 운영은 배식이 부족할 해의 직전, 사업 완공, 후계 준비나 인계 시점에 멈춥니다.</p> : null}

@@ -29,7 +29,8 @@ function declaration(name) {
   visit(ast); assert.equal(found.length, 1, `Actual page declaration ${name}`); return found[0];
 }
 const names = ['applyAction', 'resetWorkerComparison', 'workerComparison', 'workerExpectedState', 'workerExpectedVersion',
-  'workerExpectedSession', 'workerExpectedChoice', 'workerRequestIsCurrent', 'chooseWorkerComparison', 'applyWorkerComparison',
+  'workerExpectedSession', 'workerExpectedChoice', 'workerRequestIsCurrent', 'setWorkerComparisonChoice',
+  'chooseWorkerComparison', 'chooseIrrigationComparison', 'applyWorkerComparison',
   'workerSelectionBlocked', 'workerApplyBlocked', 'workerComparisonControl'];
 const compiled = ts.transpileModule(names.map(declaration).join('\n'), { compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.ESNext } }).outputText;
 const fresh = () => {
@@ -140,6 +141,28 @@ check('panel stays absent outside the tribe tab and shows the actual annual comp
   const state = engine.startAnnualSettlementAction(source, stamp, { observedLifetimeYears: 60 });
   const view = harness(state); assert.equal(view.workerComparison.mode, 'annual');
   assert.match(renderToStaticMarkup(view.workerComparisonControl), /년차/);
+});
+check('irrigation shortcut selects both jobs once without spending a turn or writing a read-only run', () => {
+  const source = fresh(), stamp = { runId: source.runId, day: source.day, ap: source.ap, updatedAt: source.updatedAt, completedYears: null };
+  const annual = engine.startAnnualSettlementAction(source, stamp);
+  annual.projects.completed['irrigation-ditch'] = true;
+  const noFarmer = harness(annual);
+  invoke(noFarmer.chooseIrrigationComparison);
+  assert.equal(noFarmer.calls.choices.length, 0);
+  const staffed = engine.transferTribeWorkerAction(annual, 'forager', 'farmer');
+  const view = harness(staffed, { checkpoint: { ready: true, exclusive: false, canMutate: () => false } });
+  assert.match(renderToStaticMarkup(view.workerComparisonControl), /농경대 1명 → 건설대 비교/);
+  const before = structuredClone(staffed);
+  invoke(view.workerComparisonControl.props.onChooseIrrigation);
+  invoke(view.workerComparisonControl.props.onChooseIrrigation);
+  assert.deepEqual(view.calls.choices, [{ fromJobId: 'farmer', toJobId: 'builder' }]);
+  assert.deepEqual(view.calls.epochs, [1]);
+  assert.deepEqual(view.scope.stateRef.current, before);
+  assert.equal(view.calls.states.length, 0);
+  const stale = harness(staffed);
+  stale.scope.actionVersionRef.current++;
+  invoke(stale.chooseIrrigationComparison);
+  assert.equal(stale.calls.choices.length, 0);
 });
 console.log(JSON.stringify({ pass: true, checks, mode: 'tracked-current-source-only',
   scope: 'Actual page callbacks, reset effect, live guards and SSR product panel with controlled hook values. No mounted React, browser geometry, device save writes, account writes or historical audit inputs.', resultFiles: 0 }));

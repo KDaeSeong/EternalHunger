@@ -15,14 +15,19 @@ export function normalizeTribeWorkPolicy(value) {
   return value === undefined ? 'balanced' : value;
 }
 
+export function irrigationGrainForFarmers(farmers) {
+  return Math.ceil(farmers / 2);
+}
+
 export function isValidTribeProductionReceipt(receipt, jobIds, items) {
   if (!receipt || typeof receipt !== 'object') return true;
   const hasPolicy = Object.hasOwn(receipt, 'workPolicy');
   const hasAssignments = Object.hasOwn(receipt, 'assignments');
   const hasComparison = Object.hasOwn(receipt, 'policyComparison');
+  const hasIrrigation = Object.hasOwn(receipt, 'irrigationGrain');
   // Older receipts remain observations of their own time. Do not infer either
   // missing field from today's selected policy, jobs or population.
-  if (!hasPolicy && !hasAssignments && !hasComparison) return true;
+  if (!hasPolicy && !hasAssignments && !hasComparison && !hasIrrigation) return true;
   if (Array.isArray(receipt)) return false;
   if (hasPolicy && (typeof receipt.workPolicy !== 'string' || !isValidTribeWorkPolicy(receipt.workPolicy))) return false;
   if (hasAssignments) {
@@ -36,6 +41,12 @@ export function isValidTribeProductionReceipt(receipt, jobIds, items) {
       total += count;
     }
     if (total > 24) return false;
+  }
+  if (hasIrrigation) {
+    const farmers = receipt.assignments?.farmer;
+    const extra = receipt.irrigationGrain;
+    if (!hasAssignments || !Number.isInteger(farmers) || farmers < 1 || extra !== irrigationGrainForFarmers(farmers)
+      || receipt.gains?.grain !== farmers + extra) return false;
   }
   if (hasComparison) {
     const comparison = receipt.policyComparison;

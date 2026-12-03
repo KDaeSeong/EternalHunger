@@ -222,6 +222,8 @@ export const WORLD_REGIONS = [
   },
 ];
 
+export const IRRIGATION_PROJECT_ID = 'irrigation-ditch';
+
 export const TRIBE_PROJECTS = [
   {
     id: 'drying-rack', name: '공동 건조대', era: 'PRIMITIVE', prereqs: ['GATHERING'], work: 5,
@@ -234,7 +236,7 @@ export const TRIBE_PROJECTS = [
     description: '나무 표식과 매듭으로 탐사 경로를 연결합니다.', effectText: '새 지역 발견 확률 증가',
   },
   {
-    id: 'irrigation-ditch', name: '공동 관개수로', era: 'ANCIENT', prereqs: ['AGRICULTURE'], work: 8,
+    id: IRRIGATION_PROJECT_ID, name: '공동 관개수로', era: 'ANCIENT', prereqs: ['AGRICULTURE'], work: 8,
     cost: { wood: 4, stone: 4, clay: 2 }, effectId: 'PROJECT_GATHER_UP', reward: { berry: 3, herb: 2 },
     description: '물길을 정리해 계절과 무관하게 식물 자원을 확보합니다.', effectText: '채집 성공률·추가 수확 증가',
   },

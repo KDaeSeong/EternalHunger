@@ -5,16 +5,23 @@ const differenceText = value => typeof value !== 'number' || !Number.isFinite(va
   : value > 0 ? `+${numberText(value)}` : value < 0 ? numberText(value) : '변화 없음';
 const GROUP_LABELS = { production: '생산', resources: '정산 후 재고', operations: '운영' };
 
-export default function PrimitiveArchiveWorkerComparison({ comparison, choice, onChoose, onApply,
+export default function PrimitiveArchiveWorkerComparison({ comparison, choice, onChoose, onChooseIrrigation, onApply,
   selectionBlocked = false, applyBlocked = false, applyBlockedReason = '' }) {
   if (!comparison) return null;
   const jobs = comparison.jobs || [];
+  const irrigationMoveSelected = choice.fromJobId === 'farmer' && choice.toJobId === 'builder';
   const assignmentText = assignments => jobs.filter(job => job.id !== 'unassigned')
     .map(job => `${job.name} ${numberText(assignments?.[job.id])}명`).join(' · ');
   return (
-    <section className="primitive-worker-comparison" aria-label="일손 1명 배치 비교">
+    <section className="primitive-worker-comparison" id="primitive-archive-worker-comparison" tabIndex={-1} aria-label="일손 1명 배치 비교">
       <h3>일손 1명 배치 비교</h3>
       <p>비교는 무료이며 배치를 바꾸지 않습니다. {comparison.periodLabel}의 같은 조건에서 얻고 잃는 양을 비교합니다.</p>
+      {comparison.irrigation && typeof onChooseIrrigation === 'function' ? <div className="primitive-annual-links">
+        <GameControlButton action="primitive-job" cue="off" aria-pressed={irrigationMoveSelected}
+          disabled={selectionBlocked || !comparison.irrigation.canMoveFarmer || irrigationMoveSelected}
+          onClick={onChooseIrrigation}>농경대 1명 → 건설대 비교</GameControlButton>
+        {!comparison.irrigation.canMoveFarmer ? <small>농경대에 배치된 일손이 필요합니다.</small> : null}
+      </div> : null}
       <div className="primitive-worker-comparison__controls">
         <label><span>현재 맡은 일</span><select value={choice.fromJobId}
           disabled={selectionBlocked} onChange={event => onChoose('fromJobId', event.target.value)}>

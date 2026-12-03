@@ -180,10 +180,10 @@
   overflow-wrap: anywhere;
 }
 
-.primitive-era :is(.primitive-action-choice, .primitive-camp-action-entry, .primitive-job-panel, #primitive-archive-action-recipe, #primitive-archive-processing, #primitive-archive-active-people, #primitive-archive-work-policy, #primitive-archive-public-works, #primitive-archive-founder-teachings, .primitive-founders__person)[tabindex="-1"] {
+.primitive-era :is(.primitive-action-choice, .primitive-camp-action-entry, .primitive-job-panel, #primitive-archive-action-recipe, #primitive-archive-processing, #primitive-archive-active-people, #primitive-archive-work-policy, #primitive-archive-worker-comparison, #primitive-archive-public-works, #primitive-archive-founder-teachings, .primitive-founders__person)[tabindex="-1"] {
   scroll-margin-block: 0.5rem;
 }
-.primitive-era :is(.primitive-action-choice, .primitive-camp-action-entry, .primitive-job-panel, #primitive-archive-action-recipe, #primitive-archive-processing, #primitive-archive-active-people, #primitive-archive-work-policy, #primitive-archive-public-works, #primitive-archive-founder-teachings, .primitive-founders__person)[tabindex="-1"]:focus {
+.primitive-era :is(.primitive-action-choice, .primitive-camp-action-entry, .primitive-job-panel, #primitive-archive-action-recipe, #primitive-archive-processing, #primitive-archive-active-people, #primitive-archive-work-policy, #primitive-archive-worker-comparison, #primitive-archive-public-works, #primitive-archive-founder-teachings, .primitive-founders__person)[tabindex="-1"]:focus {
   outline: 2px solid var(--era-focus);
   outline-offset: 2px;
 }
