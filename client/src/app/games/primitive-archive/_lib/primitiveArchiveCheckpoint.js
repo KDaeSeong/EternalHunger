@@ -7,6 +7,7 @@ import { isValidTribeProductionReceipt, isValidTribeWorkPolicy } from './primiti
 import { isValidOptionalTribeProcessing } from './primitiveArchiveProcessing';
 import { isValidOptionalTribeEducation } from './primitiveArchiveEducation';
 import { isValidAnnualCalendar } from './primitiveArchiveCalendar.js';
+import { isValidAnnualHarvestState } from './primitiveArchiveAnnualHarvest.js';
 import { isValidAnnualTradeRouteState } from './primitiveArchiveTradeRoute.js';
 
 const CHECKPOINT_SCHEMA_VERSION = 2;
@@ -249,11 +250,12 @@ export function isValidRunState(value) {
     || typeof value.victory !== 'boolean'
     || !isValidOptionalRunStructures(value)
     || !isValidAnnualTradeRouteState(value)
+    || !isValidAnnualHarvestState(value)
     || !isValidTribeWorkPolicy(value.tribe?.workPolicy)
     || !isValidOptionalTribeProcessing(value.tribe)
     || !isValidOptionalTribeEducation(value.tribe)
     || !isValidTribeProductionReceipt(production, TRIBE_JOBS.map(job => job.id), ITEMS)
-    || ((production?.policyComparison || production?.irrigationGrain) && (value.calendar?.mode !== 'annual'
+    || ((production?.policyComparison || production?.irrigationGrain || production?.harvestGrainLoss) && (value.calendar?.mode !== 'annual'
       || production.day !== value.calendar.lastSettledDay))
     || (production?.irrigationGrain && !value.projects?.completed?.[IRRIGATION_PROJECT_ID])
     || !isValidFounderHistory(value.founderHistory, { runId: value.runId, day: value.day })

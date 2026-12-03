@@ -88,10 +88,12 @@ import {
   runSettlementYearsAction,
   ANNUAL_OPERATION_LIMIT,
   annualGrainTradeComparison,
+  annualHarvestResponseComparison,
   annualSettlementSummary,
   annualTradeRouteSummary,
   annualProjectTradeComparison,
   annualWorkPolicyComparison,
+  setAnnualHarvestTradePauseAction,
   settlementDayStatus,
   runEatAction,
   runGatherAction,
@@ -217,6 +219,7 @@ export default function PrimitiveArchivePlayContent() {
   const [guidanceFocus, setGuidanceFocus] = useState(null);
   const [annualBatchReport, setAnnualBatchReport] = useState(null);
   const [tradeComparisonChoice, setTradeComparisonChoice] = useState(null);
+  const [harvestComparisonRequest, setHarvestComparisonRequest] = useState(null);
   const [actorId, setActorIdValue] = useState('shiroko');
   const actorSelectionRef = useRef('shiroko');
   const setActorId = useCallback((value) => {
@@ -362,6 +365,11 @@ export default function PrimitiveArchivePlayContent() {
   }, [checkpoint.exclusive, checkpoint.ready, hydrated, initialShopPending, initialShopRunId, replaceState, shopPerks.equippedCodes, shopPerks.status]);
   const dead = state.ended || !hasLivingPartyMember(state);
   const annual = useMemo(() => ({ ...annualSettlementSummary(state), lineageMode: state.lineage?.mode }), [state]);
+  const harvest = annual.plan?.harvest;
+  const harvestComparisonOpen = Boolean(harvest?.canChooseTrade && harvestComparisonRequest?.runId === state.runId
+    && harvestComparisonRequest?.year === harvest.year);
+  const harvestComparison = useMemo(() => harvestComparisonOpen ? annualHarvestResponseComparison(state) : null,
+    [harvestComparisonOpen, state]);
   const annualMode = annual.annualMode;
   workerComparisonUiGuardRef.current = { hydrated, busy: Boolean(busy), shopControlsBusy,
     checkpoint, activeTabId, actorId, annualMode };
@@ -1408,6 +1416,15 @@ export default function PrimitiveArchivePlayContent() {
     applyAction('연간 교역로 설정', current => nationalRequestIsCurrent()
       ? configureAnnualTradeRouteAction(current, configuration) : current);
   };
+  const chooseHarvestTradePause = (pause) => {
+    if (!nationalRequestIsCurrent()) return;
+    applyAction('흉작 해 교역 방침', current => nationalRequestIsCurrent()
+      ? setAnnualHarvestTradePauseAction(current, pause) : current, '', { skipUnchanged: true });
+  };
+  const harvestControls = harvest ? {
+    blocked: annualControlsBlocked, comparison: harvestComparison, onChoose: chooseHarvestTradePause,
+    onCompare: () => setHarvestComparisonRequest(harvestComparisonOpen ? null : { runId: state.runId, year: harvest.year }),
+  } : null;
   const annualStartControl = !annualMode && annual.canStart ? (
     <GameControlButton action="auto" cue="off" className="primitive-settlement-day"
       disabled={annualControlsBlocked} onClick={startAnnualSettlement}>공동체 연간 운영으로 전환</GameControlButton>
@@ -1584,7 +1601,7 @@ export default function PrimitiveArchivePlayContent() {
         dayControl={annualMode ? null : settlementDayControl} onNavigate={selectArchiveTab}
         onCompletionHelp={openCompletionHelp} completionHelpBlocked={completionHelpBlocked}
         annualBatchControl={annualBatchControl} annualBatchReport={annualBatchReport?.version === actionVersionRef.current ? annualBatchReport : null}
-        annual={annual} annualStartControl={annualStartControl} annualYearControl={annualYearControl} />
+        annual={annual} annualStartControl={annualStartControl} annualYearControl={annualYearControl} harvestControls={harvestControls} />
       <PrimitiveArchiveInventoryBar inventory={state.inventory} inventoryRows={inventoryRows} />
 
       <PrimitiveArchiveFeatureTabs

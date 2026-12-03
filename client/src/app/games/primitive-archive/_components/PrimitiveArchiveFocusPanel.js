@@ -63,7 +63,7 @@ function CompletionProgress({ guide, onHelp, blocked, annualMode }) {
 }
 
 export default function PrimitiveArchiveFocusPanel({ plan, operations, dayControl, onNavigate, annual, annualStartControl, annualYearControl,
-  annualBatchControl, annualBatchReport, onCompletionHelp, completionHelpBlocked = false, inventoryRows, ready = true, ended = false }) {
+  annualBatchControl, annualBatchReport, harvestControls, onCompletionHelp, completionHelpBlocked = false, inventoryRows, ready = true, ended = false }) {
   if (!plan) return null;
   const { objective, night, blocked, supplies } = plan;
   const completionObjective = (plan.completion?.candidates || []).some(candidate => candidate.kind === objective.kind && candidate.id === objective.id);
@@ -82,7 +82,7 @@ export default function PrimitiveArchiveFocusPanel({ plan, operations, dayContro
         <CompletionProgress guide={plan.completion} onHelp={onCompletionHelp} blocked={blocked || completionHelpBlocked} annualMode />
       </article>
       <PrimitiveArchiveAnnualOperations annual={annual} yearControl={annualYearControl} batchControl={annualBatchControl}
-        batchReport={annualBatchReport} onNavigate={onNavigate} blocked={blocked} />
+        batchReport={annualBatchReport} harvestControls={harvestControls} onNavigate={onNavigate} blocked={blocked} />
     </section>
   );
   const foodOutlook = primitiveArchiveFoodOutlook({ supplies, inventoryRows, ready: ready && !blocked,

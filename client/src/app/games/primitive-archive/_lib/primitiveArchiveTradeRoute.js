@@ -1,5 +1,6 @@
 import { RIVAL_TRIBES, TRIBE_PROJECTS, TRIBE_FOOD_VALUES, consumeTribeFood, tribeFoodStock } from './primitiveArchiveData.js';
 import { annualCensus } from './primitiveArchiveCalendar.js';
+import { isAnnualHarvestFailureYear } from './primitiveArchiveAnnualHarvest.js';
 
 export const ANNUAL_TRADE_PROJECT_ID = 'early-modern-trade-route';
 export const ANNUAL_TRADE_JOBS = [{ id: 'builder', name: '건설대' }, { id: 'scholar', name: '기록대' }];
@@ -9,6 +10,7 @@ const TRADE_WORKER_SHORTAGE = '선택한 직업에 실제 일손 1명이 필요�
 const TRADE_STOCK_SHORTAGE = '올해 시작 비축에 교역 자재가 부족합니다.';
 const TRADE_GRAIN_RESERVE_SHORTAGE = '교역 뒤 시작 비축으로 공동 배식 2년분을 확보할 수 없습니다.';
 const TRADE_GRAIN_RATION_SHORTAGE = '음식을 통째로 배식하므로 교역 뒤 비축을 공동 배식 2년분으로 나눌 수 없습니다.';
+const TRADE_HARVEST_PAUSE = '흉작 대응으로 올해 곡물 교역을 쉬었습니다.';
 const record = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const exactKeys = (value, keys) => record(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 const goodsEqual = (actual, expected) => exactKeys(actual, Object.keys(expected))
@@ -91,9 +93,12 @@ export function isValidAnnualTradeRouteState(state) {
   if (!offer) return false;
   const applied = receipt.status === 'applied' && receipt.reason === '' && receipt.workers === 1
     && goodsEqual(receipt.spent, offer.cost) && goodsEqual(receipt.received, offer.reward);
+  const harvestPauseRecorded = receipt.reason === TRADE_HARVEST_PAUSE && state.annualHarvestFailure?.pauseGrainTrade === true
+    && isAnnualHarvestFailureYear(state, state.tribe.lastProduction.day - state.calendar?.startedDay);
+  const grainSkip = offer.id === ANNUAL_GRAIN_TRADE_OFFER.id
+    && (receipt.reason === TRADE_GRAIN_RESERVE_SHORTAGE || receipt.reason === TRADE_GRAIN_RATION_SHORTAGE || harvestPauseRecorded);
   const skipped = receipt.status === 'skipped' && receipt.workers === 0
-    && (receipt.reason === TRADE_WORKER_SHORTAGE || receipt.reason === TRADE_STOCK_SHORTAGE
-      || (offer.id === ANNUAL_GRAIN_TRADE_OFFER.id && [TRADE_GRAIN_RESERVE_SHORTAGE, TRADE_GRAIN_RATION_SHORTAGE].includes(receipt.reason)))
+    && (receipt.reason === TRADE_WORKER_SHORTAGE || receipt.reason === TRADE_STOCK_SHORTAGE || grainSkip)
     && goodsEqual(receipt.spent, {}) && goodsEqual(receipt.received, {});
   return Boolean((applied || skipped) && state.calendar?.mode === 'annual'
     && state.projects?.completed?.[ANNUAL_TRADE_PROJECT_ID]);
@@ -122,21 +127,24 @@ export function recordProjectTradeFunding(state, project, exchange, builders) {
 
 // Project from pre-production stock. The assigned worker is diverted only when
 // the whole exchange can execute; configured jobs are never rewritten here.
-export function projectAnnualTradeRoute(state) {
+export function projectAnnualTradeRoute(state, year = (state.calendar?.completedYears ?? 0) + 1) {
   const route = state.annualTradeRoute;
   const rival = RIVAL_TRIBES.find(row => row.id === route?.rivalId);
   const offer = annualTradeOffer(rival, route?.offerId);
   const unlocked = state.calendar?.mode === 'annual' && Boolean(state.projects?.completed?.[ANNUAL_TRADE_PROJECT_ID]);
   const configured = Boolean(route);
+  const grain = offer?.id === ANNUAL_GRAIN_TRADE_OFFER.id;
+  const harvestPause = grain && isAnnualHarvestFailureYear(state, year) && state.annualHarvestFailure.pauseGrainTrade;
   let reason = state.ended ? '종료된 문명입니다.' : !unlocked ? '연간 운영에서 근세 교역로 사업을 완성해야 합니다.'
     : !configured ? '교역 상대와 전용 일손을 선택하세요.'
       : !rival || !state.diplomacy?.contacts?.[rival.id]?.known ? '접촉한 교역 상대가 필요합니다.'
         : !offer ? '선택한 교역 조건을 확인해야 합니다.'
+        : harvestPause ? TRADE_HARVEST_PAUSE
         : !ANNUAL_TRADE_JOBS.some(row => row.id === route.fromJobId) || Number(state.tribe?.assignments?.[route.fromJobId] || 0) < 1
           ? TRADE_WORKER_SHORTAGE
           : Object.entries(offer.cost).some(([id, count]) => Number(state.inventory?.[id] || 0) < count)
             ? TRADE_STOCK_SHORTAGE : '';
-  if (!reason && offer.id === ANNUAL_GRAIN_TRADE_OFFER.id) {
+  if (!reason && grain) {
     const reserve = annualGrainTradeReserve(state);
     if (!reserve.safe) {
       const enoughUnits = reserve.afterPayment !== null && reserve.afterPayment >= reserve.required;

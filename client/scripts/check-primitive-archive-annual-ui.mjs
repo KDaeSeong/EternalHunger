@@ -25,7 +25,7 @@ registerHooks({ resolve(specifier, context, next) {
 } });
 const engine = await import(new URL('_lib/primitiveArchiveEngine.js', base));
 const { RIVAL_TRIBES } = await import(new URL('_lib/primitiveArchiveData.js', base));
-const { ANNUAL_TRADE_PROJECT_ID } = await import(new URL('_lib/primitiveArchiveTradeRoute.js', base));
+const { ANNUAL_GRAIN_TRADE_OFFER, ANNUAL_TRADE_PROJECT_ID } = await import(new URL('_lib/primitiveArchiveTradeRoute.js', base));
 const calendar = await import(new URL('_lib/primitiveArchiveCalendar.js', base));
 const feedback = await import(new URL('_lib/primitiveArchiveFeedback.js', base));
 const soundtrack = await import(new URL('_lib/primitiveArchiveSoundtrack.js', base));
@@ -53,7 +53,8 @@ function declaration(source, name) {
 const names = ['actionOwnerSession', 'applyAction', 'annualExpected', 'annualExpectedState', 'annualExpectedVersion',
   'annualExpectedSession', 'annualRequestIsCurrent', 'startAnnualSettlement', 'runSettlementYear',
   'annualControlsBlocked', 'annualStartControl', 'annualYearControl', 'resetAutoDayGoal', 'resetWorkerComparison', 'replaceState', 'handleRestoredRun'];
-names.push('runCamp', 'runUtility', 'prepareSuccessor', 'nationalRequestIsCurrent', 'configureAnnualTradeRoute', 'runSettlementYears', 'annualBatchControl');
+names.push('runCamp', 'runUtility', 'prepareSuccessor', 'nationalRequestIsCurrent', 'configureAnnualTradeRoute',
+  'chooseHarvestTradePause', 'runSettlementYears', 'annualBatchControl');
 const compiled = ts.transpileModule(names.map(name => declaration(playSource, name)).join('\n'), {
   compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.ESNext },
 }).outputText;
@@ -98,7 +99,7 @@ function harness(state = fresh(), overrides = {}) {
     setActionFeedback: value => calls.feedback.push(value), setActiveTabId: value => calls.tabs.push(value),
     setActorId: value => calls.actors.push(value), setRequirementHelpRequest() {}, setInitialShopRunId() {},
     setNewRunDifficulty() {}, setZoneId() {}, setRecipeId() {}, setSelectedRecruitId() {}, ...overrides };
-  const view = new Function(...Object.keys(scope), `${compiled}\nreturn {${names.filter(name => ['applyAction', 'startAnnualSettlement', 'runSettlementYear', 'annualStartControl', 'annualYearControl', 'replaceState', 'handleRestoredRun', 'runCamp', 'runUtility', 'prepareSuccessor', 'configureAnnualTradeRoute', 'annualBatchControl'].includes(name)).join(',')}};`)(...Object.values(scope));
+  const view = new Function(...Object.keys(scope), `${compiled}\nreturn {${names.filter(name => ['applyAction', 'startAnnualSettlement', 'runSettlementYear', 'annualStartControl', 'annualYearControl', 'replaceState', 'handleRestoredRun', 'runCamp', 'runUtility', 'prepareSuccessor', 'configureAnnualTradeRoute', 'chooseHarvestTradePause', 'annualBatchControl'].includes(name)).join(',')}};`)(...Object.values(scope));
   return { ...view, calls, scope, stateRef, actionVersionRef, session, lease: value => { held = value; } };
 }
 const priorWindow = globalThis.window;
@@ -360,6 +361,29 @@ try {
     const skipped = engine.runSettlementYearAction(scarce, stamp(scarce));
     assert.equal(skipped.tribe.lastProduction.tradeRoute.status, 'skipped');
     assert.match(render(AnnualOperations, { annual: annualSummary(skipped) }), /교역 건너뜀.*교역 자재가 부족/);
+  });
+  await check('the harvest response is a free in-run setting guarded by the current writer', () => {
+    const source = annualState('annual-harvest-ui');
+    let state = engine.runSettlementYearAction(source, stamp(source));
+    state.projects.completed[ANNUAL_TRADE_PROJECT_ID] = true;
+    state.projects.resourceCommitted[ANNUAL_TRADE_PROJECT_ID] = true;
+    state.projects.progress[ANNUAL_TRADE_PROJECT_ID] = 12;
+    const offer = ANNUAL_GRAIN_TRADE_OFFER;
+    state.diplomacy.contacts[offer.rivalId].known = true;
+    state = engine.configureAnnualTradeRouteAction(state, { rivalId: offer.rivalId, fromJobId: 'builder', offerId: offer.id });
+    state.annualHarvestFailure = { version: 1, year: 3, pauseGrainTrade: false };
+
+    const reader = harness(state); reader.lease(false); reader.chooseHarvestTradePause(true);
+    assert.equal(reader.stateRef.current, state);
+    const current = harness(state); current.chooseHarvestTradePause(true);
+    const chosen = current.stateRef.current;
+    assert.equal(chosen.annualHarvestFailure.pauseGrainTrade, true);
+    assert.deepEqual(chosen.calendar, state.calendar);
+    assert.deepEqual(chosen.inventory, state.inventory);
+    assert.deepEqual(chosen.annualTradeRoute, state.annualTradeRoute);
+    assert.equal(chosen.ap, state.ap);
+    current.chooseHarvestTradePause(false);
+    assert.equal(current.stateRef.current, chosen);
   });
   await check('ended annual JSX retains completed receipts without offering a future year or projection', () => {
     let state = annualState('ended-ui'); state = engine.runSettlementYearAction(state, stamp(state)); state = { ...state, ended: true };

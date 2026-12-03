@@ -65,6 +65,8 @@ import { TRIBE_WORK_POLICIES, isValidTribeWorkPolicy, normalizeTribeWorkPolicy, 
   prioritizeTribeWorkPolicy, irrigationGrainForFarmers } from './primitiveArchiveWorkPolicy.js';
 import { ANNUAL_SUCCESSION_PREPARATION_YEARS, isAnnualMode, isValidAnnualCalendar, createAnnualCalendar, advanceAnnualCalendar,
   syncAnnualCalendarPeople, annualCensus, annualCalendarSummary } from './primitiveArchiveCalendar.js';
+import { announceAnnualHarvestFailure, harvestGrainLossForFarmers, isAnnualHarvestFailureYear,
+  isValidAnnualHarvestState, pendingAnnualHarvest } from './primitiveArchiveAnnualHarvest.js';
 import { DEFAULT_TRIBE_PROCESSING_PLAN, isValidTribeProcessingPlan,
   normalizeTribeProcessingPlan } from './primitiveArchiveProcessing.js';
 import { DEFAULT_TRIBE_EDUCATION_PLAN, isValidTribeEducationPlan,
@@ -242,6 +244,7 @@ function createInitialState(options = {}, weather) {
 export function normalizeState(value) {
   if (value && !isValidAnnualTradeRouteState(value)) throw new RangeError('Invalid annual trade route');
   if (value && Object.hasOwn(value, 'calendar') && !isValidAnnualCalendar(value.calendar, value)) throw new RangeError('Invalid annual calendar');
+  if (value && !isValidAnnualHarvestState(value)) throw new RangeError('Invalid annual harvest record');
   const weather = value && typeof value === 'object' && value.weather && typeof value.weather === 'object'
     ? value.weather : undefined;
   const base = createInitialState({}, weather);
@@ -1225,6 +1228,7 @@ function tribeProductionForDay(assignments, day, state = null) {
   const trappers = jobActive('trapper') ? Math.max(0, Number(assignments?.trapper || 0)) : 0;
   const farmers = jobActive('farmer') ? Math.max(0, Number(assignments?.farmer || 0)) : 0;
   const irrigationGrain = annualIrrigationActive(state) ? irrigationGrainForFarmers(farmers) : 0;
+  const harvestGrainLoss = isAnnualHarvestFailureYear(state, day) ? harvestGrainLossForFarmers(farmers) : 0;
   const herders = jobActive('herder') ? Math.max(0, Number(assignments?.herder || 0)) : 0;
   const fishers = jobActive('fisher') ? Math.max(0, Number(assignments?.fisher || 0)) : 0;
   const miners = jobActive('miner') ? Math.max(0, Number(assignments?.miner || 0)) : 0;
@@ -1236,7 +1240,7 @@ function tribeProductionForDay(assignments, day, state = null) {
       + (loggers >= 2 && today % 3 === 0 ? Math.floor(loggers / 2) : 0),
     berry: Math.ceil(foragers / 2) + (herbalists >= 2 && today % 2 === 0 ? Math.floor(herbalists / 2) : 0),
     resin: loggers > 0 && today % 2 === 0 ? Math.ceil(loggers / 2) : 0,
-    grain: farmers + irrigationGrain,
+    grain: farmers + irrigationGrain - harvestGrainLoss,
     herb: (farmers >= 2 && today % 3 === 0 ? Math.floor(farmers / 2) : 0) + Math.ceil(herbalists / 2),
     fish: Math.ceil(fishers / 2),
     bone: fishers >= 2 && today % 3 === 0 ? Math.floor(fishers / 2) : 0,
@@ -1258,7 +1262,7 @@ function tribeProductionForDay(assignments, day, state = null) {
     obsidian_shard: miners >= 3 && today % 4 === 0 ? 1 : 0,
   };
   const gains = Object.fromEntries(Object.entries(entries).filter(([, qty]) => qty > 0));
-  return { gains, irrigationGrain };
+  return { gains, irrigationGrain, harvestGrainLoss };
 }
 
 function annualCommunitySupplySources(state) {
@@ -2158,7 +2162,7 @@ export function selectRegionAction(state, regionId) {
 export function civilizationMilestoneRows(state) {
   const current = normalizeState(state);
   const season = isAnnualMode(current)
-    ? { id: 'annual', name: '연간 공동체 운영', note: '기후·개인 야영을 재계산하지 않고 공동체 생산과 배식을 한 해씩 정산합니다.' }
+    ? { id: 'annual', name: '연간 공동체 운영', note: '공동체 생산과 배식을 한 해씩 정산하고, 예고된 흉작은 해당 연도의 곡물 수확에 반영합니다.' }
     : seasonForDay(current.day);
   const eraOrder = ['PRIMITIVE', 'NEOLITHIC', 'ANCIENT', 'CLASSICAL', 'MEDIEVAL', 'EARLY_MODERN', 'MODERN_EARLY', 'MODERN_LATE'];
   const eraLabels = { PRIMITIVE: '원시', NEOLITHIC: '신석기', ANCIENT: '고대', CLASSICAL: '고전', MEDIEVAL: '중세', EARLY_MODERN: '근세', MODERN_EARLY: '전기 근대', MODERN_LATE: '후기 근대' };
@@ -3971,11 +3975,13 @@ export function afterAction(state, actorId, staminaCost, hungerAdd = 3, options 
 
 function settleTribeDay(state, preview = false) {
   const configuredTribe = normalizeTribeState(state.tribe);
-  const trade = isAnnualMode(state) && state.annualTradeRoute ? projectAnnualTradeRoute({ ...state, tribe: configuredTribe }) : null;
+  const period = productionPeriod(state);
+  const trade = isAnnualMode(state) && state.annualTradeRoute
+    ? projectAnnualTradeRoute({ ...state, tribe: configuredTribe }, period) : null;
   const tribe = trade?.canOperate ? { ...configuredTribe, assignments: trade.assignments } : configuredTribe;
   if (trade?.canOperate) state = { ...state, inventory: trade.inventory };
   // Production uses the projects that were complete before this year's construction.
-  const { gains, irrigationGrain } = tribeProductionForDay(tribe.assignments, productionPeriod(state), state);
+  const { gains, irrigationGrain, harvestGrainLoss } = tribeProductionForDay(tribe.assignments, period, state);
   let next = { ...state, inventory: addItems(state.inventory, Object.entries(gains)) };
   let projectWork = 0;
   let projectBaseWork = 0;
@@ -4092,6 +4098,7 @@ function settleTribeDay(state, preview = false) {
       assignments: { ...tribe.assignments },
       ...(trade?.receipt ? { tradeRoute: trade.receipt } : {}),
       ...(irrigationGrain > 0 ? { irrigationGrain } : {}),
+      ...(harvestGrainLoss > 0 ? { harvestGrainLoss } : {}),
       gains,
       foodNeed,
       foodProvided: food.provided,
@@ -4398,6 +4405,25 @@ function prepareAnnualWorkforce(state, source, preview = false) {
   return autoAssignTribeWorkers(advanced, source, 0, preview);
 }
 
+function harvestYearOutcome(settled) {
+  const receipt = settled.tribe.lastProduction;
+  return { grain: receipt.gains.grain || 0, loss: receipt.harvestGrainLoss || 0,
+    irrigationGrain: receipt.irrigationGrain || 0, foodStock: tribeFoodStock(settled.inventory), shortage: receipt.shortage,
+    projectName: receipt.projectName, projectWork: receipt.projectWork, trade: receipt.tradeRoute || null };
+}
+
+function annualHarvestPlan(state, prepared, settled) {
+  const failure = pendingAnnualHarvest(state);
+  if (!failure) return null;
+  const thisYear = failure.year === prepared.calendar.completedYears;
+  const next = thisYear ? null : finishSettlementYear(state, settled, 'settlement', true);
+  const failureSettlement = thisYear ? settled : !next.ended && livingParty(next).length
+    ? settleTribeDay(prepareAnnualWorkforce(next, 'settlement', true), true) : null;
+  return { year: failure.year, thisYear, pauseGrainTrade: failure.pauseGrainTrade,
+    canChooseTrade: state.annualTradeRoute?.offerId === ANNUAL_GRAIN_TRADE_OFFER.id,
+    outlook: failureSettlement ? harvestYearOutcome(failureSettlement) : null };
+}
+
 function annualPlan(state, lineage) {
   const prepared = prepareAnnualWorkforce(state, 'settlement', true);
   const settled = settleTribeDay(prepared, true);
@@ -4408,7 +4434,7 @@ function annualPlan(state, lineage) {
   const irrigation = annualIrrigationActive(state)
     ? { grain: production.grain || 0, extraGrain: receipt.irrigationGrain || 0 } : null;
   return { census, assignments, production,
-    irrigation,
+    irrigation, harvest: annualHarvestPlan(state, prepared, settled),
     productionText: formatGains(Object.entries(production)), foodNeed: census.foodNeed,
     foodStock: tribeFoodStock(state.inventory), producedFood: tribeFoodStock(production),
     provided: foodProvided, shortage, remainingFood: tribeFoodStock(settled.inventory),
@@ -4481,6 +4507,15 @@ export function configureAnnualTradeRouteAction(state, { rivalId, fromJobId, off
     : '연간 교역로를 설정했습니다. 다음 1년 운영에서 실제 자재와 일손이 있을 때만 교역합니다.');
 }
 
+export function setAnnualHarvestTradePauseAction(state, pauseGrainTrade) {
+  const failure = pendingAnnualHarvest(state);
+  if (state.ended || !failure || typeof pauseGrainTrade !== 'boolean' || pauseGrainTrade === failure.pauseGrainTrade
+    || state.annualTradeRoute?.offerId !== ANNUAL_GRAIN_TRADE_OFFER.id) return state;
+  return addLog({ ...state, annualHarvestFailure: { ...failure, pauseGrainTrade } }, pauseGrainTrade
+    ? `정착 ${failure.year}년 곡물 교역을 쉬고 식량을 비축합니다.`
+    : `정착 ${failure.year}년에도 배식 안전 기준을 지키며 곡물 교역을 이어갑니다.`);
+}
+
 export function annualSettlementSummary(state) {
   const annualMode = isAnnualMode(state);
   const calendar = annualCalendarSummary(state);
@@ -4539,6 +4574,12 @@ function finishSettlementYear(previous, settled, source, preview = false) {
   next = tickLineageYear(next);
   next = syncAnnualCalendarPeople({ ...next, ap: next.apMax });
   next = withNormalizedAcademicSelections(next);
+  const trade = next.tribe.lastProduction.tradeRoute;
+  if (trade?.offerId === ANNUAL_GRAIN_TRADE_OFFER.id && trade.status === 'applied') {
+    const announced = announceAnnualHarvestFailure(next);
+    if (announced !== next) next = preview ? announced
+      : addLog(announced, `정착 ${announced.annualHarvestFailure.year}년 흉작 예고. 그 전에 한 해 동안 대응을 준비할 수 있습니다.`);
+  }
   return preview ? next : addLog(next, `공동체 ${next.calendar.completedYears}년차 운영 완료. 실제 생산·건설·교육·연구·배식·가공과 세대 기록을 정산했습니다.`);
 }
 
@@ -4561,13 +4602,15 @@ function selectedTradeProject(state, rivalId) {
   return projectRowsForNormalizedState(state).find(row => row.selected && row.available);
 }
 
-function forecastAnnualTradeProjects(state, projectId, choices) {
-  const branches = choices.map(({ id, label, configuration }) => ({ id, label,
-    state: configureAnnualTradeRouteAction(state, configuration), startedYear: null, completedYear: null,
-    researchPoints: 0, stoneReceived: 0, firstReceipt: null }));
+function forecastAnnualTradeProjects(state, projectId, choices, harvestYear) {
+  const branches = choices.map(({ id, label, state: initial }) => ({ id, label,
+    state: initial, startedYear: null, completedYear: null,
+    researchPoints: 0, stoneReceived: 0, firstReceipt: null, harvest: null }));
+  const preparationYears = harvestYear ? harvestYear - state.calendar.completedYears - 1 : 0;
+  const limit = PROJECT_TRADE_FORECAST_YEARS + preparationYears;
   let years = 0;
   let stop = null;
-  while (years < PROJECT_TRADE_FORECAST_YEARS) {
+  while (years < limit) {
     const year = state.calendar.completedYears + years + 1;
     if (!Number.isSafeInteger(year) || branches.some(branch => branch.state.ended || !livingParty(branch.state).length
       || !Number.isSafeInteger(branch.state.day + 1))) {
@@ -4575,6 +4618,7 @@ function forecastAnnualTradeProjects(state, projectId, choices) {
       break;
     }
     const settlements = branches.map(branch => settleTribeDay(prepareAnnualWorkforce(branch.state, 'settlement', true), true));
+    if (year === harvestYear) branches.forEach((branch, index) => { branch.harvest = harvestYearOutcome(settlements[index]); });
     const shortages = settlements.flatMap((settled, index) => settled.tribe.lastProduction.shortage > 0
       ? [{ job: branches[index].label, amount: settled.tribe.lastProduction.shortage }] : []);
     if (shortages.length) {
@@ -4594,14 +4638,14 @@ function forecastAnnualTradeProjects(state, projectId, choices) {
     }
     years++;
   }
-  return { limit: PROJECT_TRADE_FORECAST_YEARS, years, stop, branches };
+  return { limit, years, stop, branches };
 }
 
 export function annualProjectTradeComparison(state, rivalId) {
   const project = selectedTradeProject(state, rivalId);
   if (!project) return null;
   const { branches, ...timeline } = forecastAnnualTradeProjects(state, project.id, ANNUAL_TRADE_JOBS.map(job => ({
-    id: job.id, label: job.name, configuration: { rivalId, fromJobId: job.id },
+    id: job.id, label: job.name, state: configureAnnualTradeRouteAction(state, { rivalId, fromJobId: job.id }),
   })));
   return { ...timeline, projectId: project.id, rivalId,
     options: branches.map(branch => ({ jobId: branch.id, jobName: branch.label,
@@ -4616,8 +4660,8 @@ export function annualGrainTradeComparison(state, fromJobId) {
   const project = job && selectedTradeProject(state, rivalId);
   if (!project) return null;
   const { branches, ...timeline } = forecastAnnualTradeProjects(state, project.id, [
-    { id: 'reserve', label: '비축 유지', configuration: { rivalId: '' } },
-    { id: 'grain', label: `곡물 교역 · ${job.name}`, configuration: { rivalId, fromJobId, offerId } },
+    { id: 'reserve', label: '비축 유지', state: configureAnnualTradeRouteAction(state, { rivalId: '' }) },
+    { id: 'grain', label: `곡물 교역 · ${job.name}`, state: configureAnnualTradeRouteAction(state, { rivalId, fromJobId, offerId }) },
   ]);
   return { ...timeline, kind: 'grain', projectId: project.id, projectName: project.name, alreadyStarted: project.committed,
     rivalId, fromJobId,
@@ -4626,6 +4670,20 @@ export function annualGrainTradeComparison(state, fromJobId) {
       startedYear: branch.startedYear, completedYear: branch.completedYear,
       progress: Number(branch.state.projects.progress?.[project.id] || 0),
       firstTrade: branch.firstReceipt?.tradeRoute || null })) };
+}
+
+export function annualHarvestResponseComparison(state) {
+  const failure = pendingAnnualHarvest(state);
+  if (!failure || state.ended || !isValidAnnualCalendar(state.calendar, state)
+    || state.annualTradeRoute?.offerId !== ANNUAL_GRAIN_TRADE_OFFER.id) return null;
+  const project = selectedTradeProject(state, ANNUAL_GRAIN_TRADE_OFFER.rivalId);
+  const { branches, ...timeline } = forecastAnnualTradeProjects(state, project?.id, [
+    { id: 'pause', label: '흉작 해 교역 쉬기', state: setAnnualHarvestTradePauseAction(state, true) },
+    { id: 'trade', label: '곡물 교역 계속', state: setAnnualHarvestTradePauseAction(state, false) },
+  ], failure.year);
+  return { ...timeline, year: failure.year, projectName: project?.name || '', alreadyStarted: Boolean(project?.committed),
+    options: branches.map(branch => ({ id: branch.id, label: branch.label, harvest: branch.harvest,
+      startedYear: branch.startedYear, completedYear: branch.completedYear })) };
 }
 
 function annualHandoverRows(state, lineage) {
@@ -4649,6 +4707,7 @@ export function runSettlementYearsAction(state, expected) {
   let lineage = lineageSummary(current);
   for (let step = 0; step < ANNUAL_OPERATION_LIMIT; step++) {
     const year = current.calendar.completedYears + 1;
+    if (isAnnualHarvestFailureYear(current, year)) return { state: current, records, stops: [{ kind: 'harvest', year }] };
     const due = lineage.rows.filter(row => row.warning && !row.successorId
       && row.annual.serviceYears === ANNUAL_SUCCESSION_PREPARATION_YEARS);
     if (due.length) return { state: current, records, stops: [{ kind: 'succession', year: year - 1, people: due }] };
@@ -4659,6 +4718,7 @@ export function runSettlementYearsAction(state, expected) {
     const next = finishSettlementYear(current, settled, 'settlement');
     records.push({ year, receipt: next.tribe.lastProduction });
     const stops = [];
+    if (!current.annualHarvestFailure && next.annualHarvestFailure) stops.push({ kind: 'harvest-warning', year: next.annualHarvestFailure.year });
     const projects = TRIBE_PROJECTS.filter(project => next.projects?.completed?.[project.id] && !current.projects?.completed?.[project.id]);
     if (projects.length) stops.push({ kind: 'project', year, projects: projects.map(({ id, name }) => ({ id, name })) });
     const nextLineage = lineageSummary(next);

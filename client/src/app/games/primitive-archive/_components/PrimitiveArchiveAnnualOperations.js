@@ -84,6 +84,8 @@ function AnnualBatchReport({ report, onNavigate, blocked }) {
       const link = stopLinks[stop.kind];
       const message = stop.kind === 'food' ? `정착 ${stop.year}년 배식 전망 ${stop.foodProvided}/${stop.foodNeed} · ${stop.shortage}단위 부족`
         : stop.kind === 'project' ? `정착 ${stop.year}년 완공 · ${stop.projects.map(row => row.name).join(' · ')}`
+          : stop.kind === 'harvest-warning' ? `정착 ${stop.year}년 흉작 예고 · 그 전에 한 해 동안 준비할 수 있습니다.`
+          : stop.kind === 'harvest' ? `정착 ${stop.year}년 흉작 정산 직전에 멈췄습니다. 대응을 고르고 1년 운영으로 진행하세요.`
           : stop.kind === 'succession' ? `정착 ${stop.year}년 후계 준비 · ${stop.people.map(row => row.name).join(' · ')}`
             : stop.kind === 'handover' ? `정착 ${stop.year}년 세대 인계 · ${stop.people.map(row => `${row.name} → ${row.successorName}`).join(' · ')}`
               : stop.kind === 'ended' ? '문명 운영이 종료되었습니다.' : `정착 ${stop.year}년까지 정산했습니다.`;
@@ -97,7 +99,61 @@ function AnnualBatchReport({ report, onNavigate, blocked }) {
   </section>;
 }
 
-export default function PrimitiveArchiveAnnualOperations({ annual, yearControl, batchControl, batchReport, onNavigate, blocked = false }) {
+function HarvestResponseComparison({ comparison }) {
+  if (!comparison) return null;
+  const yearText = year => year === null ? '기간 내 없음' : `정착 ${year}년`;
+  return <div className="primitive-annual-policy-receipt">
+    <table>
+      <caption>정착 {comparison.year}년 흉작 대응 전망 · 같은 조건의 {comparison.years}년 정산{comparison.projectName ? ` · ${comparison.projectName}` : ''}</caption>
+      <thead><tr><th scope="col">대응</th><th scope="col">흉작 해 식량 비축</th><th scope="col">흉작 해 곡물 교역</th>
+        {comparison.projectName ? <><th scope="col">착수 전망</th><th scope="col">완공 전망</th></> : null}</tr></thead>
+      <tbody>{comparison.options.map(option => <tr key={option.id}>
+        <th scope="row">{option.label}</th>
+        <td>{option.harvest ? `${option.harvest.foodStock}단위 · 배식 부족 ${option.harvest.shortage}단위` : '전망 범위 밖'}</td>
+        <td>{option.harvest ? option.harvest.trade?.status === 'applied'
+          ? `받은 돌 ${option.harvest.trade.received.stone || 0}개`
+          : option.harvest.trade?.reason || '교역 없음'
+          : '전망 범위 밖'}</td>
+        {comparison.projectName ? <>
+          <td>{comparison.alreadyStarted ? '이미 착수' : yearText(option.startedYear)}</td><td>{yearText(option.completedYear)}</td>
+        </> : null}
+      </tr>)}</tbody>
+    </table>
+    {comparison.stop?.kind === 'food' ? <p>사업 일정은 정착 {comparison.stop.year}년의 배식 부족 직전까지 계산했습니다.</p> : null}
+    {comparison.stop?.kind === 'ended' ? <p>운영할 수 있는 마지막 해까지 계산했습니다.</p> : null}
+  </div>;
+}
+
+function HarvestNotice({ harvest, controls, yearControl, onNavigate, blocked }) {
+  if (!harvest) return null;
+  const { outlook } = harvest;
+  return <section className="primitive-annual-harvest" aria-label="흉작 예고와 대응">
+    <h3>정착 {harvest.year}년 {harvest.thisYear ? '흉작 대응' : '흉작 예고'}</h3>
+    <p>{harvest.thisYear ? '대응을 정한 뒤 1년 운영으로 이 해를 정산하세요.'
+      : '한 해 동안 식량을 비축하고 공공사업과 곡물 교역을 조정할 수 있습니다.'}</p>
+    {outlook ? <dl className="primitive-operations__rows">
+      <div><dt>곡물 수확</dt><dd>{outlook.grain + outlook.loss}개 → {outlook.grain}개 · 흉작 −{outlook.loss}개
+        {outlook.irrigationGrain ? ` · 관개 수확 +${outlook.irrigationGrain}개 포함` : ''}</dd></div>
+      <div><dt>정산 후 식량</dt><dd>{outlook.foodStock}단위 · 배식 부족 {outlook.shortage}단위</dd></div>
+      {harvest.canChooseTrade && outlook.trade ? <div><dt>곡물 교역</dt><dd>{outlook.trade.status === 'applied'
+        ? `받는 돌 ${outlook.trade.received.stone || 0}개` : outlook.trade.reason}</dd></div> : null}
+      {outlook.projectName ? <div><dt>사업 작업</dt><dd>{outlook.projectName} +{outlook.projectWork}</dd></div> : null}
+    </dl> : <p>공동체가 운영을 이어갈 수 있는 해까지 전망을 표시합니다.</p>}
+    {harvest.canChooseTrade && controls ? <div className="primitive-annual-links">
+      <GameControlButton action="primitive-job" cue="off" aria-pressed={harvest.pauseGrainTrade}
+        disabled={blocked || controls.blocked || harvest.pauseGrainTrade} onClick={() => controls.onChoose?.(true)}>흉작 해 교역 쉬기</GameControlButton>
+      <GameControlButton action="primitive-job" cue="off" aria-pressed={!harvest.pauseGrainTrade}
+        disabled={blocked || controls.blocked || !harvest.pauseGrainTrade} onClick={() => controls.onChoose?.(false)}>곡물 교역 계속</GameControlButton>
+      <GameControlButton action="target" cue="off" disabled={blocked} aria-pressed={Boolean(controls.comparison)}
+        onClick={() => controls.onCompare?.()}>두 대응 비교</GameControlButton>
+    </div> : typeof onNavigate === 'function' ? <GameControlButton action="target" cue="off" disabled={blocked}
+      onClick={() => onNavigate?.('tribe', { elementId: 'primitive-archive-public-works' })}>공공사업·교역 확인</GameControlButton> : null}
+    {yearControl ? <div className="primitive-annual-links">{yearControl}</div> : null}
+    <HarvestResponseComparison comparison={harvest.canChooseTrade ? controls?.comparison : null} />
+  </section>;
+}
+
+export default function PrimitiveArchiveAnnualOperations({ annual, yearControl, batchControl, batchReport, harvestControls, onNavigate, blocked = false }) {
   if (!annual?.annualMode) return null;
   const plan = annual.plan || {};
   const census = annual.census || {};
@@ -111,7 +167,8 @@ export default function PrimitiveArchiveAnnualOperations({ annual, yearControl, 
   const receiptContent = receipt ? <><dl className="primitive-operations__rows">
     <div><dt>정산 당시 배식 인구</dt><dd>{counted ? `${counted.total}명 · 필요 ${counted.foodNeed}단위` : '인구 기록 없음'}</dd></div>
     <div><dt>실제 생산</dt><dd>{gainsText(receipt.gains)}
-      {receipt.irrigationGrain ? <><br />그중 관개로 늘어난 곡물 +{receipt.irrigationGrain}개</> : null}</dd></div>
+      {receipt.irrigationGrain ? <><br />그중 관개로 늘어난 곡물 +{receipt.irrigationGrain}개</> : null}
+      {receipt.harvestGrainLoss ? <><br />흉작으로 곡물 −{receipt.harvestGrainLoss}개{!finished ? ' · 다음 해 수확 회복' : ''}</> : null}</dd></div>
     <div><dt>실제 배식</dt><dd>제공 {receipt.foodProvided ?? 0} / 필요 {receipt.foodNeed ?? 0} · 부족 {receipt.shortage ?? 0}단위</dd></div>
     <div><dt>실제 투자·교육</dt><dd>사업 작업 +{receipt.projectWork || 0} · 연구 +{receipt.researchPoints || 0}RP{receipt.education ? ` · 공교육 +${receipt.education.appliedPoints}CP` : ' · 공교육 영수증 없음'}</dd></div>
     {trade ? <div><dt>실제 연간 교역</dt><dd>{tradeRival}{trade.offerId ? ' · 곡물 교역' : ''} · {trade.status === 'applied'
@@ -123,6 +180,8 @@ export default function PrimitiveArchiveAnnualOperations({ annual, yearControl, 
   return <article className="primitive-focus-night primitive-annual-operations" data-tone={plan.shortage > 0 ? 'warning' : 'ready'} aria-label="연간 공동체 운영">
     <span className="primitive-focus-eyebrow">{finished ? `정착 ${annual.completedYears}년 정산 완료 · 운영 종료` : `정착 ${annual.year}년 · 올해 운영`}</span>
     <h2>{finished ? '마지막 공동체 운영 기록' : plan.shortage > 0 ? `공동 배식 ${plan.shortage}단위 부족 전망` : '공동체의 생산과 다음 세대'}</h2>
+    <HarvestNotice harvest={plan.harvest} controls={harvestControls}
+      yearControl={plan.harvest?.thisYear ? yearControl : null} onNavigate={onNavigate} blocked={blocked} />
     {!finished && annual.completedYears === 0 ? <div className="primitive-annual-first-year">
       <strong>첫해 운영 순서</strong>
       <ol>
@@ -151,9 +210,9 @@ export default function PrimitiveArchiveAnnualOperations({ annual, yearControl, 
       </GameControlButton>
       {plan.irrigation ? <GameControlButton action="primitive-job" cue="off" disabled={blocked || typeof onNavigate !== 'function'}
         onClick={() => onNavigate?.('tribe', { elementId: 'primitive-archive-worker-comparison' })}>농경대 배치 비교</GameControlButton> : null}
-      {yearControl}{batchControl}
+      {plan.harvest?.thisYear ? null : yearControl}{batchControl}
     </div> : annual.advanceReason ? <p>{annual.advanceReason}</p> : null}
-    {batchControl ? <p className="primitive-annual-note">연속 운영은 배식이 부족할 해의 직전, 사업 완공, 후계 준비나 인계 시점에 멈춥니다.</p> : null}
+    {batchControl ? <p className="primitive-annual-note">연속 운영은 흉작 예고, 흉작·배식 부족 직전, 사업 완공, 후계 준비나 인계 시점에 멈춥니다.</p> : null}
     <AnnualBatchReport report={batchReport} onNavigate={onNavigate} blocked={blocked} />
     {annual.handovers?.length ? <section className="primitive-annual-batch-report" aria-label="최근 세대 인계">
       <strong>최근 세대 인계 · 정착 {annual.handovers[0].year}년</strong>

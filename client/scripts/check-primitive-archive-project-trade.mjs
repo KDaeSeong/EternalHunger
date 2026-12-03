@@ -260,6 +260,110 @@ function verifyAnnualIrrigation(beforeCompletion) {
   return { state: keptState, result: { projectId, year: keptState.calendar.completedYears, kept, moved } };
 }
 
+function verifyHarvestResponses(source, grainRoute) {
+  const projectId = 'stone-monument';
+  const state = engine.configureAnnualTradeRouteAction(checkpointRoundTrip(source), grainRoute);
+  assert.equal(state.annualHarvestFailure, undefined);
+  const firstBatch = engine.runSettlementYearsAction(state, stamp(state));
+  assert.equal(firstBatch.records.length, 1);
+  const announced = checkpointRoundTrip(firstBatch.state);
+  const harvestYear = announced.annualHarvestFailure.year;
+  assert.equal(harvestYear, announced.calendar.completedYears + 2);
+  assert.ok(firstBatch.stops.some(stop => stop.kind === 'harvest-warning' && stop.year === harvestYear));
+  const warningPlan = engine.annualSettlementSummary(announced).plan.harvest;
+  assert.equal(warningPlan.thisYear, false);
+  assert.equal(warningPlan.outlook.loss, 2);
+  const warningComparison = engine.annualHarvestResponseComparison(announced);
+  assert.ok(warningComparison.options.every(option => option.completedYear !== null));
+
+  const preparation = engine.runSettlementYearsAction(announced, stamp(announced));
+  assert.equal(preparation.records.length, 1);
+  const awaiting = checkpointRoundTrip(preparation.state);
+  const halt = engine.runSettlementYearsAction(awaiting, stamp(awaiting));
+  assert.equal(halt.state, awaiting);
+  assert.deepEqual(halt.records, []);
+  assert.deepEqual(halt.stops, [{ kind: 'harvest', year: harvestYear }]);
+  const frozen = structuredClone(awaiting);
+  const comparison = engine.annualHarvestResponseComparison(awaiting);
+  assert.equal(comparison.years, 5);
+  assert.equal(comparison.stop, null);
+  assert.deepEqual(awaiting, frozen);
+
+  const outcomes = comparison.options.map(option => {
+    const withChoice = checkpointRoundTrip(engine.setAnnualHarvestTradePauseAction(awaiting, option.id === 'pause'));
+    assert.deepEqual(withChoice.calendar, awaiting.calendar);
+    assert.deepEqual(withChoice.inventory, awaiting.inventory);
+    assert.deepEqual(withChoice.annualTradeRoute, awaiting.annualTradeRoute);
+    const forecast = engine.annualSettlementSummary(withChoice).plan.harvest;
+    assert.equal(forecast.thisYear, true);
+    assert.deepEqual(forecast.outlook, option.harvest);
+    const after = checkpointRoundTrip(year(withChoice));
+    assert.equal(after.calendar.completedYears, harvestYear);
+    assert.equal(data.tribeFoodStock(after.inventory), forecast.outlook.foodStock);
+    assert.deepEqual(after.tribe.lastProduction.tradeRoute, forecast.outlook.trade);
+    assert.equal(after.tribe.lastProduction.harvestGrainLoss, forecast.outlook.loss);
+    assert.equal(after.tribe.lastProduction.gains.grain, forecast.outlook.grain);
+    assert.equal(after.tribe.lastProduction.shortage, forecast.outlook.shortage);
+    assert.equal(after.tribe.lastProduction.projectWork, forecast.outlook.projectWork);
+    assert.equal(after.tribe.lastProduction.tradeRoute.workers, option.id === 'pause' ? 0 : 1);
+    assert.equal(engine.runSettlementYearAction(after, stamp(withChoice)), after);
+    assert.equal(engine.setAnnualHarvestTradePauseAction(after, !withChoice.annualHarvestFailure.pauseGrainTrade), after);
+
+    const invalid = structuredClone(after);
+    invalid.annualHarvestFailure.year--;
+    assert.equal(checkpoint.isValidRunState(invalid), false);
+    assert.throws(() => engine.normalizeState(invalid), RangeError);
+    const impossibleLoss = structuredClone(after);
+    impossibleLoss.tribe.lastProduction.harvestGrainLoss = 99;
+    assert.equal(checkpoint.isValidRunState(impossibleLoss), false);
+    const recovered = checkpointRoundTrip(year(after));
+    assert.equal(recovered.tribe.lastProduction.harvestGrainLoss, undefined);
+    assert.equal(recovered.tribe.lastProduction.gains.grain, forecast.outlook.grain + forecast.outlook.loss);
+    assert.equal(recovered.tribe.lastProduction.tradeRoute.status, 'applied');
+    assert.deepEqual(recovered.annualHarvestFailure, after.annualHarvestFailure);
+    let startedYear = after.projects.resourceCommitted[projectId] ? harvestYear : null;
+    let completedYear = null;
+    let continuation = recovered;
+    for (let step = 1; step < comparison.years; step++) {
+      if (continuation.projects.resourceCommitted[projectId]) startedYear ??= continuation.calendar.completedYears;
+      if (continuation.projects.completed[projectId]) completedYear ??= continuation.calendar.completedYears;
+      if (step + 1 < comparison.years) continuation = year(continuation);
+    }
+    assert.equal(startedYear, option.startedYear);
+    assert.equal(completedYear, option.completedYear);
+    return { id: option.id, food: forecast.outlook.foodStock, grain: after.tribe.lastProduction.gains.grain,
+      recoveredGrain: recovered.tribe.lastProduction.gains.grain, start: startedYear, complete: completedYear };
+  });
+  const [paused, traded] = outcomes;
+  assert.ok(paused.food > traded.food && traded.start < paused.start && traded.complete < paused.complete);
+
+  const lean = structuredClone(awaiting);
+  for (const [id] of data.TRIBE_FOOD_VALUES) lean.inventory[id] = 0;
+  lean.inventory.grain = 3;
+  const protectedSettlement = year(lean).tribe.lastProduction.tradeRoute;
+  assert.match(protectedSettlement.reason, /공동 배식 2년분/);
+  assert.equal(protectedSettlement.workers, 0);
+
+  const html = renderToStaticMarkup(React.createElement(AnnualOperations, {
+    annual: engine.annualSettlementSummary(announced), harvestControls: { comparison: warningComparison, onChoose() {}, onCompare() {} },
+    batchReport: firstBatch,
+  }));
+  assert.match(html, /흉작 예고/);
+  assert.match(html, /5개 → 3개/);
+  assert.match(html, /흉작 해 교역 쉬기/);
+  assert.match(html, new RegExp(`정착 ${paused.complete}년`));
+  assert.match(html, new RegExp(`정착 ${traded.complete}년`));
+  const dueHtml = renderToStaticMarkup(React.createElement(AnnualOperations, {
+    annual: engine.annualSettlementSummary(awaiting), yearControl: React.createElement('button', null, '흉작 해 1년 운영'),
+    harvestControls: { comparison, onChoose() {}, onCompare() {} }, batchReport: halt,
+  }));
+  assert.equal(dueHtml.match(/흉작 해 1년 운영/g)?.length, 1);
+  assert.ok(dueHtml.indexOf('흉작 해 1년 운영') < dueHtml.indexOf('흉작 대응 전망'));
+  assert.match(dueHtml, /흉작 정산 직전에 멈췄습니다/);
+  console.log('PASS a real grain sale warns a whole year ahead; both restored harvest responses match final works and recover once');
+  return { notice: announced.calendar.completedYears, year: harvestYear, paused, traded };
+}
+
 function verifyGrainTradeAfterIrrigation(irrigated) {
   const projectId = 'stone-monument';
   const grainRoute = { rivalId: SUPPLIER, fromJobId: 'scholar', offerId: ANNUAL_GRAIN_TRADE_OFFER.id };
@@ -276,6 +380,7 @@ function verifyGrainTradeAfterIrrigation(irrigated) {
   assert.equal(state.exploration.revealed['north-ridge'], true);
   assert.equal(state.inventory.rune_shard, 1);
   state = engine.selectProjectAction(state, projectId);
+  const harvest = verifyHarvestResponses(state, grainRoute);
   for (let step = 0; step < 5; step++) state = year(state);
   const start = checkpointRoundTrip(state);
   assert.equal(start.projects.selectedProjectId, projectId);
@@ -337,7 +442,7 @@ function verifyGrainTradeAfterIrrigation(irrigated) {
   assert.match(html, new RegExp(`정착 ${reserve.result.completedYear}년`));
   console.log('PASS irrigated grain exports start and finish the real stone monument earlier from the same restored normal campaign');
   return { startYear: start.calendar.completedYears, reserve: reserve.result, trade: trade.result,
-    fundedStone: funding.supplied.stone };
+    fundedStone: funding.supplied.stone, harvest };
 }
 
 const originalRandom = Math.random;

@@ -1,3 +1,5 @@
+import { harvestGrainLossForFarmers } from './primitiveArchiveAnnualHarvest.js';
+
 export const TRIBE_WORK_POLICIES = Object.freeze([
   Object.freeze({ id: 'balanced', label: '균형 운영',
     description: '기존 식량·건설·자재·기록 배치 순서를 그대로 사용합니다.' }),
@@ -25,9 +27,10 @@ export function isValidTribeProductionReceipt(receipt, jobIds, items) {
   const hasAssignments = Object.hasOwn(receipt, 'assignments');
   const hasComparison = Object.hasOwn(receipt, 'policyComparison');
   const hasIrrigation = Object.hasOwn(receipt, 'irrigationGrain');
+  const hasHarvestLoss = Object.hasOwn(receipt, 'harvestGrainLoss');
   // Older receipts remain observations of their own time. Do not infer either
   // missing field from today's selected policy, jobs or population.
-  if (!hasPolicy && !hasAssignments && !hasComparison && !hasIrrigation) return true;
+  if (!hasPolicy && !hasAssignments && !hasComparison && !hasIrrigation && !hasHarvestLoss) return true;
   if (Array.isArray(receipt)) return false;
   if (hasPolicy && (typeof receipt.workPolicy !== 'string' || !isValidTribeWorkPolicy(receipt.workPolicy))) return false;
   if (hasAssignments) {
@@ -42,11 +45,14 @@ export function isValidTribeProductionReceipt(receipt, jobIds, items) {
     }
     if (total > 24) return false;
   }
-  if (hasIrrigation) {
+  if (hasIrrigation || hasHarvestLoss) {
     const farmers = receipt.assignments?.farmer;
-    const extra = receipt.irrigationGrain;
-    if (!hasAssignments || !Number.isInteger(farmers) || farmers < 1 || extra !== irrigationGrainForFarmers(farmers)
-      || receipt.gains?.grain !== farmers + extra) return false;
+    const extra = hasIrrigation ? receipt.irrigationGrain : 0;
+    const loss = hasHarvestLoss ? receipt.harvestGrainLoss : 0;
+    if (!hasAssignments || !Number.isInteger(farmers) || farmers < 1
+      || (hasIrrigation && extra !== irrigationGrainForFarmers(farmers))
+      || (hasHarvestLoss && loss !== harvestGrainLossForFarmers(farmers))
+      || (receipt.gains?.grain ?? 0) !== farmers + extra - loss) return false;
   }
   if (hasComparison) {
     const comparison = receipt.policyComparison;
