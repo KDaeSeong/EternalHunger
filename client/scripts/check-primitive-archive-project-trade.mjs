@@ -328,6 +328,13 @@ function verifyMonumentResearch(source) {
   assert.equal(state.monumentLegacy.directResearchPoints, TECHNOLOGIES.get(request.targetId).cost - previousPoints);
   const record = verifyMonumentReceipt(state, request, deed, source.calendar.completedYears);
   console.log('PASS a recorded founder study becomes one successor task; real direct RP earns it and passive research only permits retasking');
+
+  const importedProgress = structuredClone(assigned);
+  importedProgress.research.progress[request.targetId] = TECHNOLOGIES.get(request.targetId).cost - 0.5;
+  const fractional = checkpointRoundTrip(engine.runMonumentResearchAction(checkpointRoundTrip(importedProgress), { rng: () => 0.5 }));
+  assert.equal(fractional.monumentLegacy.directResearchPoints, 0.5);
+  verifyMonumentReceipt(fractional, request, deed, source.calendar.completedYears);
+  console.log('PASS restored fractional research progress preserves the actual half-point contribution and completion');
   return { ...record, directResearchPoints: state.monumentLegacy.directResearchPoints };
 }
 

@@ -2295,7 +2295,8 @@ function addResearchProgress(state, techId, points, source = '연구', options =
   const entry = state.monumentLegacy;
   if (progress > previousPoints && entry && entry.completedYear === null && entry.targetId === tech.id
     && options.contributorId === entry.successorId && monumentEvidence(entry.deed)?.kind === 'research') {
-    next = { ...next, monumentLegacy: { ...entry, directResearchPoints: entry.directResearchPoints + progress - previousPoints } };
+    const directResearchPoints = Math.min(progress, entry.directResearchPoints + (progress - previousPoints));
+    next = { ...next, monumentLegacy: { ...entry, directResearchPoints } };
   }
   const withLog = options.silent
     ? next

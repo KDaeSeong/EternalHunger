@@ -61,7 +61,7 @@ export function isValidMonumentLegacyState(state) {
   if (!Number.isSafeInteger(assignedDay) || !founder || !successor || successor.enteredDay > assignedDay
     || !isValidFounderDeed(entry.deed, founder.firstObservedDay, assignedDay) || !(founder.tallies?.[entry.deed.kind] > 0)) return false;
   const evidence = monumentEvidence(entry.deed);
-  if (!evidence || !Number.isSafeInteger(entry.directResearchPoints) || entry.directResearchPoints < 0) return false;
+  if (!evidence || !Number.isFinite(entry.directResearchPoints) || entry.directResearchPoints < 0) return false;
   if (evidence.kind === 'project') {
     const target = projects.get(entry.targetId);
     return Boolean(target && target.id !== STONE_MONUMENT_PROJECT_ID && entry.directResearchPoints === 0
