@@ -31,11 +31,13 @@ const checkpoint = await import(new URL('_lib/primitiveArchiveCheckpoint.js', ba
 const { ANNUAL_GRAIN_TRADE_OFFER } = await import(new URL('_lib/primitiveArchiveTradeRoute.js', base));
 const { default: TradeRoute } = await import(new URL('_components/PrimitiveArchiveTradeRoute.js', base));
 const { default: TribeTab } = await import(new URL('_components/PrimitiveArchiveTribeTab.js', base));
+const { default: MonumentControl } = await import(new URL('_components/PrimitiveArchiveMonumentControl.js', base));
 const { default: AnnualOperations } = await import(new URL('_components/PrimitiveArchiveAnnualOperations.js', base));
 const { default: WorkerComparison } = await import(new URL('_components/PrimitiveArchiveWorkerComparison.js', base));
 
 const ROUTE = 'early-modern-trade-route';
 const WORKS = data.IRRIGATION_PROJECT_ID;
+const MONUMENT = data.STONE_MONUMENT_PROJECT_ID;
 const SUPPLIER = 'river-clay';
 const CIVIC_IDS = new Set(data.CIVIC_TREE.map(row => row.id));
 const TECHNOLOGIES = new Map(data.TECH_TREE.map(row => [row.id, row]));
@@ -257,11 +259,117 @@ function verifyAnnualIrrigation(beforeCompletion) {
   assert.match(panel, /정산 후 식량 비축/);
   assert.match(panel, /사업 실제 작업/);
   console.log('PASS paid irrigation starts the year after trade-funded construction and both restored workforce choices match crops, rations and the next project');
-  return { state: keptState, result: { projectId, year: keptState.calendar.completedYears, kept, moved } };
+  return { state: keptState, beforeNextProject: completed, result: { projectId, year: keptState.calendar.completedYears, kept, moved } };
+}
+
+function verifyMonumentReceipt(state, request, deed, expectedYear) {
+  const receipt = state.monumentLegacy;
+  assert.deepEqual(receipt.deed, deed.deed);
+  assert.equal(receipt.founderId, deed.founderId);
+  assert.equal(receipt.successorId, request.successorId);
+  assert.equal(receipt.targetId, request.targetId);
+  assert.equal(receipt.completedYear, expectedYear);
+  assert.equal(engine.assignMonumentLegacyAction(state, request), state);
+  assert.equal(engine.runMonumentResearchAction(state), state);
+  const restored = checkpointRoundTrip(year(checkpointRoundTrip(state)));
+  assert.deepEqual(restored.monumentLegacy, receipt);
+  assert.equal(restored.log.filter(line => line.includes('석조 기념물 전승 과제 완수:')).length, 1);
+
+  const model = engine.monumentLegacySummary(restored);
+  const html = renderToStaticMarkup(React.createElement(TribeTab, {
+    state: restored, annual: engine.annualSettlementSummary(restored), tribe: engine.tribeSummary(restored),
+    projects: engine.projectRows(restored), monumentLegacyControl: React.createElement(MonumentControl, { model }),
+  }));
+  assert.match(html, /새긴 업적/);
+  assert.ok(html.includes(deed.label));
+  assert.ok(html.includes(model.record.successorName));
+  assert.match(html, new RegExp(`정착 ${expectedYear}년`));
+  assert.match(html, /실제 달성/);
+  assert.doesNotMatch(html, /업적을 새기고 과제 맡기기|담당 후계자가 직접 연구 · 1 AP/);
+  return { founder: model.record.founderName, deed: deed.label, successor: model.record.successorName,
+    target: model.record.targetName, assignedYear: receipt.assignedYear, completedYear: receipt.completedYear };
+}
+
+function verifyMonumentResearch(source) {
+  const available = engine.monumentLegacySummary(source);
+  const deed = available.deeds.find(row => row.founderId === 'noa' && row.deed.target === 'WINDMILL');
+  const heirId = source.lineage.members.find(row => row.actorId === 'noa').successorId;
+  const request = { deedId: deed.id, successorId: heirId, targetId: 'OPTICAL_INSTRUMENTS' };
+  assert.equal(engine.assignMonumentLegacyAction(source, { ...request, successorId: 'noa' }), source);
+  assert.equal(engine.assignMonumentLegacyAction(source, { ...request, targetId: 'WINDMILL' }), source);
+  const assigned = checkpointRoundTrip(engine.assignMonumentLegacyAction(source, request));
+  assert.equal(assigned.research.selectedTechId, request.targetId);
+  assert.equal(assigned.ap, source.ap);
+  assert.deepEqual(assigned.inventory, source.inventory);
+  assert.equal(assigned.monumentLegacy.completedYear, null);
+  assert.equal(checkpoint.isValidRunState({ ...assigned,
+    monumentLegacy: { ...assigned.monumentLegacy, completedYear: source.calendar.completedYears } }), false);
+
+  let passive = assigned;
+  for (let step = 0; step < 5 && !passive.research.completed[request.targetId]; step++) passive = year(passive);
+  assert.equal(passive.research.completed[request.targetId], true);
+  assert.equal(passive.monumentLegacy.directResearchPoints, 0);
+  assert.equal(passive.monumentLegacy.completedYear, null);
+  passive = checkpointRoundTrip(passive);
+  assert.equal(engine.monumentLegacySummary(passive).canRetask, true);
+  const retasked = checkpointRoundTrip(engine.assignMonumentLegacyAction(passive, { ...request, targetId: 'CHAINMAIL' }));
+  assert.deepEqual(retasked.monumentLegacy.deed, deed.deed);
+  assert.equal(retasked.monumentLegacy.targetId, 'CHAINMAIL');
+  assert.equal(retasked.monumentLegacy.completedYear, null);
+
+  let state = engine.selectTechAction(assigned, 'CHAINMAIL');
+  const previousPoints = state.research.progress[request.targetId];
+  while (state.ap > 0 && !state.research.completed[request.targetId]) {
+    const { ap } = state;
+    state = checkpointRoundTrip(engine.runMonumentResearchAction(state, { rng: () => 0.5 }));
+    assert.equal(state.ap, ap - 1);
+  }
+  assert.equal(state.research.completed[request.targetId], true);
+  assert.equal(state.monumentLegacy.directResearchPoints, TECHNOLOGIES.get(request.targetId).cost - previousPoints);
+  const record = verifyMonumentReceipt(state, request, deed, source.calendar.completedYears);
+  console.log('PASS a recorded founder study becomes one successor task; real direct RP earns it and passive research only permits retasking');
+  return { ...record, directResearchPoints: state.monumentLegacy.directResearchPoints };
+}
+
+function verifyMonumentConstruction(source) {
+  let state = year(engine.selectProjectAction(source, MONUMENT));
+  const rng = () => 0.2;
+  const oldBenchLevel = state.camp.workbenchLevel;
+  state = engine.runCampAction(state, 'shiroko', 'workbench', { rng });
+  assert.equal(state.camp.workbenchLevel, oldBenchLevel + 1);
+  state = engine.selectRegionAction(state, 'clay-bank');
+  for (let step = 0; step < 5 && !state.exploration.revealed['north-ridge']; step++) {
+    state = state.ap ? engine.runUtilityAction(state, 'shiroko', 'survey', { rng }) : year(state);
+  }
+  assert.equal(state.exploration.revealed['north-ridge'], true);
+  state = engine.configureAnnualTradeRouteAction(state, { rivalId: SUPPLIER, fromJobId: 'scholar', offerId: ANNUAL_GRAIN_TRADE_OFFER.id });
+  for (let step = 0; step < 12 && !state.projects.completed[MONUMENT]; step++) state = year(state);
+  assert.equal(state.projects.completed[MONUMENT], true);
+  state = engine.configureAnnualTradeRouteAction(state, { rivalId: '' });
+  const { deeds, successors, targets } = engine.monumentLegacySummary(state);
+  const deed = deeds.find(row => row.founderId === 'shiroko' && row.deed.kind === 'camp' && row.deed.target === 'workbench');
+  const project = engine.projectRows(state).find(row => row.id === 'palisade');
+  assert.equal(project.committed, false);
+  assert.ok(targets.project.some(row => row.id === project.id));
+  const request = { deedId: deed.id, successorId: successors[0].id, targetId: project.id };
+  const assigned = checkpointRoundTrip(engine.assignMonumentLegacyAction(state, request));
+  assert.deepEqual(assigned.inventory, state.inventory);
+  assert.equal(assigned.projects.resourceCommitted[project.id], false);
+  let paid = checkpointRoundTrip(year(assigned));
+  assert.equal(paid.projects.resourceCommitted[project.id], true);
+  assert.equal(paid.inventory.stone, assigned.inventory.stone + Number(paid.tribe.lastProduction.gains.stone || 0) - project.cost.stone);
+  assert.equal(paid.monumentLegacy.completedYear, null);
+  for (let step = 0; step < 5 && !paid.projects.completed[project.id]; step++) paid = checkpointRoundTrip(year(paid));
+  assert.equal(paid.projects.completed[project.id], true);
+  assert.equal(paid.projects.progress[project.id], project.work);
+  assert.equal(paid.tribe.lastProduction.projectName, project.name);
+  assert.ok(paid.tribe.lastProduction.projectWork > 0);
+  console.log('PASS a recorded founder construction deed leads to new materials being paid and actual public works being completed once');
+  return { ...verifyMonumentReceipt(paid, request, deed, paid.calendar.completedYears), paid: project.cost, work: project.work };
 }
 
 function verifyHarvestResponses(source, grainRoute) {
-  const projectId = 'stone-monument';
+  const projectId = MONUMENT;
   const state = engine.configureAnnualTradeRouteAction(checkpointRoundTrip(source), grainRoute);
   assert.equal(state.annualHarvestFailure, undefined);
   const firstBatch = engine.runSettlementYearsAction(state, stamp(state));
@@ -289,6 +397,7 @@ function verifyHarvestResponses(source, grainRoute) {
   assert.equal(comparison.stop, null);
   assert.deepEqual(awaiting, frozen);
 
+  let monumentSource;
   const outcomes = comparison.options.map(option => {
     const withChoice = checkpointRoundTrip(engine.setAnnualHarvestTradePauseAction(awaiting, option.id === 'pause'));
     assert.deepEqual(withChoice.calendar, awaiting.calendar);
@@ -331,6 +440,7 @@ function verifyHarvestResponses(source, grainRoute) {
     }
     assert.equal(startedYear, option.startedYear);
     assert.equal(completedYear, option.completedYear);
+    if (option.id === 'pause') monumentSource = continuation;
     return { id: option.id, food: forecast.outlook.foodStock, grain: after.tribe.lastProduction.gains.grain,
       recoveredGrain: recovered.tribe.lastProduction.gains.grain, start: startedYear, complete: completedYear };
   });
@@ -361,11 +471,11 @@ function verifyHarvestResponses(source, grainRoute) {
   assert.ok(dueHtml.indexOf('흉작 해 1년 운영') < dueHtml.indexOf('흉작 대응 전망'));
   assert.match(dueHtml, /흉작 정산 직전에 멈췄습니다/);
   console.log('PASS a real grain sale warns a whole year ahead; both restored harvest responses match final works and recover once');
-  return { notice: announced.calendar.completedYears, year: harvestYear, paused, traded };
+  return { notice: announced.calendar.completedYears, year: harvestYear, paused, traded, monument: verifyMonumentResearch(monumentSource) };
 }
 
 function verifyGrainTradeAfterIrrigation(irrigated) {
-  const projectId = 'stone-monument';
+  const projectId = MONUMENT;
   const grainRoute = { rivalId: SUPPLIER, fromJobId: 'scholar', offerId: ANNUAL_GRAIN_TRADE_OFFER.id };
   let state = engine.selectRegionAction(checkpointRoundTrip(irrigated), 'clay-bank');
   let seed = 9;
@@ -515,11 +625,12 @@ try {
   assert.match(ledger, /그해 교역이 메운 부족분 돌 1개/);
   assert.match(ledger, new RegExp(`정착 ${scholar.completedYear}년 완공`));
   console.log('PASS actual trade and public works components render shortages, donor projections and restored payment evidence');
-  const { state: irrigated, result: irrigation } = verifyAnnualIrrigation(scholar.beforeCompletion);
+  const { state: irrigated, beforeNextProject, result: irrigation } = verifyAnnualIrrigation(scholar.beforeCompletion);
   const grainTrade = verifyGrainTradeAfterIrrigation(irrigated);
+  const constructionMonument = verifyMonumentConstruction(beforeNextProject);
   console.log(JSON.stringify({ seed: 7, settlementDay, handoverYear, tradeRouteYear: state.calendar.completedYears,
     startYear: builder.state.projects.tradeFunding[WORKS].year, builder: { complete: builder.completedYear, research: builder.researchPoints },
-    scholar: { complete: scholar.completedYear, research: scholar.researchPoints }, irrigation, grainTrade }));
+    scholar: { complete: scholar.completedYear, research: scholar.researchPoints }, irrigation, grainTrade, constructionMonument }));
 } finally {
   Math.random = originalRandom;
 }

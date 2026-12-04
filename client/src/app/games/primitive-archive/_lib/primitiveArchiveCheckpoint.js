@@ -9,6 +9,7 @@ import { isValidOptionalTribeEducation } from './primitiveArchiveEducation';
 import { isValidAnnualCalendar } from './primitiveArchiveCalendar.js';
 import { isValidAnnualHarvestState } from './primitiveArchiveAnnualHarvest.js';
 import { isValidAnnualTradeRouteState } from './primitiveArchiveTradeRoute.js';
+import { isValidMonumentLegacyState } from './primitiveArchiveMonument.js';
 
 const CHECKPOINT_SCHEMA_VERSION = 2;
 const CHECKPOINT_KEY_PREFIX = 'primitive-archive:checkpoint:v2:';
@@ -251,6 +252,7 @@ export function isValidRunState(value) {
     || !isValidOptionalRunStructures(value)
     || !isValidAnnualTradeRouteState(value)
     || !isValidAnnualHarvestState(value)
+    || !isValidMonumentLegacyState(value)
     || !isValidTribeWorkPolicy(value.tribe?.workPolicy)
     || !isValidOptionalTribeProcessing(value.tribe)
     || !isValidOptionalTribeEducation(value.tribe)

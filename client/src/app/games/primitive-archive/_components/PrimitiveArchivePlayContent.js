@@ -23,6 +23,7 @@ import {
   adjustTribeJobAction,
   averageBodyTemp,
   averageParty,
+  assignMonumentLegacyAction,
   archiveCompletionReportForState,
   archiveVictorySummary,
   autoEquipAction,
@@ -55,6 +56,7 @@ import {
   itemName,
   logCapacity,
   lineageSummary,
+  monumentLegacySummary,
   nightSurvivalRows,
   objectParticle,
   partyInsulation,
@@ -106,6 +108,7 @@ import {
   reserveEducationTraditionAction,
   cancelEducationTraditionAction,
   runEventChainAction,
+  runMonumentResearchAction,
   runRecoveryChoiceAction,
   runResearchAction,
   runRestAction,
@@ -132,6 +135,7 @@ import {
 import { isValidTribeProcessingPlan } from '../_lib/primitiveArchiveProcessing';
 import PrimitiveArchiveEraDefs from './PrimitiveArchiveEraDefs';
 import PrimitiveArchiveFeatureTabs from './PrimitiveArchiveFeatureTabs';
+import PrimitiveArchiveMonumentControl from './PrimitiveArchiveMonumentControl';
 import PrimitiveArchiveTradeRoute from './PrimitiveArchiveTradeRoute';
 import PrimitiveArchiveWorkerComparison from './PrimitiveArchiveWorkerComparison';
 import PrimitiveArchiveWorkPolicyComparison from './PrimitiveArchiveWorkPolicyComparison';
@@ -555,6 +559,8 @@ export default function PrimitiveArchivePlayContent() {
   };
   const perks = useMemo(() => perkRows(state), [state]);
   const projects = useMemo(() => projectRows(state), [state]);
+  const monumentLegacy = useMemo(() => annualMode && activeTabId === 'tribe'
+    ? monumentLegacySummary(state) : null, [activeTabId, annualMode, state]);
   const projectTradition = useMemo(() => projectTraditionSummary(state, actorId), [state, actorId]);
   const processingTradition = useMemo(() => processingTraditionSummary(state, actorId), [state, actorId]);
   const educationTradition = useMemo(() => educationTraditionSummary(state, actorId), [state, actorId]);
@@ -1421,6 +1427,16 @@ export default function PrimitiveArchivePlayContent() {
     applyAction('흉작 해 교역 방침', current => nationalRequestIsCurrent()
       ? setAnnualHarvestTradePauseAction(current, pause) : current, '', { skipUnchanged: true });
   };
+  const assignMonumentLegacy = (request) => {
+    if (!nationalRequestIsCurrent()) return;
+    applyAction('석조 기념물 전승 과제', current => nationalRequestIsCurrent()
+      ? assignMonumentLegacyAction(current, request) : current, '', { skipUnchanged: true });
+  };
+  const researchMonumentLegacy = () => {
+    if (!nationalRequestIsCurrent()) return;
+    applyAction('후계자 직접 연구', current => nationalRequestIsCurrent()
+      ? runMonumentResearchAction(current) : current, '', { skipUnchanged: true });
+  };
   const harvestControls = harvest ? {
     blocked: annualControlsBlocked, comparison: harvestComparison, onChoose: chooseHarvestTradePause,
     onCompare: () => setHarvestComparisonRequest(harvestComparisonOpen ? null : { runId: state.runId, year: harvest.year }),
@@ -1615,6 +1631,10 @@ export default function PrimitiveArchivePlayContent() {
           onOpenMap={() => selectArchiveTab('map')}
           onOpenWorkforce={() => selectArchiveTab('tribe', { elementId: 'primitive-archive-workforce' })}
           onConfigure={configureAnnualTradeRoute} blocked={annualControlsBlocked || state.ended} />}
+        monumentLegacyControl={<PrimitiveArchiveMonumentControl key={state.runId} model={monumentLegacy}
+          blocked={annualControlsBlocked || state.ended} onAssign={assignMonumentLegacy}
+          onResearch={researchMonumentLegacy} onSelectProject={selectNationalProject}
+          onOpenResearch={technologyId => selectArchiveTab('growth', { technologyId })} />}
         nationalControlsBlocked={annualControlsBlocked}
         selectNationalProject={selectNationalProject}
         runNationalDiplomacy={runNationalDiplomacy}

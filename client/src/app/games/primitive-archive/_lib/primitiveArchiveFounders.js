@@ -10,17 +10,25 @@ const integer = (value, fallback = 0) => Number.isFinite(Number(value))
 const dayOf = value => Math.max(1, integer(value, 1));
 const list = value => Array.isArray(value) ? value : [];
 const amount = value => Number.isFinite(Number(value)) ? Math.min(1e9, Math.max(0, Number(value))) : 0;
+const shape = (value, keys) => value && typeof value === 'object' && !Array.isArray(value)
+  && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+const validText = (value, limit = 80) => typeof value === 'string' && value.length <= limit;
+const validNumber = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1e9;
+const validCount = value => validNumber(value) && Number.isInteger(value);
+
+export function isValidFounderDeed(deed, fromDay, throughDay) {
+  return shape(deed, ['day', 'kind', 'target', 'gains']) && validCount(deed.day)
+    && deed.day >= 1 && deed.day >= fromDay && deed.day <= throughDay && KINDS.has(deed.kind) && validText(deed.target)
+    && Array.isArray(deed.gains) && deed.gains.length <= 6
+    && deed.gains.every(gain => Array.isArray(gain) && gain.length === 2
+      && validText(gain[0]) && Boolean(gain[0]) && validCount(gain[1]) && gain[1] > 0);
+}
 
 // Validate stored observations before normalizing. Invalid present history must
 // not be quietly replaced with a new, apparently empty observation period.
 export function isValidFounderHistory(raw, { runId, day = 1 } = {}) {
   if (raw === undefined) return true;
-  const shape = (value, keys) => value && typeof value === 'object' && !Array.isArray(value)
-    && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
-  const string = (value, limit = 80) => typeof value === 'string' && value.length <= limit;
-  const number = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1e9;
-  const count = value => number(value) && Number.isInteger(value);
-  const validDay = value => count(value) && value >= 1 && value <= day;
+  const validDay = value => validCount(value) && value >= 1 && value <= day;
   if (!shape(raw, ['version', 'origin', 'runId', 'foundersKnown', 'observedFromDay', 'members'])
     || raw.version !== 1 || typeof raw.runId !== 'string' || raw.runId !== runId || !validDay(raw.observedFromDay)
     || !['new_run', 'observed_legacy'].includes(raw.origin)
@@ -32,26 +40,20 @@ export function isValidFounderHistory(raw, { runId, day = 1 } = {}) {
   for (const member of raw.members) {
     if (!shape(member, ['actorId', 'name', 'role', 'portrait', 'isFounder', 'firstObservedDay', 'tallies', 'recentDeeds', 'deathRecord'])
       || typeof member.actorId !== 'string' || !member.actorId || ids.has(member.actorId)
-      || !string(member.name) || !string(member.role) || !string(member.portrait, 240)
+      || !validText(member.name) || !validText(member.role) || !validText(member.portrait, 240)
       || typeof member.isFounder !== 'boolean' || !validDay(member.firstObservedDay)
       || member.firstObservedDay < raw.observedFromDay
       || (member.isFounder && (!raw.foundersKnown || member.firstObservedDay !== 1))
       || !member.tallies || typeof member.tallies !== 'object' || Array.isArray(member.tallies)
-      || Object.entries(member.tallies).some(([kind, total]) => !KINDS.has(kind) || !count(total))
+      || Object.entries(member.tallies).some(([kind, total]) => !KINDS.has(kind) || !validCount(total))
       || !Array.isArray(member.recentDeeds) || member.recentDeeds.length > DEED_LIMIT) return false;
     ids.add(member.actorId);
-    for (const deed of member.recentDeeds) {
-      if (!shape(deed, ['day', 'kind', 'target', 'gains']) || !validDay(deed.day)
-        || deed.day < member.firstObservedDay || !KINDS.has(deed.kind) || !string(deed.target)
-        || !Array.isArray(deed.gains) || deed.gains.length > 6
-        || deed.gains.some(gain => !Array.isArray(gain) || gain.length !== 2
-          || !string(gain[0]) || !gain[0] || !count(gain[1]) || gain[1] <= 0)) return false;
-    }
+    if (member.recentDeeds.some(deed => !isValidFounderDeed(deed, member.firstObservedDay, day))) return false;
     const death = member.deathRecord;
     if (death !== null && (!shape(death, ['day', 'source', 'reason', 'hpBefore', 'damage', 'hungerDamage', 'coldDamage', 'hypothermiaDamage'])
       || !validDay(death.day) || death.day < member.firstObservedDay || !['action', 'night', 'natural'].includes(death.source)
-      || !string(death.reason, 120)
-      || ['hpBefore', 'damage', 'hungerDamage', 'coldDamage', 'hypothermiaDamage'].some(key => !number(death[key])))) return false;
+      || !validText(death.reason, 120)
+      || ['hpBefore', 'damage', 'hungerDamage', 'coldDamage', 'hypothermiaDamage'].some(key => !validNumber(death[key])))) return false;
   }
   return true;
 }

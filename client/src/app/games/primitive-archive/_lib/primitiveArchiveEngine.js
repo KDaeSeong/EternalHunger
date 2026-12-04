@@ -9,6 +9,7 @@ import {
   ZONES,
   WORLD_REGIONS,
   IRRIGATION_PROJECT_ID,
+  STONE_MONUMENT_PROJECT_ID,
   TRIBE_PROJECTS,
   TRIBE_JOBS,
   consumeTribeFood,
@@ -67,6 +68,7 @@ import { ANNUAL_SUCCESSION_PREPARATION_YEARS, isAnnualMode, isValidAnnualCalenda
   syncAnnualCalendarPeople, annualCensus, annualCalendarSummary } from './primitiveArchiveCalendar.js';
 import { announceAnnualHarvestFailure, harvestGrainLossForFarmers, isAnnualHarvestFailureYear,
   isValidAnnualHarvestState, pendingAnnualHarvest } from './primitiveArchiveAnnualHarvest.js';
+import { activeMonumentSuccessor, isValidMonumentLegacyState, monumentEvidence } from './primitiveArchiveMonument.js';
 import { DEFAULT_TRIBE_PROCESSING_PLAN, isValidTribeProcessingPlan,
   normalizeTribeProcessingPlan } from './primitiveArchiveProcessing.js';
 import { DEFAULT_TRIBE_EDUCATION_PLAN, isValidTribeEducationPlan,
@@ -245,6 +247,7 @@ export function normalizeState(value) {
   if (value && !isValidAnnualTradeRouteState(value)) throw new RangeError('Invalid annual trade route');
   if (value && Object.hasOwn(value, 'calendar') && !isValidAnnualCalendar(value.calendar, value)) throw new RangeError('Invalid annual calendar');
   if (value && !isValidAnnualHarvestState(value)) throw new RangeError('Invalid annual harvest record');
+  if (value && !isValidMonumentLegacyState(value)) throw new RangeError('Invalid monument legacy');
   const weather = value && typeof value === 'object' && value.weather && typeof value.weather === 'object'
     ? value.weather : undefined;
   const base = createInitialState({}, weather);
@@ -1144,6 +1147,14 @@ function nextAvailableProjectId(state, completed = normalizeProjectState(state?.
   return TRIBE_PROJECTS.find((project) => !completed?.[project.id] && projectPrereqsMet(state, project))?.id || '';
 }
 
+function finishMonumentTask(state, kind, target) {
+  const entry = state.monumentLegacy;
+  if (!entry || entry.completedYear !== null || entry.targetId !== target.id || monumentEvidence(entry.deed)?.kind !== kind
+    || (kind === 'research' && entry.directResearchPoints <= 0)) return state;
+  return addLog({ ...state, monumentLegacy: { ...entry, completedYear: state.calendar.completedYears } },
+    `석조 기념물 전승 과제 완수: ${target.name}.`);
+}
+
 function completeProjectIfReady(state, project, source = '') {
   const projectState = normalizeProjectState(state.projects);
   if (!project || projectState.completed?.[project.id]) return state;
@@ -1164,10 +1175,11 @@ function completeProjectIfReady(state, project, source = '') {
       completionSerial: Number(projectState.completionSerial || 0) + 1,
     },
   };
-  return addLog(
+  const logged = addLog(
     markProjectTraditionCompleted(next, project.id),
     `부족 프로젝트 완성${source ? ` (${source})` : ''}: ${project.name}. ${project.effectText}${rewardEntries.length ? ` · ${formatGains(rewardEntries)}` : ''}.`,
   );
+  return finishMonumentTask(logged, 'project', project);
 }
 
 export function projectRows(state) {
@@ -2261,7 +2273,7 @@ function completeTechIfReady(state, techId) {
   if (!actionWasUnlocked && researchSystemStatus(next).actionUnlocked) {
     next = addLog(next, '연구 행동 해금: 기초 학문과 건설 기술이 갖춰져 이제 부족원이 직접 연구할 수 있습니다.');
   }
-  return applyResearchBreakthroughs(next);
+  return finishMonumentTask(applyResearchBreakthroughs(next), 'research', tech);
 }
 
 function addResearchProgress(state, techId, points, source = '연구', options = {}) {
@@ -2271,14 +2283,20 @@ function addResearchProgress(state, techId, points, source = '연구', options =
   if (!tech) return state;
   if (research.completed[tech.id]) return state;
   if (!prereqsMet(research, tech)) return addLog({ ...state, research }, missingPrereqMessage(research, tech));
-  const progress = Math.min(tech.cost, Number(research.progress[tech.id] || 0) + Math.max(0, Math.floor(points)));
-  const next = {
+  const previousPoints = Number(research.progress[tech.id] || 0);
+  const progress = Math.min(tech.cost, previousPoints + Math.max(0, Math.floor(points)));
+  let next = {
     ...state,
     research: {
       ...research,
       progress: { ...research.progress, [tech.id]: progress },
     },
   };
+  const entry = state.monumentLegacy;
+  if (progress > previousPoints && entry && entry.completedYear === null && entry.targetId === tech.id
+    && options.contributorId === entry.successorId && monumentEvidence(entry.deed)?.kind === 'research') {
+    next = { ...next, monumentLegacy: { ...entry, directResearchPoints: entry.directResearchPoints + progress - previousPoints } };
+  }
   const withLog = options.silent
     ? next
     : addLog(next, `${source}: ${tech.name} +${Math.max(0, Math.floor(points))}RP (${progress}/${tech.cost})`);
@@ -4874,6 +4892,76 @@ export function selectTechAction(state, techId) {
   }, `연구 목표를 ${directionParticle(tech.name)} 변경했습니다.`);
 }
 
+export function monumentLegacySummary(state) {
+  if (!isAnnualMode(state) || !state.projects?.completed?.[STONE_MONUMENT_PROJECT_ID]) return null;
+  const entry = state.monumentLegacy;
+  const founders = state.founderHistory?.foundersKnown ? state.founderHistory.members.filter(member => member.isFounder) : [];
+  const successors = state.party.filter(actor => activeMonumentSuccessor(state, actor.id))
+    .map(actor => ({ id: actor.id, name: actor.name }));
+  const deedDate = day => day > state.calendar.startedDay ? `정착 ${day - state.calendar.startedDay}년` : `${day}일차`;
+  const evidence = entry ? monumentEvidence(entry.deed) : null;
+  const researchStatus = researchSystemStatus(state);
+  const projects = projectRowsForNormalizedState(state);
+  const targetProject = evidence?.kind === 'project' ? projects.find(row => row.id === entry.targetId) : null;
+  const targetTech = evidence?.kind === 'research' ? getTechnology(entry.targetId) : null;
+  const assignee = entry ? successors.find(person => person.id === entry.successorId) : null;
+  const done = Boolean(entry && entry.completedYear !== null);
+  const canRetask = Boolean(targetTech && !done && entry.directResearchPoints === 0
+    && (state.research.completed?.[targetTech.id] || !assignee));
+  const canAssign = !state.ended && (!entry || canRetask);
+  const deeds = !entry ? founders.flatMap(founder => founder.recentDeeds.flatMap((deed, index) => {
+    const option = monumentEvidence(deed);
+    return option ? [{ ...option, id: JSON.stringify([founder.actorId, index, deed.day, deed.kind, deed.target]),
+      founderId: founder.actorId, founderName: founder.name, date: deedDate(deed.day), deed }] : [];
+  })) : [];
+  const projectTargets = canAssign && !entry ? projects.filter(row => row.available).map(row => ({
+    id: row.id, label: row.name, detail: row.committed ? `자재 투입 완료 · ${row.progress}/${row.work} 작업` : `착수 자재 ${row.costText}`,
+  })) : [];
+  const researchTargets = canAssign && researchStatus.actionUnlocked ? TECHNOLOGY_TREE
+    .filter(tech => !state.research.completed?.[tech.id] && prereqsMet(state.research, tech))
+    .map(tech => ({ id: tech.id, label: tech.name, detail: `${state.research.progress?.[tech.id] || 0}/${tech.cost} RP` })) : [];
+  const techDone = Boolean(targetTech && state.research.completed?.[targetTech.id]);
+  const record = entry ? {
+    ...entry, kind: evidence?.kind, deedLabel: evidence?.label, deedDate: deedDate(entry.deed.day),
+    founderName: founders.find(founder => founder.actorId === entry.founderId)?.name,
+    successorName: assignee?.name || state.founderHistory.members.find(member => member.actorId === entry.successorId)?.name,
+    targetName: targetProject?.name || targetTech?.name, targetSelected: Boolean(targetProject?.selected),
+    materialPaid: Boolean(targetProject?.committed), targetDone: Boolean(targetProject?.completed || techDone),
+    progress: targetProject?.progress ?? Number(state.research.progress?.[entry.targetId] || 0),
+    total: targetProject?.work ?? targetTech?.cost,
+    canStudy: !state.ended && !done && Boolean(targetTech && !techDone && assignee
+      && state.ap > 0 && researchStatus.actionUnlocked && prereqsMet(state.research, targetTech)),
+  } : null;
+  return { deeds, successors, targets: { project: projectTargets, research: researchTargets },
+    record, canAssign, canRetask, ended: state.ended };
+}
+
+export function assignMonumentLegacyAction(state, request) {
+  if (!request || typeof request !== 'object') return state;
+  const summary = monumentLegacySummary(state);
+  if (!summary?.canAssign || !summary.successors.some(row => row.id === request.successorId)) return state;
+  const prior = state.monumentLegacy;
+  const selected = prior ? { ...monumentEvidence(prior.deed), founderId: prior.founderId, deed: prior.deed }
+    : summary.deeds.find(row => row.id === request.deedId);
+  if (!selected || !summary.targets[selected.kind]?.some(row => row.id === request.targetId)) return state;
+  const { founderId, deed } = selected;
+  const { targetId, successorId } = request;
+  const next = selected.kind === 'project' ? selectProjectAction(state, targetId) : selectTechAction(state, targetId);
+  const monumentLegacy = {
+    version: 1, founderId, deed: { ...deed, gains: deed.gains.map(row => [...row]) }, successorId,
+    assignedYear: state.calendar.completedYears, targetId, directResearchPoints: 0, completedYear: null,
+  };
+  return addLog({ ...next, monumentLegacy }, prior ? '기념물의 연구 과제 담당과 목표를 다시 지정했습니다.'
+    : '석조 기념물에 시조의 업적을 새기고 후계자에게 전승 과제를 맡겼습니다.');
+}
+
+export function runMonumentResearchAction(state, options = {}) {
+  const record = monumentLegacySummary(state)?.record;
+  if (!record?.canStudy) return state;
+  const ready = state.research.selectedTechId === record.targetId ? state : selectTechAction(state, record.targetId);
+  return runResearchAction(ready, record.successorId, options);
+}
+
 export function researchActionEstimate(state, actorId) {
   const current = normalizeState(state);
   const researchStatus = researchSystemStatus(current);
@@ -4907,7 +4995,7 @@ export function runResearchAction(state, actorId, options = {}) {
   if (current.research.completed[tech.id]) return addLog(current, `${topicParticle(tech.name)} 이미 완료된 연구입니다.`);
   if (!prereqsMet(current.research, tech)) return addLog(current, missingPrereqMessage(current.research, tech));
   const { points, staminaCost } = researchActionEstimate(current, actorId);
-  let researched = addResearchProgress(current, tech.id, points, `${actor.name} 연구`);
+  let researched = addResearchProgress(current, tech.id, points, `${actor.name} 연구`, { contributorId: actorId });
   const notesCanImproveResult = shopPerkHas(current, GAMEPLAY_PERK_CODES.RESEARCH_NOTES)
     && Number(current.shopPerks?.uses?.researchNotes || 0) < SHOP_PERK_USE_LIMITS.researchNotes
     && !researched.research.completed?.[tech.id]
@@ -5698,7 +5786,7 @@ export function scoreState(state) {
     + passiveStackCount(state, 'MODERN_MILITARY_CIVIC_STACK') * 120
     + passiveStackCount(state, 'MODERN_MEDIA_CIVIC_STACK') * 120
     + passiveStackCount(state, 'MODERN_FAITH_CIVIC_STACK') * 120
-    + (hasCompletedProject(state, 'stone-monument') ? 400 : 0)
+    + (hasCompletedProject(state, STONE_MONUMENT_PROJECT_ID) ? 400 : 0)
     + Math.max(0, Number(tribe.population || 4) - 4) * 90
     + knownContacts * 120
     + positiveRelations * 2

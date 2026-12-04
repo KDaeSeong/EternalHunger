@@ -10,7 +10,7 @@ import {
 import { PrimitiveArchivePanelTitle } from './PrimitiveArchiveVisuals';
 import PrimitiveArchiveProcessingPlan, { PrimitiveArchiveProcessingTradition } from './PrimitiveArchiveProcessingPlan';
 import PrimitiveArchiveEducationPlan from './PrimitiveArchiveEducationPlan';
-import { ITEMS, RIVAL_TRIBES } from '../_lib/primitiveArchiveData';
+import { ITEMS, RIVAL_TRIBES, STONE_MONUMENT_PROJECT_ID } from '../_lib/primitiveArchiveData';
 import { productionRequirementGuide } from '../_lib/primitiveArchiveProductionRequirementGuide';
 import { ANNUAL_TRADE_JOBS } from '../_lib/primitiveArchiveTradeRoute';
 
@@ -47,6 +47,7 @@ export default function PrimitiveArchiveTribeTab({
   annualBatchControl,
   annualPolicyComparisonControl,
   annualTradeRouteControl,
+  monumentLegacyControl,
   nationalControlsBlocked = false,
   projects = [],
   selectNationalProject,
@@ -262,6 +263,7 @@ export default function PrimitiveArchiveTribeTab({
             </GameControlButton>
           </div>
           {project.tradeFunding ? <ProjectTradeFunding funding={project.tradeFunding} /> : null}
+          {project.id === STONE_MONUMENT_PROJECT_ID && project.completed ? monumentLegacyControl : null}
           {project.selected && !project.completed ? annualTradeRouteControl : null}
         </div>)}
         {!projects.some(project => project.selected && !project.completed) ? annualTradeRouteControl : null}

@@ -223,6 +223,7 @@ export const WORLD_REGIONS = [
 ];
 
 export const IRRIGATION_PROJECT_ID = 'irrigation-ditch';
+export const STONE_MONUMENT_PROJECT_ID = 'stone-monument';
 
 export const TRIBE_PROJECTS = [
   {
@@ -251,7 +252,7 @@ export const TRIBE_PROJECTS = [
     description: '짐승과 악천후로부터 정착지를 지키는 방어선입니다.', effectText: '사냥 실패·날씨 피해 감소',
   },
   {
-    id: 'stone-monument', name: '부족 석조 기념물', era: 'CLASSICAL', prereqs: ['CLASSICAL_PHILOSOPHY'], work: 12,
+    id: STONE_MONUMENT_PROJECT_ID, name: '부족 석조 기념물', era: 'CLASSICAL', prereqs: ['CLASSICAL_PHILOSOPHY'], work: 12,
     cost: { stone: 10, clay: 5, rune_shard: 1 }, effectId: 'PROJECT_ARCHIVE_SCORE', reward: { rune_shard: 1 },
     description: '부족의 역사와 지식을 돌에 새기는 장기 사업입니다.', effectText: '기록 점수 +400',
   },
