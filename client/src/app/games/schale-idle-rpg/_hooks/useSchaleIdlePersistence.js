@@ -39,7 +39,11 @@ export default function useSchaleIdlePersistence({
         payload: { state: stateForSave },
         lastPlayedAt: savedAt,
       }, { timeoutMs: 15000 });
-      setState(stateForSave);
+      setState((current) => {
+        if (current.runId !== state.runId || Date.parse(current.lastSavedAt) > Date.parse(savedAt)) return current;
+        if (current === state) return stateForSave;
+        return { ...current, lastSavedAt: savedAt };
+      });
       clearApiGetCache('/game-saves');
       setMessage('Schale Idle RPG 진행 상태를 저장했습니다.');
       showToast({ tone: 'success', message: 'Schale Idle RPG 진행 상태를 저장했습니다.' });

@@ -14,6 +14,8 @@ import {
   PROJECT_SEED_GROUPS,
 } from './siCodingSimData';
 
+const COMPLETED_PROJECT_GRADES = ['S', 'A', 'B', 'C', 'FAIL'];
+
 export {
   GAME_SLUG,
   QUICK_SAVE_SLOT,
@@ -59,6 +61,7 @@ export function createNewState(options = {}) {
     documentReviewByTask: {},
     taskOutcomes: {},
     playerProfile: createPlayerProfile(),
+    archivedProjectGrades: {},
     projectEvaluations: [],
     followUpPlan: null,
     generatedSeeds: [],
@@ -83,7 +86,8 @@ export function normalizeState(value) {
     documentReviewByTask: value.documentReviewByTask && typeof value.documentReviewByTask === 'object' ? normalizeDocumentReviewByTask(value.documentReviewByTask) : {},
     taskOutcomes: value.taskOutcomes && typeof value.taskOutcomes === 'object' ? value.taskOutcomes : {},
     playerProfile: normalizePlayerProfile(value.playerProfile),
-    projectEvaluations: Array.isArray(value.projectEvaluations) ? value.projectEvaluations : [],
+    archivedProjectGrades: normalizeArchivedProjectGrades(value.archivedProjectGrades),
+    projectEvaluations: Array.isArray(value.projectEvaluations) ? value.projectEvaluations.slice(0, 1) : [],
     followUpPlan: value.followUpPlan && typeof value.followUpPlan === 'object' ? value.followUpPlan : null,
     generatedSeeds: Array.isArray(value.generatedSeeds) ? value.generatedSeeds : [],
     selectedSeedId: String(value.selectedSeedId || ''),
@@ -139,6 +143,7 @@ export function selectTaskPackAction(state, packId) {
     companySupport: createCompanySupportState(pack.rewardScore),
     documentReviewByTask: {},
     taskOutcomes: {},
+    archivedProjectGrades: projectGradesWithCurrent(current),
     projectEvaluations: [],
     followUpPlan: null,
     generatedSeeds: [],
@@ -413,7 +418,7 @@ export function evaluateProjectAction(state) {
   const generatedSeeds = buildNextProjectSeeds(followUpPlan, evaluation);
   return addLog({
     ...current,
-    projectEvaluations: [evaluation, ...current.projectEvaluations].slice(0, 10),
+    projectEvaluations: [evaluation],
     followUpPlan,
     generatedSeeds,
     selectedSeedId: generatedSeeds[0]?.id || '',
@@ -437,7 +442,8 @@ export function startSelectedProjectSeedAction(state) {
   if (!seed) return addLog(current, '시작할 차기 현장 후보가 없습니다.');
   const tasks = buildGeneratedTaskPack(seed);
   const firstTask = tasks[0] || null;
-  const career = resolvePlayerCareer(current.playerProfile, current.projectEvaluations);
+  const archivedProjectGrades = projectGradesWithCurrent(current);
+  const career = resolvePlayerCareer(current.playerProfile, archivedProjectGrades);
   const startResources = applyResourceDelta(seed.startResources || BASE_RESOURCES, career.nextStartBonus);
   if (!firstTask) return addLog(current, `${seed.projectName}에서 생성할 과제가 없습니다.`);
   return addLog({
@@ -462,6 +468,7 @@ export function startSelectedProjectSeedAction(state) {
     companySupport: createCompanySupportState(seed.rewardScore),
     documentReviewByTask: {},
     taskOutcomes: {},
+    archivedProjectGrades,
     projectEvaluations: [],
     followUpPlan: null,
     generatedSeeds: [],
@@ -562,7 +569,7 @@ export function playerProfileSummary(state, taskId) {
   const current = normalizeState(state);
   const task = activeTaskList(current).find((item) => item.id === (taskId || current.currentTaskId)) || getCurrentTask(current);
   const profile = normalizePlayerProfile(current.playerProfile);
-  const career = resolvePlayerCareer(profile, current.projectEvaluations);
+  const career = resolvePlayerCareer(profile, projectGradesWithCurrent(current));
   const passiveRows = passiveInsightRows(current, task?.id);
   return {
     totalImprovedRuns: profile.totalImprovedRuns,
@@ -866,7 +873,7 @@ export function summaryForState(state) {
     ? Math.round(outcomes.reduce((sum, outcome) => sum + Number(outcome.score || 0), 0) / outcomes.length)
     : 0;
   const profile = normalizePlayerProfile(current.playerProfile);
-  const career = resolvePlayerCareer(profile, current.projectEvaluations);
+  const career = resolvePlayerCareer(profile, projectGradesWithCurrent(current));
   const taskPack = taskPackById(current.taskSet?.packId || DEFAULT_TASK_PACK_ID);
   const audit = taskPackAuditReport(current);
   const comparison = submissionComparisonReport(current);
@@ -1033,11 +1040,27 @@ function unlockTraitsIfNeeded(profile) {
   return unlocked;
 }
 
-function resolvePlayerCareer(profileValue, evaluations = []) {
+function normalizeArchivedProjectGrades(value) {
+  const grades = {};
+  for (const grade of COMPLETED_PROJECT_GRADES) {
+    const count = value?.[grade];
+    if (Number.isSafeInteger(count) && count > 0) grades[grade] = count;
+  }
+  return grades;
+}
+
+function projectGradesWithCurrent(state) {
+  const grade = state.projectEvaluations[0]?.grade;
+  const counts = state.archivedProjectGrades;
+  if (!COMPLETED_PROJECT_GRADES.includes(grade)) return counts;
+  return { ...counts, [grade]: (counts[grade] || 0) + 1 };
+}
+
+function resolvePlayerCareer(profileValue, gradeCounts) {
   const profile = normalizePlayerProfile(profileValue);
-  const completedProjects = Array.isArray(evaluations) ? evaluations.filter((item) => item.grade && item.grade !== '蹂대쪟').length : 0;
-  const successProjects = Array.isArray(evaluations) ? evaluations.filter((item) => ['A', 'S'].includes(item.grade)).length : 0;
-  const failProjects = Array.isArray(evaluations) ? evaluations.filter((item) => item.grade === 'FAIL').length : 0;
+  const completedProjects = Object.values(gradeCounts).reduce((total, count) => total + count, 0);
+  const successProjects = (gradeCounts.S || 0) + (gradeCounts.A || 0);
+  const failProjects = gradeCounts.FAIL || 0;
   const reputationScore = Math.max(-50, profile.totalImprovedRuns * 8 + profile.perfectRuns * 10 + successProjects * 18 - failProjects * 12);
   let rank = { code: 'ENTRY', title: '초급 투입', summary: '첫 현장 결과가 커리어 보정의 기준이 됩니다.' };
   if (reputationScore >= 120 || profile.perfectRuns >= 4) rank = { code: 'PRINCIPAL', title: '수석 / PM 후보', summary: '차기 현장의 시작 자원 보정이 가장 큽니다.' };

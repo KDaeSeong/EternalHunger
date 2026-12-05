@@ -35,7 +35,7 @@ export default function TonkatsuStudentsTab(props) {
                   <div className="games-rank-split">
                     <SmallStat label="HP" value={`${student.currentHp}/${student.hp}`} />
                     <SmallStat label="사기" value={student.morale} />
-                    <SmallStat label="승률" value={`${winRatePreview}%`} />
+                    <SmallStat label="승률" value={student.currentHp > 0 ? `${winRatePreview}%` : '회복 필요'} />
                     <SmallStat label="치명타" value={`${Math.round(Number(student.crit || 0) * 100)}%`} />
                     <SmallStat label="회피" value={`${Math.round(Number(student.eva || 0) * 100)}%`} />
                     <SmallStat label="공격 속도" value={`x${Number(student.attackSpeed || 1).toFixed(2)}`} />
@@ -45,7 +45,9 @@ export default function TonkatsuStudentsTab(props) {
                   </p>
                   <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
                     <ActionButton action="serve" cue="off" disabled={!canAct} onClick={() => setState((current) => feedStudentAction(current, studentId, recipeId))}>선택 메뉴 배식</ActionButton>
-                    <ActionButton action="combat" cue="off" disabled={!canAct} onClick={() => setState((current) => battleAction(current, studentId))}>전투 진행</ActionButton>
+                    <ActionButton action="combat" cue="off" disabled={!canAct || student.currentHp <= 0} onClick={() => setState((current) => battleAction(current, studentId))}>
+                      {student.currentHp > 0 ? '전투 진행' : '회복 후 전투 가능'}
+                    </ActionButton>
                     <ActionButton action="advance" cue="off" disabled={!canAct} onClick={() => setState((current) => nextDayAction(current))}>다음 영업일</ActionButton>
                   </div>
                 </section>

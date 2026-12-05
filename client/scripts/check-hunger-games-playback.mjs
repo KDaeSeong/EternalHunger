@@ -71,7 +71,8 @@ registerHooks({
         export function captureAuthSession() { return { scope: 'fixture-owner', revision: 0 }; }
         export function isCurrentAuthSession(session) { return session.scope === 'fixture-owner' && session.revision === 0; }
         export function apiGet(...args) { return globalThis.__hgPlaybackTest.apiGet(...args); }
-        export function apiPut() { throw new Error('Account writes are forbidden in this fixture.'); }`);
+        export function apiPut() { throw new Error('Account writes are forbidden in this fixture.'); }
+        export function apiPost() { throw new Error('Account writes are forbidden in this fixture.'); }`);
     }
     return nextResolve(specifier, context);
   },

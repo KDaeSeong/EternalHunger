@@ -9,6 +9,7 @@ const GameSaveSlotSchema = new mongoose.Schema({
   summary: { type: mongoose.Schema.Types.Mixed, default: {} },
   payload: { type: mongoose.Schema.Types.Mixed, default: {} },
   payloadBytes: { type: Number, default: 0 },
+  workspaceRevision: { type: String, select: false },
   lastPlayedAt: { type: Date, default: null, index: true },
 }, {
   timestamps: true,

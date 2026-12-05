@@ -134,11 +134,13 @@ export default function TonkatsuAdvancedTab(props) {
           <div style={{ display: 'grid', gap: 8 }}>
             <ActionButton action="trade" cue="off" disabled={!canAct} onClick={() => setState((current) => buyIngredientAction(current, ingredientId, 1))}>1개 구매</ActionButton>
             <ActionButton action="trade" cue="off" disabled={!canAct} onClick={() => setState((current) => buyIngredientAction(current, ingredientId, 5))}>5개 구매</ActionButton>
-            <ActionButton action="order" cue="off" disabled={!canAct} onClick={() => setState((current) => fulfillDailyOrdersAction(current))}>일일 주문 처리</ActionButton>
+            <ActionButton action="order" cue="off" disabled={!canAct || !facilityContext.dailyOrdersRemaining} onClick={() => setState((current) => fulfillDailyOrdersAction(current))}>
+              {facilityContext.dailyOrdersRemaining ? '일일 주문 처리' : '오늘 주문 완료'}
+            </ActionButton>
           </div>
           <div className="games-rank-split" style={{ marginTop: 12 }}>
             <SmallStat label="보관 한도" value={`${inventoryCount(state)}/${facilityContext.storageCap}`} />
-            <SmallStat label="주문량" value={facilityContext.dailyOrders} />
+            <SmallStat label="남은 주문" value={`${facilityContext.dailyOrdersRemaining}/${facilityContext.dailyOrders}`} />
             <SmallStat label="영업 배율" value={`x${facilityContext.goldMultFromOrders.toFixed(2)}`} />
           </div>
           <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
@@ -148,7 +150,7 @@ export default function TonkatsuAdvancedTab(props) {
         </section>
 
         <section className="games-panel">
-          <TonkatsuPanelTitle action="tonkatsu-service" title="학생 지원" meta={`예상 승률 ${winRatePreview}%`} />
+          <TonkatsuPanelTitle action="tonkatsu-service" title="학생 지원" meta={student.currentHp > 0 ? `예상 승률 ${winRatePreview}%` : '회복 필요'} />
           <label className="game-save-json-field">
             <span>학생</span>
             <select data-game-sfx-change="tonkatsuStudentSelect" value={studentId} onChange={(event) => setStudentId(event.target.value)}>
@@ -164,7 +166,9 @@ export default function TonkatsuAdvancedTab(props) {
             선호 태그 #{student.pref} · 약점 태그 #{student.weak} · 현재 식사 {student.meal ? recipeName(student.meal) : '없음'}
           </p>
           <div style={{ display: 'grid', gap: 8 }}>
-            <ActionButton action="combat" cue="off" disabled={!canAct} onClick={() => setState((current) => battleAction(current, studentId))}>전투 진행</ActionButton>
+            <ActionButton action="combat" cue="off" disabled={!canAct || student.currentHp <= 0} onClick={() => setState((current) => battleAction(current, studentId))}>
+              {student.currentHp > 0 ? '전투 진행' : '회복 후 전투 가능'}
+            </ActionButton>
             <ActionButton action="advance" cue="off" disabled={!canAct} onClick={() => setState((current) => nextDayAction(current))}>다음 영업일</ActionButton>
           </div>
         </section>

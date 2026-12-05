@@ -91,9 +91,12 @@ export function stepAction(state, seconds = null) {
 
 export function runForAction(state, seconds = 300) {
   let current = normalizeState(state);
-  const step = Math.max(5, Number(current.stepSeconds || DEFAULT_STEP_SECONDS));
-  const count = Math.max(1, Math.ceil(Number(seconds || 0) / step));
-  for (let i = 0; i < count; i += 1) current = stepAction(current, step);
+  const step = Math.max(5, Number(current.stepSeconds) || DEFAULT_STEP_SECONDS);
+  const duration = Number(seconds);
+  if (!Number.isFinite(duration)) return current;
+  for (let remaining = duration; remaining > 0; remaining -= step) {
+    current = stepAction(current, Math.min(step, remaining));
+  }
   return current;
 }
 
@@ -171,7 +174,7 @@ export function trainDebugDetail(state, trainId = '') {
     const actualArrive = train.actualArriveS?.[index];
     const actualDepart = train.actualDepartS?.[index];
     const hasArrived = Number.isFinite(Number(actualArrive));
-    const hasDeparted = Number.isFinite(Number(actualDepart));
+    const hasDeparted = Number.isFinite(Number(actualDepart)) && (!hasArrived || Number(actualDepart) >= Number(actualArrive));
     let status = '대기';
     if (hasDeparted) status = '출발';
     else if (hasArrived || train.stopIndex === index) status = train.phase === 'DWELL' ? '정차' : '도착';
@@ -304,7 +307,7 @@ export function scheduleReport(state) {
       const actualArrive = train.actualArriveS?.[index];
       const actualDepart = train.actualDepartS?.[index];
       const hasArrived = Number.isFinite(Number(actualArrive));
-      const hasDeparted = Number.isFinite(Number(actualDepart));
+      const hasDeparted = Number.isFinite(Number(actualDepart)) && (!hasArrived || Number(actualDepart) >= Number(actualArrive));
       let status = '대기';
       if (hasDeparted) status = '출발';
       else if (hasArrived || train.stopIndex === index) status = train.phase === 'DWELL' ? '정차' : '도착';
@@ -615,31 +618,25 @@ function advanceTrain(state, train, nowS, dt, occupied, segmentOwners) {
     return next;
   }
 
-  if (next.phase === 'DWELL') {
+  const plannedArrival = Number(currentStop.arriveS || 0);
+  const plannedDeparture = Number(currentStop.departS ?? plannedArrival);
+  const travelSeconds = Math.max(1, Number(targetStop.arriveS || plannedDeparture + 1) - plannedDeparture);
+  const startingLeg = next.phase === 'DWELL';
+  let departure = Number(next.actualDepartS?.[next.stopIndex] ?? plannedDeparture);
+  if (startingLeg) {
     next.speedKmh = 0;
-    const departS = Number(currentStop.departS || currentStop.arriveS || 0);
-    if (nowS < departS) return next;
-    next.phase = 'RUNNING';
-    if (!Number.isFinite(Number(next.actualArriveS?.[next.stopIndex]))) {
-      next.actualArriveS = {
-        ...(next.actualArriveS || {}),
-        [next.stopIndex]: Number(currentStop.arriveS || departS),
-      };
-    }
-    next.actualDepartS = { ...(next.actualDepartS || {}), [next.stopIndex]: departS };
+    const arrival = Number(next.actualArriveS?.[next.stopIndex] ?? plannedArrival);
+    const dwellUntil = Math.max(plannedDeparture, arrival + Math.max(0, plannedDeparture - plannedArrival));
+    if (nowS <= dwellUntil) return next;
+    departure = Math.max(dwellUntil, nowS - dt);
   }
 
-  const departS = Number(currentStop.departS || currentStop.arriveS || 0);
-  const arriveS = Number(targetStop.arriveS || departS + 1);
-  const progress = Math.max(0, Math.min(1, (nowS - departS) / Math.max(1, arriveS - departS)));
+  const progress = Math.max(0, Math.min(1, (nowS - departure) / travelSeconds));
   const fromPoint = getStopPoint(currentStop.stationId);
   const toPoint = getStopPoint(targetStop.stationId);
   const desiredPose = interpolateStopPoints(fromPoint, toPoint, progress);
   const currentSegmentId = segmentIdForPose(next.pose);
   const desiredSegmentId = segmentIdForPose(desiredPose);
-  if (currentSegmentId && currentSegmentId !== desiredSegmentId && segmentOwners.get(currentSegmentId) === next.id) {
-    segmentOwners.delete(currentSegmentId);
-  }
   if (desiredSegmentId) {
     const segmentOwner = segmentOwners.get(desiredSegmentId);
     if (segmentOwner && segmentOwner !== next.id) {
@@ -653,7 +650,6 @@ function advanceTrain(state, train, nowS, dt, occupied, segmentOwners) {
         waitSeconds: Number(next.waitSeconds || 0) + dt,
       };
     }
-    segmentOwners.set(desiredSegmentId, next.id);
   }
   const key = blockKey(desiredPose.edgeId, desiredPose.headS);
   const blocker = key ? findBlocker(key, occupied, Number(state.lookaheadBlocks || 0)) : null;
@@ -668,9 +664,20 @@ function advanceTrain(state, train, nowS, dt, occupied, segmentOwners) {
     };
   }
 
+  if (currentSegmentId && currentSegmentId !== desiredSegmentId && segmentOwners.get(currentSegmentId) === next.id) {
+    segmentOwners.delete(currentSegmentId);
+  }
+  if (desiredSegmentId) segmentOwners.set(desiredSegmentId, next.id);
+  if (startingLeg) {
+    next.phase = 'RUNNING';
+    if (!Number.isFinite(Number(next.actualArriveS?.[next.stopIndex]))) {
+      next.actualArriveS = { ...(next.actualArriveS || {}), [next.stopIndex]: plannedArrival };
+    }
+    next.actualDepartS = { ...(next.actualDepartS || {}), [next.stopIndex]: departure };
+  }
   next.pose = desiredPose;
   next.speedKmh = Math.round(Math.min(
-    distanceBetweenStops(fromPoint, toPoint) / Math.max(1, arriveS - departS) * 3.6,
+    distanceBetweenStops(fromPoint, toPoint) / travelSeconds * 3.6,
     speedLimitForEdge(desiredPose.edgeId),
   ));
   if (progress >= 1) {

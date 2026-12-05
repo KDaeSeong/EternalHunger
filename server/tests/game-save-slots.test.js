@@ -8,7 +8,7 @@ const USER_A = '0000000000000000000000a1';
 const USER_B = '0000000000000000000000b2';
 
 function fixture({ rows = [] } = {}) {
-  let committed = { rows: structuredClone(rows), userCounters: {} };
+  let committed = { rows: structuredClone(rows), userCounters: {}, uploads: {} };
   let transactionQueue = Promise.resolve();
   let nextId = rows.length + 1;
   let countBarrier = null;
@@ -21,7 +21,12 @@ function fixture({ rows = [] } = {}) {
   }
 
   function matches(row, filter) {
-    return Object.entries(filter || {}).every(([key, value]) => same(row[key], value));
+    return Object.entries(filter || {}).every(([key, value]) => {
+      if (value && '$exists' in Object(value)) return Object.hasOwn(row, key) === value.$exists;
+      if (value && '$gt' in Object(value)) return row[key] > value.$gt;
+      if (value && '$gte' in Object(value)) return row[key] >= value.$gte;
+      return same(row[key], value);
+    });
   }
 
   function query(read, initialSession = null) {
@@ -83,6 +88,29 @@ function fixture({ rows = [] } = {}) {
     },
   };
 
+  const HungerWorkspaceUpload = {
+    findOne(filter) {
+      return query((data) => {
+        const row = data.uploads[String(filter._id)];
+        return row && matches(row, filter) ? structuredClone(row) : null;
+      });
+    },
+    async updateOne(filter, update, options = {}) {
+      const data = options.session?.data || committed;
+      const id = String(filter._id);
+      const row = data.uploads[id] || (options.upsert ? { _id: id } : null);
+      if (!row || !matches(row, filter)) return { matchedCount: 0 };
+      for (const [key, value] of Object.entries(update.$set || {})) {
+        const [field, part] = key.split('.');
+        if (part === undefined) row[field] = structuredClone(value);
+        else row[field][part] = value;
+      }
+      for (const key of Object.keys(update.$unset || {})) delete row[key];
+      data.uploads[id] = row;
+      return { matchedCount: 1 };
+    },
+  };
+
   GameSaveSlot.db = {
     async transaction(run) {
       const previous = transactionQueue;
@@ -114,7 +142,8 @@ function fixture({ rows = [] } = {}) {
   };
 
   const router = {
-    get() {},
+    get(path, handler) { routes.set(`GET ${path}`, handler); },
+    post(path, handler) { routes.set(`POST ${path}`, handler); },
     put(path, handler) { routes.set(`PUT ${path}`, handler); },
     delete(path, handler) { routes.set(`DELETE ${path}`, handler); },
   };
@@ -123,6 +152,7 @@ function fixture({ rows = [] } = {}) {
   const overrides = {
     express: { Router: () => router },
     '../models/GameSaveSlot': GameSaveSlot,
+    '../models/HungerWorkspaceUpload': HungerWorkspaceUpload,
     '../models/User': User,
   };
   vm.runInNewContext(readFileSync(routePath, 'utf8'), {
@@ -171,6 +201,11 @@ function fixture({ rows = [] } = {}) {
     async remove({ userId = USER_A, id: slotId } = {}) {
       const res = response();
       await routes.get('DELETE /:id')({ user: { id: userId }, params: { id: slotId } }, res);
+      return res;
+    },
+    async request(method, path, { userId = USER_A, params = {}, query = {}, body } = {}) {
+      const res = response();
+      await routes.get(`${method} ${path}`)({ user: { id: userId }, params, query, body }, res);
       return res;
     },
   };
@@ -238,4 +273,111 @@ test('a failed slot write rolls back the original row and mutation counter', asy
   assert.equal(reply.statusCode, 500);
   assert.deepEqual(api.slots(), beforeRows);
   assert.deepEqual(api.data().userCounters, beforeCounter);
+});
+
+function workspaceTransport(api) {
+  const directPath = '/game-saves/hunger-games/workspace';
+  const uploadPath = directPath + '/uploads';
+  return {
+    get: (requestPath) => {
+      const url = new URL(requestPath, 'https://test.invalid');
+      const [, , id, feature, part] = url.pathname.split('/');
+      return api.request('GET', feature ? '/:id/hunger-workspace-parts/:part' : '/:id', {
+        params: { id, part }, query: Object.fromEntries(url.searchParams),
+      });
+    },
+    put: (requestPath, body) => {
+      if (requestPath === directPath) return api.put({ gameSlug: 'hunger-games', slotKey: 'workspace', payload: body.payload });
+      const [, uploadId, part] = requestPath.slice(uploadPath.length).split('/');
+      return api.request('PUT', '/hunger-games/workspace/uploads/:uploadId/:part', { params: { uploadId, part }, body });
+    },
+    post: (requestPath, body) => requestPath === uploadPath
+      ? api.request('POST', '/hunger-games/workspace/uploads', { body })
+      : api.request('POST', '/hunger-games/workspace/uploads/:uploadId/complete', {
+        params: { uploadId: requestPath.slice(uploadPath.length).split('/')[1] }, body,
+      }),
+  };
+}
+
+function apiResponse(call) {
+  return async (...args) => {
+    const response = await call(...args);
+    if (response.statusCode >= 400) throw Object.assign(new Error(response.body.error), { status: response.statusCode });
+    return response.body;
+  };
+}
+
+test('large workspace completes and restores across the real client and server handlers', async () => {
+  const { saveHungerWorkspace, loadHungerWorkspace } = await import('../../client/src/app/hungergames/_lib/hungerGameAccountSave.js');
+  const api = fixture();
+  const transport = workspaceTransport(api);
+  const network = { apiPost: apiResponse(transport.post), apiPut: apiResponse(transport.put), apiGet: apiResponse(transport.get) };
+  const limit = 6 * 1024 * 1024;
+  const available = limit - Buffer.byteLength(JSON.stringify({ note: '' }));
+  const payload = { note: '한'.repeat(Math.floor(available / 3)) + '!'.repeat(available % 3) };
+  assert.equal(Buffer.byteLength(JSON.stringify(payload)), limit);
+  assert.equal((await api.put({ payload })).statusCode, 413, 'other games keep the ordinary size limit');
+  const saved = await saveHungerWorkspace({ payload, version: 'hunger-games.v1' }, network);
+  assert.equal(saved.save.payloadBytes, limit);
+  assert.equal(api.data().uploads[USER_A].parts, undefined, 'completed uploads discard their pending bytes');
+  const loaded = await loadHungerWorkspace(saved.save.id, network);
+  assert.equal(loaded.save.payload.note, payload.note, 'UTF-8 survives a multibyte split across chunks');
+  const foreignRead = await api.request('GET', '/:id/hunger-workspace-parts/:part', {
+    userId: USER_B, params: { id: saved.save.id, part: '0' }, query: { revision: loaded.transfer.revision },
+  });
+  assert.equal(foreignRead.statusCode, 404);
+  await assert.rejects(saveHungerWorkspace({ payload: { note: payload.note + 'x' } }, network), /6 MiB/);
+
+  await api.put({ gameSlug: 'hunger-games', slotKey: 'workspace', payload: { small: true } });
+  const staleRead = await api.request('GET', '/:id/hunger-workspace-parts/:part', {
+    params: { id: saved.save.id, part: '1' }, query: { revision: loaded.transfer.revision },
+  });
+  assert.equal(staleRead.statusCode, 409);
+  assert.equal((await loadHungerWorkspace(saved.save.id, network)).save.payload.small, true);
+});
+
+test('partial, stale, and failed workspace uploads preserve the previous slot', async () => {
+  const api = fixture();
+  await api.put({ gameSlug: 'hunger-games', slotKey: 'workspace', payload: { original: true } });
+  const workspacePath = '/game-saves/hunger-games/workspace/uploads';
+  const transport = workspaceTransport(api);
+  const bytes = Buffer.from(JSON.stringify({ note: '소'.repeat(375000) }));
+  const begin = () => transport.post(workspacePath, { payloadBytes: bytes.length });
+  const { body: first } = await begin();
+  const firstPath = workspacePath + '/' + first.uploadId;
+  assert.equal((await transport.post(firstPath + '/complete')).statusCode, 400);
+  assert.equal(api.slots()[0].payload.original, true);
+
+  const { body: second } = await begin();
+  const secondPath = workspacePath + '/' + second.uploadId;
+  const firstPart = { data: bytes.subarray(0, second.partBytes).toString('base64') };
+  assert.equal((await transport.put(firstPath + '/0', firstPart)).statusCode, 409);
+  assert.equal((await transport.put(secondPath + '/0', firstPart)).statusCode, 200);
+  assert.equal((await transport.put(secondPath + '/0', firstPart)).statusCode, 200, 'a repeated part is idempotent');
+  assert.equal((await transport.put(secondPath + '/1', { data: bytes.subarray(second.partBytes).toString('base64') })).statusCode, 200);
+  api.failNextSave();
+  assert.equal((await transport.post(secondPath + '/complete')).statusCode, 500);
+  assert.equal(api.slots()[0].payload.original, true);
+  const result = await transport.post(secondPath + '/complete');
+  const receipt = await transport.post(secondPath + '/complete');
+  assert.equal(result.statusCode, 200);
+  assert.equal(receipt.body.save.id, result.body.save.id);
+  assert.equal(receipt.body.save.payloadBytes, result.body.save.payloadBytes);
+  assert.equal(api.slots().length, 1);
+});
+
+test('a workspace upload cannot overwrite a slot changed in another tab', async () => {
+  const api = fixture();
+  const directPath = '/game-saves/hunger-games/workspace';
+  const transport = workspaceTransport(api);
+  const original = await transport.put(directPath, { payload: { original: true } });
+  const bytes = Buffer.from(JSON.stringify({ oldDraft: true }));
+  const { body } = await transport.post(directPath + '/uploads', { payloadBytes: bytes.length });
+  const uploadPath = directPath + '/uploads/' + body.uploadId;
+  assert.equal((await transport.put(uploadPath + '/0', { data: bytes.toString('base64') })).statusCode, 200);
+  const newer = await transport.put(directPath, { payload: { newEdit: true } });
+  assert.equal(newer.body.save.id, original.body.save.id);
+  assert.equal(newer.body.save.updatedAt.getTime(), original.body.save.updatedAt.getTime());
+  assert.equal((await transport.post(uploadPath + '/complete')).statusCode, 409);
+  assert.equal(api.slots()[0].payload.newEdit, true);
 });

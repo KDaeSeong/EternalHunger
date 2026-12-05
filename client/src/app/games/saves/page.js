@@ -5,9 +5,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import SiteHeader from '../../../components/SiteHeader';
 import { useToast } from '../../../components/ToastProvider';
-import { apiDelete, apiGet, apiGetCached, apiPut, clearApiGetCache } from '../../../utils/api';
+import { apiDelete, apiGet, apiGetCached, apiPost, apiPut, captureAuthSession, clearApiGetCache, isCurrentAuthSession } from '../../../utils/api';
 import { useAuthUser, useHydrated } from '../../../utils/client-auth';
 import { GAME_CATALOG, GAME_ROADMAP, dynamicGameCandidateToGame } from '../_lib/gameCatalog';
+import { isHungerWorkspaceSave, loadHungerWorkspace, saveHungerWorkspace } from '../../hungergames/_lib/hungerGameAccountSave.js';
 
 const DEFAULT_PAYLOAD = JSON.stringify({
   createdFrom: 'games-save-manager',
@@ -193,12 +194,16 @@ function GameSavesContent() {
     setSaving(true);
     setMessage('');
     try {
-      const res = await apiPut(`/game-saves/${gameSlug}/${slotKey}`, {
+      const body = {
         saveName: form.saveName,
         version: form.version,
         summary,
         payload,
-      }, { timeoutMs: 20000 });
+      };
+      const authSession = captureAuthSession();
+      const res = isHungerWorkspaceSave(gameSlug, slotKey)
+        ? await saveHungerWorkspace(body, { apiPost, apiPut, isCurrent: () => isCurrentAuthSession(authSession) })
+        : await apiPut(`/game-saves/${gameSlug}/${slotKey}`, body, { timeoutMs: 20000 });
       clearApiGetCache('/game-saves');
       const nextMessage = res?.message || '저장 슬롯을 저장했습니다.';
       setMessage(nextMessage);
@@ -237,7 +242,10 @@ function GameSavesContent() {
     setSaving(true);
     setMessage('');
     try {
-      const data = await apiGet(`/game-saves/${save.id}`, { timeoutMs: 15000 });
+      const authSession = captureAuthSession();
+      const data = isHungerWorkspaceSave(save.gameSlug, save.slotKey)
+        ? await loadHungerWorkspace(save.id, { apiGet, isCurrent: () => isCurrentAuthSession(authSession) })
+        : await apiGet(`/game-saves/${save.id}`, { timeoutMs: 15000 });
       const detail = data?.save || save;
       setForm({
         gameSlug: cleanKey(detail.gameSlug),

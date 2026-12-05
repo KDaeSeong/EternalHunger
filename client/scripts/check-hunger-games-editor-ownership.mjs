@@ -30,7 +30,8 @@ registerHooks({
         export const captureAuthSession=()=>({scope:globalThis.__hgOwnershipCheck.owner ? 'owner:'+globalThis.__hgOwnershipCheck.owner : 'anon',revision:globalThis.__hgOwnershipCheck.authRevision});
         export const isCurrentAuthSession=session=>session.scope===captureAuthSession().scope&&session.revision===captureAuthSession().revision;
         export const apiGet=(...args)=>globalThis.__hgOwnershipCheck.get(...args);
-        export const apiPut=(...args)=>globalThis.__hgOwnershipCheck.put(...args);`);
+        export const apiPut=(...args)=>globalThis.__hgOwnershipCheck.put(...args);
+        export const apiPost=()=>{throw new Error('Chunked account writes are forbidden in this fixture.');};`);
       if (context.parentURL === pageUrl) {
         for (const [name, key] of [['HungerRosterEditor', 'rosterType'], ['HungerEventEditor', 'eventType'], ['HungerRunViewer', 'viewerType']]) {
           if (specifier.endsWith('/' + name)) return moduleSource(`export default globalThis.__hgOwnershipCheck.${key};`);

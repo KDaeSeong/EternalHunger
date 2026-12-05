@@ -930,7 +930,9 @@ export function endTurn(duel) {
   duel.active = opponent(duel.active);
   duel.turn += 1;
   duel.phase = 'STAND';
-  standAll(duel.players[duel.active]);
+  const nextPlayer = duel.players[duel.active];
+  resetMods(nextPlayer);
+  standAll(nextPlayer);
   pushLog(duel, duel.active, `턴 ${duel.turn}을 시작합니다.`);
   return true;
 }

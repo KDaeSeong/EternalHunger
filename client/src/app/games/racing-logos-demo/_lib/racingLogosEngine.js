@@ -205,6 +205,8 @@ export function advanceRaceSegmentAction(state) {
   const nextSegment = Math.min(session.totalSegments, session.segment + 1);
   const phase = RACE_PHASES[nextSegment - 1] || RACE_PHASES[RACE_PHASES.length - 1];
   const managedStrategy = RACE_STRATEGIES[session.strategy] || RACE_STRATEGIES.pace;
+  const distanceFactor = Math.max(0.8, Math.min(1.2, (session.distanceM || 2000) / 2000));
+  const enduranceWeight = (distanceFactor - 1) * 0.4;
   const blockedEntry = selectBlockedEntry(session, nextSegment, managedStrategy);
   let segmentOvertakes = 0;
   const segmentEvents = [];
@@ -212,7 +214,7 @@ export function advanceRaceSegmentAction(state) {
     const isManaged = entry.id === session.managedEntryId;
     const activeStrategy = isManaged ? managedStrategy : aiRaceStrategy(entry, nextSegment);
     const blocked = blockedEntry?.id === entry.id;
-    const staminaCost = raceStaminaCost(entry, activeStrategy, nextSegment, session.surface);
+    const staminaCost = raceStaminaCost(entry, activeStrategy, nextSegment, session.surface, distanceFactor);
     const staminaPct = Math.max(4, entry.staminaPct - staminaCost);
     const fatiguePenalty = Math.max(0, 44 - staminaPct) * 0.42;
     const strategyBonus = raceStrategyBonus(activeStrategy.id, nextSegment);
@@ -224,8 +226,8 @@ export function advanceRaceSegmentAction(state) {
     const breakModifier = nextSegment === 1 ? sectionBreakModifier : Number(entry.breakModifier || 0);
     const sectionScore = Math.max(12, Math.round((
       42
-      + entry.pace * 0.34
-      + entry.stamina * 0.16
+      + entry.pace * (0.34 - enduranceWeight)
+      + entry.stamina * (0.16 + enduranceWeight)
       + strategyBonus
       + courseBonus
       + regionBonus
@@ -1049,11 +1051,12 @@ function aiRaceStrategy(entry, segment) {
   return RACE_STRATEGIES[preferred];
 }
 
-function raceStaminaCost(entry, strategy, segment, surface) {
+function raceStaminaCost(entry, strategy, segment, surface, distanceFactor) {
   const courseCost = entry.surface === surface ? 0 : 2;
   const paceCost = entry.pace >= 84 ? 1 : 0;
   const closingCost = segment >= 5 ? 2 : 0;
-  return Math.max(4, 8 + strategy.staminaCost + courseCost + paceCost + closingCost);
+  const baseCost = 8 + strategy.staminaCost + courseCost + paceCost + closingCost;
+  return Math.max(4, Math.round(baseCost * distanceFactor));
 }
 
 function raceStrategyBonus(strategyId, segment) {

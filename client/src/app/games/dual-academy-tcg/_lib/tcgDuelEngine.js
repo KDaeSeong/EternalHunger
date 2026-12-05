@@ -1975,8 +1975,12 @@ export function declareAttack(state, attackerSlot, targetSlot = null) {
   if (!attacker || attacker.hasAttacked) return state;
   if (attacker.position === 'DEF') return emit(state, 'PROMPT', player, 'DEF 표시 몬스터는 공격할 수 없습니다.');
 
+  const defender = targetSlot == null ? null : op.monster[targetSlot];
+  if (!defender && op.monster.some(Boolean)) {
+    return emit(state, 'PROMPT', player, '상대 몬스터가 있으면 직접 공격할 수 없습니다.');
+  }
   const guarded = op.monster.some((card) => card && hasKeyword(card, 'guard'));
-  if (targetSlot !== null && guarded && !hasKeyword(op.monster[targetSlot], 'guard')) {
+  if (defender && guarded && !hasKeyword(defender, 'guard')) {
     return emit(state, 'PROMPT', player, '가드 몬스터를 먼저 공격해야 합니다.');
   }
 
@@ -1984,8 +1988,7 @@ export function declareAttack(state, attackerSlot, targetSlot = null) {
   monster[attackerSlot] = { ...attacker, hasAttacked: true };
   let next = updatePlayer(state, player, (current) => ({ ...current, monster }));
 
-  if (targetSlot === null || targetSlot === undefined || !op.monster[targetSlot]) {
-    if (op.monster.some(Boolean)) return emit(next, 'PROMPT', player, '상대 몬스터가 있으면 직접 공격할 수 없습니다.');
+  if (!defender) {
     const damage = battleAttack(attacker);
     const nextLp = Math.max(0, op.lp - damage);
     next = updatePlayer(next, opponent(player), (current) => ({ ...current, lp: nextLp }));
@@ -1994,7 +1997,6 @@ export function declareAttack(state, attackerSlot, targetSlot = null) {
     return nextLp <= 0 ? finishGame(next, player) : next;
   }
 
-  const defender = op.monster[targetSlot];
   if (defender?.position === 'DEF') {
     const attack = battleAttack(attacker);
     const defense = monsterDefense(defender);

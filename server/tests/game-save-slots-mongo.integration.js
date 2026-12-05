@@ -13,7 +13,7 @@ const mongoUrl = (() => {
 })();
 const ownedDbNamePattern = /^eh_save_slots_acceptance_\d+_\d+_[a-f0-9]{10}$/;
 const dbName = `eh_save_slots_acceptance_${process.pid}_${Date.now()}_${randomBytes(5).toString('hex')}`;
-const FIXTURE_COUNT = 10;
+const FIXTURE_COUNT = 11;
 const completedChecks = [];
 
 let mongoose;
@@ -680,6 +680,48 @@ if (process.argv.includes('--worker')) {
     assert.equal(response.status, 200);
     assert.equal(await slotCount(userId, gameSlug), 1);
     assert.equal(await readMutationVersion(userId), beforeVersion + 1, 'A retried transaction must commit exactly one mutation marker increment.');
+  });
+
+  acceptance('a 6 MiB Hunger workspace survives an interrupted upload and round-trips across worker processes', async () => {
+    const { saveHungerWorkspace, loadHungerWorkspace } = await import('../../client/src/app/hungergames/_lib/hungerGameAccountSave.js');
+    const Upload = require('../models/HungerWorkspaceUpload');
+    await Upload.createIndexes();
+    const indexes = await Upload.collection.indexes();
+    assert.ok(indexes.some(index => index.key.expiresAt === 1 && index.expireAfterSeconds === 0));
+    const path = savePath('hunger-games', 'workspace');
+    const before = await requestMain(path, { method: 'PUT', body: makeSaveBody('before upload') });
+    assert.equal(before.status, 200);
+    const id = before.body.save.id;
+    const limit = 6 * 1024 * 1024;
+    const available = limit - Buffer.byteLength(JSON.stringify({ note: '' }));
+    const payload = { note: '달'.repeat(Math.floor(available / 3)) + '!'.repeat(available % 3) };
+    assert.equal(Buffer.byteLength(JSON.stringify(payload)), limit);
+    let partCount = 0;
+    const unwrap = ({ status, body }) => {
+      if (status >= 400) throw Object.assign(new Error(body?.error || 'Request failed'), { status });
+      return body;
+    };
+    const api = {
+      apiPost: async (route, body) => unwrap(await requestMain(route, { method: 'POST', body })),
+      apiPut: async (route, body) => unwrap(await requestWorker(workerServers[partCount++ % 2], route,
+        { token: tokens.primary, method: 'PUT', body })),
+      apiGet: async (route) => unwrap(await requestMain(route)),
+    };
+    await assert.rejects(saveHungerWorkspace({ payload }, {
+      ...api,
+      apiPut: (route, body) => route.endsWith('/1') ? Promise.reject(new Error('part upload interrupted')) : api.apiPut(route, body),
+    }), /part upload interrupted/);
+    assert.equal((await loadHungerWorkspace(id, api)).save.payload.marker, 'before upload');
+    const saved = await saveHungerWorkspace({ payload, version: 'hunger-games.v1', saveName: '실제 DB 경기 복원 시험' }, api);
+    assert.equal(saved.save.id, id);
+    assert.equal(saved.save.payloadBytes, limit);
+    const restored = await loadHungerWorkspace(id, api);
+    assert.equal(restored.save.payload.note, payload.note);
+    assert.equal((await requestMain(`/game-saves/${id}?parts=1`, { token: tokens.isolation })).status, 404);
+    assert.equal(await slotCount(fixtureUsers.primary._id, 'hunger-games'), 1);
+    const upload = await Upload.findById(fixtureUsers.primary._id).lean();
+    assert.equal(upload.parts, undefined);
+    assert.equal(upload.receipt.id, id);
   });
 }
 

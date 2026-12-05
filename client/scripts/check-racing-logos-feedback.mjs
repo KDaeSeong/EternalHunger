@@ -73,7 +73,7 @@ assert.equal(baseSnapshot.auditCount, 0, '새 검수는 감사 이력 0건이어
 assert.equal(racingLogosFeedbackCue(null, baseSnapshot), '', '첫 렌더에서는 결과음을 재생하면 안 됩니다.');
 assert.equal(racingLogosFeedbackCue(baseSnapshot, { ...baseSnapshot }), '', '변화가 없으면 결과음을 재생하면 안 됩니다.');
 
-const raceGrid = startRaceSessionAction(base, 'evt_tokyo_cup', 'aurora', { sessionId: 'TEST-RACE' });
+const raceGrid = startRaceSessionAction(base, 'evt_tokyo_cup', 'aurora', { sessionId: 'FEEDBACK-RACE-133' });
 expectResult(base, raceGrid, { key: 'raceGrid', action: 'race-grid', cue: 'raceSessionStart', tone: 'highlight' });
 assert.equal(raceGrid.raceSession.entries.length, 5, '레이스에는 출전마 5두가 배치되어야 합니다.');
 assert.equal(raceGrid.raceSession.totalSegments, RACE_PHASES.length, '레이스 구간 수는 단계 정의와 일치해야 합니다.');

@@ -3,11 +3,12 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import SiteHeader from '../../components/SiteHeader';
-import { apiGet, apiPut, getToken, captureAuthSession, isCurrentAuthSession, AUTH_SYNC_EVENT } from '../../utils/api';
+import { apiGet, apiPost, apiPut, getToken, captureAuthSession, isCurrentAuthSession, AUTH_SYNC_EVENT } from '../../utils/api';
 import { HUNGER_LIMITS, HUNGER_VERSION, normalizeHungerRoster } from './_lib/hungerGameContract.js';
 import { defaultHungerConfig, refreshHungerPresets } from './_lib/hungerGamePresets.js';
 import { advanceHungerRun, createHungerRun, hungerFinalDuelPressure } from './_lib/hungerGameRuntime.js';
 import { createHungerPack, restoreHungerPackAsync, HUNGER_STORAGE_KEY } from './_lib/hungerGamePersistence.js';
+import { loadHungerWorkspace, saveHungerWorkspace } from './_lib/hungerGameAccountSave.js';
 import { createHungerPlaybackTimer, HUNGER_PLAYBACK_SPEEDS, recreateHungerRunSnapshot } from './_lib/hungerGamePlayback.js';
 import { createHungerWorkspaceSession } from './_lib/hungerGameWorkspaceSession.js';
 import HungerRosterEditor from './_components/HungerRosterEditor';
@@ -177,7 +178,12 @@ export default function HungerGamesPage() {
         clearEditorDrafts({ preserveEventDraft: true }); setConfig((previous) => ({ ...previous, roster })); setNotice('내 캐릭터의 이름·사진·헝거게임 특성을 불러왔습니다. 다음 경기부터 적용됩니다.');
       } else if (action === 'save') {
         const pack = createHungerPack(config, run);
-        await apiPut('/game-saves/hunger-games/workspace', { payload: pack, version: HUNGER_VERSION, saveName: '헝거게임 참가자·이벤트·경기', summary: { participants: config.roster.length, events: config.events.length, phases: run?.history.length || 0 } });
+        await saveHungerWorkspace({
+          payload: pack,
+          version: HUNGER_VERSION,
+          saveName: '헝거게임 참가자·이벤트·경기',
+          summary: { participants: config.roster.length, events: config.events.length, phases: run?.history.length || 0 },
+        }, { apiPost, apiPut, isCurrent: () => session.current(request) });
         if (!session.current(request)) return;
         setNotice('계정 저장 슬롯에 저장했습니다.');
       } else {
@@ -185,7 +191,7 @@ export default function HungerGamesPage() {
         if (!session.current(request)) return;
         const slot = list.saves?.find((entry) => entry.slotKey === 'workspace');
         if (!slot) throw new Error('계정에 저장된 헝거게임이 없습니다.');
-        const result = await apiGet('/game-saves/' + encodeURIComponent(slot.id));
+        const result = await loadHungerWorkspace(slot.id, { apiGet, isCurrent: () => session.current(request) });
         if (!session.current(request)) return;
         const restored = await restoreHungerPackAsync(result.save?.payload);
         if (!session.current(request)) return;

@@ -101,7 +101,9 @@ export default function TonkatsuKitchenTab(props) {
                       메뉴 제작 · 성공 {methodProfile.successPct}%
                     </ActionButton>
                     <ActionButton action="sales" cue="off" disabled={!canAct} onClick={() => setState((current) => sellRecipeAction(current, recipeId))}>선택 메뉴 판매</ActionButton>
-                    <ActionButton action="order" cue="off" disabled={!canAct} onClick={() => setState((current) => fulfillDailyOrdersAction(current))}>일일 주문 처리</ActionButton>
+                    <ActionButton action="order" cue="off" disabled={!canAct || !facilityContext.dailyOrdersRemaining} onClick={() => setState((current) => fulfillDailyOrdersAction(current))}>
+                      {facilityContext.dailyOrdersRemaining ? `일일 주문 처리 · ${facilityContext.dailyOrdersRemaining}건 남음` : '오늘 주문 완료'}
+                    </ActionButton>
                   </div>
                 </section>
                 <section className="games-panel">

@@ -57,6 +57,7 @@ export function createNewState(options = {}) {
     recipeShards: 8,
     floor: 1,
     businessMode: 'hall',
+    dailyOrdersFulfilled: 0,
     facilityLevels: Object.fromEntries(FACILITIES.map((facility) => [facility.id, 1])),
     unlockedRecipeIds: DEFAULT_UNLOCKED_RECIPES,
     cosmeticsUnlocked: DEFAULT_UNLOCKED_COSMETICS,
@@ -93,6 +94,16 @@ function normalizeUnlockedCosmetics(value) {
   const raw = Array.isArray(value) ? value : [];
   const valid = new Set(COSMETICS.map((item) => item.id));
   return Array.from(new Set([...DEFAULT_UNLOCKED_COSMETICS, ...raw].filter((id) => valid.has(id))));
+}
+
+function normalizeDailyOrdersFulfilled(value) {
+  if (Number.isSafeInteger(value.dailyOrdersFulfilled) && value.dailyOrdersFulfilled >= 0) return value.dailyOrdersFulfilled;
+  const prefix = `Day ${Number(value.day || 1)}: 일일 주문 `;
+  return (Array.isArray(value.log) ? value.log : []).reduce((total, line) => {
+    if (typeof line !== 'string' || !line.startsWith(prefix)) return total;
+    const count = /^(\d+)건을 처리했습니다\./.exec(line.slice(prefix.length));
+    return count ? total + Number(count[1]) : total;
+  }, 0);
 }
 
 function normalizeEquippedCosmetics(value, unlockedIds = DEFAULT_UNLOCKED_COSMETICS) {
@@ -147,6 +158,7 @@ export function normalizeState(value) {
     unlockedRecipeIds,
     cosmeticsUnlocked,
     equippedCosmetics,
+    dailyOrdersFulfilled: normalizeDailyOrdersFulfilled(value),
     clearedTournamentTiers: Array.isArray(value.clearedTournamentTiers) ? value.clearedTournamentTiers : base.clearedTournamentTiers,
     tournamentHistory: Array.isArray(value.tournamentHistory) ? value.tournamentHistory.slice(0, 30) : base.tournamentHistory,
     inventory: value.inventory && typeof value.inventory === 'object' ? value.inventory : base.inventory,
@@ -270,6 +282,7 @@ export function buildFacilityContext(state) {
     (cosmetic.effects || []).forEach((effect) => applyCosmeticEffect(ctx, effect));
   });
 
+  ctx.dailyOrdersRemaining = Math.max(0, ctx.dailyOrders - current.dailyOrdersFulfilled);
   return ctx;
 }
 
@@ -591,7 +604,8 @@ export function battleForecast(state, studentId, recipeId = '', options = {}) {
   const weakPenalty = support.weak ? Math.round(8 * Number(student.weakPenalty || 1.15)) : 0;
   const power = Math.round(statPower + morale + mealPower + prefBonus - weakPenalty);
   const target = 116 + Number(current.floor || 1) * 18;
-  const chance = clamp(0.35 + (power - target) / 160, 0.12, 0.92);
+  const canBattle = student.currentHp > 0 || Boolean(options.afterFeed && meal && support.heal > 0);
+  const chance = canBattle ? clamp(0.35 + (power - target) / 160, 0.12, 0.92) : 0;
   return {
     student,
     meal,
@@ -599,6 +613,7 @@ export function battleForecast(state, studentId, recipeId = '', options = {}) {
     morale,
     power,
     target,
+    canBattle,
     chance,
     chancePct: Math.round(chance * 100),
   };
@@ -628,8 +643,9 @@ export function feedStudentAction(state, studentId, recipeId) {
 export function battleAction(state, studentId, options = {}) {
   const current = normalizeState(state);
   const student = getStudent(current, studentId);
-  const ctx = buildFacilityContext(current);
   const forecast = battleForecast(current, student.id);
+  if (!forecast.canBattle) return addLog(current, `${student.name}의 체력이 0입니다. 배식하거나 다음 영업일에 회복한 뒤 출전할 수 있습니다.`);
+  const ctx = buildFacilityContext(current);
   const rng = typeof options.rng === 'function' ? options.rng : Math.random;
   const won = rng() < forecast.chance;
   const rawDamage = won ? Math.max(6, 18 + current.floor * 2 - student.def) : Math.max(12, 34 + current.floor * 3 - student.def);
@@ -674,6 +690,7 @@ export function nextDayAction(state) {
   return addLog({
     ...current,
     day: current.day + 1,
+    dailyOrdersFulfilled: 0,
     recipeShards: Number(current.recipeShards || 0) + shardBonus,
     students,
     ended,
@@ -727,7 +744,8 @@ export function researchRecipeAction(state, recipeId) {
 export function fulfillDailyOrdersAction(state) {
   const current = normalizeState(state);
   const ctx = buildFacilityContext(current);
-  let remaining = ctx.dailyOrders;
+  let remaining = ctx.dailyOrdersRemaining;
+  if (!remaining) return addLog(current, '오늘 영업 주문을 모두 처리했습니다. 다음 영업일에 다시 주문을 받을 수 있습니다.');
   let mealTokens = { ...current.mealTokens };
   let gold = Number(current.gold || 0);
   let reputation = Number(current.reputation || 0);
@@ -755,6 +773,7 @@ export function fulfillDailyOrdersAction(state) {
     gold,
     reputation,
     mealTokens,
+    dailyOrdersFulfilled: current.dailyOrdersFulfilled + sold,
     counters: {
       ...current.counters,
       sold: Number(current.counters.sold || 0) + sold,
