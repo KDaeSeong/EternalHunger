@@ -50,6 +50,12 @@ export default function PrimitiveArchiveFeatureTabs(props) {
           selectionUnlocked={zoneSelectionUnlocked}
           mapHelpRequest={mapHelpRequest?.runId === state.runId ? mapHelpRequest : null}
           tribe={tribe}
+          annualMode={annual?.annualMode}
+          outpost={props.outpost}
+          outpostSiteId={props.outpostSiteId}
+          onSelectOutpostSite={props.onSelectOutpostSite}
+          onConfigureOutpost={props.onConfigureOutpost}
+          outpostBlocked={props.nationalControlsBlocked || state.ended}
         />
       ),
     },

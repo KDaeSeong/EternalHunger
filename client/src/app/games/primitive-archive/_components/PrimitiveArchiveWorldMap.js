@@ -9,6 +9,7 @@ import {
   Wheat,
 } from 'lucide-react';
 import { PrimitiveArchivePanelTitle } from './PrimitiveArchiveVisuals';
+import PrimitiveArchiveOutpostControl from './PrimitiveArchiveOutpostControl';
 import { productionRequirementGuide } from '../_lib/primitiveArchiveProductionRequirementGuide';
 
 const REGION_ICONS = {
@@ -30,6 +31,12 @@ export default function PrimitiveArchiveWorldMap({
   selectionUnlocked,
   mapHelpRequest,
   tribe,
+  annualMode = false,
+  outpost,
+  outpostSiteId,
+  onSelectOutpostSite,
+  onConfigureOutpost,
+  outpostBlocked,
 }) {
   const helpHeadingRef = useRef(null);
   let helpSource = null;
@@ -63,6 +70,8 @@ export default function PrimitiveArchiveWorldMap({
     helpHeadingRef.current?.scrollIntoView({ block: 'center' });
   }, [helpRegionId, helpResourceId]);
   const byId = Object.fromEntries(regions.map((region) => [region.id, region]));
+  const outpostSites = outpost?.sites.filter(site => site.revealed) || [];
+  const activeOutpostSite = outpostSites.find(site => site.regionId === outpostSiteId) || outpostSites[0];
   const visibleRegions = regions.filter((region) => visibleRegion(region, regions));
   const visibleEdges = regions.flatMap((region) => region.neighbors
     .filter((neighborId) => region.id < neighborId)
@@ -76,7 +85,8 @@ export default function PrimitiveArchiveWorldMap({
         title="부족의 세계"
         meta={`${exploration?.label || '탐사 기록 없음'} · 경계 ${exploration?.frontier || 0}곳`}
       >
-        <strong>{selectionUnlocked ? '지도 제작 완료' : '행동 지역 무작위'}</strong>
+        <strong>{annualMode ? outpost?.current ? '지방 거점 1곳' : '연간 운영 지도'
+          : selectionUnlocked ? '지도 제작 완료' : '행동 지역 무작위'}</strong>
       </PrimitiveArchivePanelTitle>
       {helpRegion ? <div className="primitive-map-requirement-help" role="note">
         <h3 ref={helpHeadingRef} tabIndex={-1}>{mapHelpRequest.resourceName || '재료'} 획득 안내 · {helpRegion.name}</h3>
@@ -103,12 +113,19 @@ export default function PrimitiveArchiveWorldMap({
             ))}
           </svg>
           {visibleRegions.map((region) => {
-            const RegionIcon = region.safe ? TentTree : region.revealed ? REGION_ICONS[region.zoneId] || CircleHelp : LockKeyhole;
+            const settledOutpost = outpost?.current?.regionId === region.id;
+            const outpostCandidate = annualMode && outpost?.unlocked && !outpost.current
+              && outpostSites.some(site => site.regionId === region.id);
+            const selectable = annualMode ? outpostCandidate : region.selectable;
+            const selected = outpostCandidate && activeOutpostSite?.regionId === region.id;
+            const RegionIcon = region.safe || settledOutpost ? TentTree
+              : region.revealed ? REGION_ICONS[region.zoneId] || CircleHelp : LockKeyhole;
             const className = [
               'primitive-world-map-node',
               region.revealed ? 'is-revealed' : 'is-hidden',
               region.safe ? 'is-camp' : '',
-              region.selected ? 'is-selected' : '',
+              (annualMode ? selected : region.selected) ? 'is-selected' : '',
+              settledOutpost ? 'is-outpost' : '',
               helpRegionId === region.id ? 'is-requirement-help' : '',
               region.recentlyDiscovered ? 'is-discovered' : '',
             ].filter(Boolean).join(' ');
@@ -116,22 +133,25 @@ export default function PrimitiveArchiveWorldMap({
               <button
                 type="button"
                 className={className}
-                data-game-sfx={region.selectable ? 'discover' : 'off'}
-                disabled={!region.selectable}
+                data-game-sfx={!annualMode && selectable ? 'discover' : 'off'}
+                disabled={!selectable}
+                aria-pressed={outpostCandidate ? selected : undefined}
                 key={region.id}
-                onClick={() => onSelect?.(region.id)}
+                onClick={() => annualMode ? onSelectOutpostSite?.(region.id) : onSelect?.(region.id)}
                 style={{ left: `${region.x / 10}%`, top: `${region.y / 6.5}%` }}
                 title={region.revealed ? `${region.name} · ${region.yieldHint}` : '미탐사 지역'}
               >
                 <span><RegionIcon size={18} strokeWidth={2.2} /></span>
                 <strong>{region.revealed ? region.name : '미탐사'}</strong>
-                <small>{region.revealed ? `${region.dangerLabel} · 방문 ${region.visits}` : '경계 너머'}</small>
+                <small>{settledOutpost ? '지방 거점' : outpostCandidate ? '거점 후보' : region.revealed
+                  ? `${region.dangerLabel} · 방문 ${region.visits}` : '경계 너머'}</small>
               </button>
             );
           })}
         </div>
       </div>
-      <div className="primitive-world-map-detail">
+      {annualMode ? <PrimitiveArchiveOutpostControl model={outpost} site={activeOutpostSite}
+        blocked={outpostBlocked} onConfigure={onConfigureOutpost} /> : <div className="primitive-world-map-detail">
         <div>
           <span>행동 지역</span>
           <strong>{selectionUnlocked ? selectedRegion?.name || '지역을 선택하세요' : '탐사된 지역 중 무작위'}</strong>
@@ -148,7 +168,7 @@ export default function PrimitiveArchiveWorldMap({
           <span>랜드마크</span>
           <strong>{selectionUnlocked ? selectedRegion?.landmark || '-' : '새 지역 발견 시 기록'}</strong>
         </div>
-      </div>
+      </div>}
     </section>
   );
 }

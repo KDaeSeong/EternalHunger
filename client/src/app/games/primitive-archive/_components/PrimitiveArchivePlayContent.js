@@ -38,6 +38,7 @@ import {
   civilizationMilestoneRows,
   clearAllEquipmentAction,
   changeTribeWorkPolicyAction,
+  configureAnnualOutpostAction,
   configureAnnualTradeRouteAction,
   configureTribeProcessAction,
   configureTribeEducationAction,
@@ -91,6 +92,7 @@ import {
   ANNUAL_OPERATION_LIMIT,
   annualGrainTradeComparison,
   annualHarvestResponseComparison,
+  annualOutpostSummary,
   annualSettlementSummary,
   annualTradeRouteSummary,
   annualProjectTradeComparison,
@@ -223,6 +225,7 @@ export default function PrimitiveArchivePlayContent() {
   const [guidanceFocus, setGuidanceFocus] = useState(null);
   const [annualBatchReport, setAnnualBatchReport] = useState(null);
   const [tradeComparisonChoice, setTradeComparisonChoice] = useState(null);
+  const [outpostSiteChoice, setOutpostSiteChoice] = useState(null);
   const [harvestComparisonRequest, setHarvestComparisonRequest] = useState(null);
   const [actorId, setActorIdValue] = useState('shiroko');
   const actorSelectionRef = useRef('shiroko');
@@ -572,6 +575,8 @@ export default function PrimitiveArchivePlayContent() {
     ? annualWorkPolicyComparison(state) : null, [activeTabId, annualMode, state]);
   const annualTradeRoute = useMemo(() => annualMode && activeTabId === 'tribe'
     ? annualTradeRouteSummary(state) : null, [activeTabId, annualMode, state]);
+  const outpost = useMemo(() => annualMode && activeTabId === 'map'
+    ? annualOutpostSummary(state) : null, [activeTabId, annualMode, state]);
   const currentTradeChoice = tradeComparisonChoice?.runId === state.runId
     && tradeComparisonChoice.projectId === annualTradeRoute?.project?.id ? tradeComparisonChoice : null;
   const projectTradeComparison = useMemo(() => {
@@ -1422,6 +1427,11 @@ export default function PrimitiveArchivePlayContent() {
     applyAction('연간 교역로 설정', current => nationalRequestIsCurrent()
       ? configureAnnualTradeRouteAction(current, configuration) : current);
   };
+  const configureAnnualOutpost = (configuration) => {
+    if (!nationalRequestIsCurrent()) return;
+    applyAction('지방 거점 설정', current => nationalRequestIsCurrent()
+      ? configureAnnualOutpostAction(current, configuration) : current, '', { skipUnchanged: true });
+  };
   const chooseHarvestTradePause = (pause) => {
     if (!nationalRequestIsCurrent()) return;
     applyAction('흉작 해 교역 방침', current => nationalRequestIsCurrent()
@@ -1635,6 +1645,10 @@ export default function PrimitiveArchivePlayContent() {
           blocked={annualControlsBlocked || state.ended} onAssign={assignMonumentLegacy}
           onResearch={researchMonumentLegacy} onSelectProject={selectNationalProject}
           onOpenResearch={technologyId => selectArchiveTab('growth', { technologyId })} />}
+        outpost={outpost}
+        outpostSiteId={outpostSiteChoice?.runId === state.runId ? outpostSiteChoice.regionId : ''}
+        onSelectOutpostSite={regionId => setOutpostSiteChoice({ runId: state.runId, regionId })}
+        onConfigureOutpost={configureAnnualOutpost}
         nationalControlsBlocked={annualControlsBlocked}
         selectNationalProject={selectNationalProject}
         runNationalDiplomacy={runNationalDiplomacy}

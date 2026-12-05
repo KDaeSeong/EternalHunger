@@ -46,6 +46,7 @@ const feedback = await import(new URL('_lib/primitiveArchiveFeedback.js', base))
 const soundtrack = await import(new URL('_lib/primitiveArchiveSoundtrack.js', base));
 const { default: Tribe } = await import(new URL('_components/PrimitiveArchiveTribeTab.js', base));
 const { default: Tabs } = await import(new URL('_components/PrimitiveArchiveFeatureTabs.js', base));
+const { default: WorldMap } = await import(new URL('_components/PrimitiveArchiveWorldMap.js', base));
 const { GameControlButton } = await import('../src/app/games/_components/GamePlayPrimitives.js');
 const playSource = componentSource(new URL('_components/PrimitiveArchivePlayContent.js', base));
 const checkpointSource = readFileSync(new URL('_hooks/usePrimitiveArchiveCheckpoint.js', base), 'utf8');
@@ -91,11 +92,11 @@ function declaration(name, source = playSource) {
 
 // Real PlayContent declarations run against real engines. Only browser effects,
 // React setters and ownership/lease scheduling are controlled by the harness.
-function harness(state = fresh()) {
+function harness(state = fresh(), extraActions = []) {
   const names = ['actionOwnerSession', 'applyAction', 'annualExpected', 'annualExpectedState', 'annualExpectedVersion',
     'annualExpectedSession', 'annualRequestIsCurrent', 'nationalRequestIsCurrent', 'selectNationalProject',
     'adjustNationalTribeJob', 'changeNationalTribeWorkPolicy', 'runNationalDiplomacy', 'runDiplomacy',
-    'runSettlementYear', 'changeTribeWorkPolicy', 'annualControlsBlocked', 'annualYearControl'];
+    'runSettlementYear', 'changeTribeWorkPolicy', 'annualControlsBlocked', 'annualYearControl', ...extraActions];
   const compiled = ts.transpileModule(names.map(name => declaration(name)).join('\n'), {
     compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.ESNext },
   }).outputText;
@@ -121,7 +122,7 @@ function harness(state = fresh()) {
     setState: value => calls.states.push(value), setActorId: value => calls.actors.push(value),
     setActionResult: value => calls.text.push(value), setActionFeedback: value => calls.feedback.push(value) };
   const exported = ['selectNationalProject', 'adjustNationalTribeJob', 'changeNationalTribeWorkPolicy',
-    'runNationalDiplomacy', 'runDiplomacy', 'runSettlementYear', 'changeTribeWorkPolicy', 'annualYearControl'];
+    'runNationalDiplomacy', 'runDiplomacy', 'runSettlementYear', 'changeTribeWorkPolicy', 'annualYearControl', ...extraActions];
   const view = new Function(...Object.keys(scope), `${compiled}\nreturn {${exported.join(',')}};`)(...Object.values(scope));
   return { ...view, scope, calls, stateRef, actionVersionRef, actorSelectionRef, checkpoint, storageRefs, currentSession, annualUiGuardRef };
 }
@@ -303,6 +304,30 @@ try {
     assert.equal(view.calls.states.length, 1);
     const expected = engine.runDiplomacyAction(before, before.party[0].id, rival.id, 'trade');
     assert.deepEqual(withoutLog(view.stateRef.current), withoutLog(expected));
+  });
+  check('actual map outpost callback charges once and respects stale controls and writer ownership', () => {
+    const state = fresh('outpost-current');
+    const actions = ['configureAnnualOutpost'];
+    const view = harness(state, actions);
+    const request = { regionId: 'river-ford', fromJobId: 'builder' };
+    const outpost = engine.annualOutpostSummary(state);
+    const tabs = Tabs({ ...tribeProps(view), activeTabId: 'map', archiveReport: { grade: '' },
+      research: { unlocked: false }, civics: {}, inventoryRows: [], currentDifficulty: { label: '' },
+      outpost, onConfigureOutpost: view.configureAnnualOutpost });
+    const map = nodes(tabs, node => node.type === WorldMap)[0];
+    assert.equal(map.props.annualMode, true);
+    assert.equal(map.props.outpost, outpost);
+    map.props.onConfigureOutpost(request);
+    map.props.onConfigureOutpost(request);
+    assert.equal(view.calls.states.length, 1);
+    assert.deepEqual(withoutLog(view.stateRef.current), withoutLog(engine.configureAnnualOutpostAction(state, request)));
+    view.runSettlementYear();
+    assert.equal(view.stateRef.current.calendar.completedYears, state.calendar.completedYears);
+
+    const reader = harness(state, actions);
+    reader.storageRefs.writerLeasesRef.current.clear();
+    reader.configureAnnualOutpost(request);
+    assert.equal(reader.calls.states.length, 0);
   });
   check('daily Tribe trade still dispatches the existing immediate daily action', () => {
     const state = fresh('daily-ui-trade', false), view = harness(state);

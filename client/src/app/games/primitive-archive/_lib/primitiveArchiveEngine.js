@@ -76,6 +76,8 @@ import { DEFAULT_TRIBE_EDUCATION_PLAN, isValidTribeEducationPlan,
 import { normalizeAutoDayGoal } from './primitiveArchiveAutoDayGoals.js';
 import { ANNUAL_GRAIN_TRADE_OFFER, ANNUAL_TRADE_JOBS, ANNUAL_TRADE_PROJECT_ID, annualGrainTradeReserve,
   annualTradeOffer, isValidAnnualTradeRouteState, projectAnnualTradeRoute, recordProjectTradeFunding } from './primitiveArchiveTradeRoute.js';
+import { OUTPOST_CONSTRUCTION_COST, OUTPOST_DONOR_JOBS, OUTPOST_SITES, getOutpostSite,
+  isAnnualOutpostUnlocked, isOutpostDonorJob, isValidAnnualOutpostState, planAnnualOutpost } from './primitiveArchiveOutpost.js';
 
 export {
   GAME_SLUG,
@@ -247,6 +249,7 @@ export function normalizeState(value) {
   if (value && !isValidAnnualTradeRouteState(value)) throw new RangeError('Invalid annual trade route');
   if (value && Object.hasOwn(value, 'calendar') && !isValidAnnualCalendar(value.calendar, value)) throw new RangeError('Invalid annual calendar');
   if (value && !isValidAnnualHarvestState(value)) throw new RangeError('Invalid annual harvest record');
+  if (value && !isValidAnnualOutpostState(value)) throw new RangeError('Invalid annual outpost');
   if (value && !isValidMonumentLegacyState(value)) throw new RangeError('Invalid monument legacy');
   const weather = value && typeof value === 'object' && value.weather && typeof value.weather === 'object'
     ? value.weather : undefined;
@@ -3997,11 +4000,16 @@ function settleTribeDay(state, preview = false) {
   const period = productionPeriod(state);
   const trade = isAnnualMode(state) && state.annualTradeRoute
     ? projectAnnualTradeRoute({ ...state, tribe: configuredTribe }, period) : null;
-  const tribe = trade?.canOperate ? { ...configuredTribe, assignments: trade.assignments } : configuredTribe;
+  const availableWorkers = trade?.canOperate ? trade.assignments : configuredTribe.assignments;
+  const outpost = isAnnualMode(state) && state.annualOutpost
+    ? planAnnualOutpost(state.annualOutpost, availableWorkers, period) : null;
+  const assignments = outpost?.assignments ?? availableWorkers;
+  const tribe = assignments === configuredTribe.assignments ? configuredTribe : { ...configuredTribe, assignments };
   if (trade?.canOperate) state = { ...state, inventory: trade.inventory };
   // Production uses the projects that were complete before this year's construction.
   const { gains, irrigationGrain, harvestGrainLoss } = tribeProductionForDay(tribe.assignments, period, state);
-  let next = { ...state, inventory: addItems(state.inventory, Object.entries(gains)) };
+  const deliveries = Object.entries(outpost?.receipt.received ?? {});
+  let next = { ...state, inventory: addItems(state.inventory, [...Object.entries(gains), ...deliveries]) };
   let projectWork = 0;
   let projectBaseWork = 0;
   let projectTraditionWork = 0;
@@ -4116,6 +4124,7 @@ function settleTribeDay(state, preview = false) {
       workPolicy: tribe.workPolicy,
       assignments: { ...tribe.assignments },
       ...(trade?.receipt ? { tradeRoute: trade.receipt } : {}),
+      ...(outpost ? { outpost: outpost.receipt } : {}),
       ...(irrigationGrain > 0 ? { irrigationGrain } : {}),
       ...(harvestGrainLoss > 0 ? { harvestGrainLoss } : {}),
       gains,
@@ -4144,9 +4153,10 @@ function settleTribeDay(state, preview = false) {
     ? ` · 공교육 ${educationResult.receipt.teachers}명 · 종이 ${educationResult.receipt.spent.paper || 0}장 · 사회 제도 +${educationResult.receipt.appliedPoints}CP` : '';
   const processingReceipt = next.tribe.lastProduction.processing;
   const processingText = processingReceipt ? ` · 공동체 가공 ${processingReceipt.batches}묶음 (${processingReceipt.reason})` : '';
+  const outpostText = deliveries.length ? ` · ${getOutpostSite(outpost.receipt.regionId).name} 거점 반입 ${formatGains(deliveries)}` : '';
   next = addLog(
     next,
-    `${isAnnualMode(state) ? '공동체 연간' : '부족 일일'} 정산: ${formatGains(Object.entries(gains))} · 식량 ${food.provided}/${foodNeed}${projectText}${researchText}${educationText}${processingText} · 사기 ${morale}.`,
+    `${isAnnualMode(state) ? '공동체 연간' : '부족 일일'} 정산: ${formatGains(Object.entries(gains))}${outpostText} · 식량 ${food.provided}/${foodNeed}${projectText}${researchText}${educationText}${processingText} · 사기 ${morale}.`,
   );
   if (!fullyFed) next = addLog(next, `부족 식량 부족: ${food.shortage}단위가 모자라 사기와 성장도가 감소했습니다.`);
   if (grew) next = addLog(next, `부족 성장: 새 부족원이 합류했습니다. 인구 ${population}/${capacity}.`);
@@ -4535,6 +4545,63 @@ export function setAnnualHarvestTradePauseAction(state, pauseGrainTrade) {
     : `정착 ${failure.year}년에도 배식 안전 기준을 지키며 곡물 교역을 이어갑니다.`);
 }
 
+function withAnnualOutpost(state, regionId, fromJobId) {
+  if (state.annualOutpost) return { ...state, annualOutpost: { ...state.annualOutpost, fromJobId } };
+  return { ...state, inventory: spendResources(state.inventory, OUTPOST_CONSTRUCTION_COST), annualOutpost: {
+    version: 1, regionId, fromJobId, builtYear: state.calendar.completedYears, paid: { ...OUTPOST_CONSTRUCTION_COST },
+  } };
+}
+
+export function configureAnnualOutpostAction(state, request) {
+  if (!request || state.ended || !livingParty(state).length || !isAnnualOutpostUnlocked(state)) return state;
+  const { regionId, fromJobId } = request;
+  const site = getOutpostSite(regionId);
+  if (!site || state.exploration?.revealed?.[regionId] !== true) return state;
+  const current = state.annualOutpost;
+  if (current) {
+    if (regionId !== current.regionId || fromJobId === current.fromJobId
+      || (fromJobId !== '' && !isOutpostDonorJob(fromJobId))) return state;
+    const job = OUTPOST_DONOR_JOBS.find(row => row.id === fromJobId);
+    return addLog(withAnnualOutpost(state, regionId, fromJobId), job
+      ? `${site.name} 거점에 다음 정산부터 ${job.name} 일손 1명을 배정했습니다.` : `${site.name} 거점 운영을 쉬기로 했습니다.`);
+  }
+  if (!isOutpostDonorJob(fromJobId) || !hasResources(state.inventory, OUTPOST_CONSTRUCTION_COST)) return state;
+  const job = OUTPOST_DONOR_JOBS.find(row => row.id === fromJobId);
+  return addLog(withAnnualOutpost(state, regionId, fromJobId),
+    `${site.name} 지방 거점을 건설했습니다. ${formatRequires(OUTPOST_CONSTRUCTION_COST)} 투입 · 다음 정산부터 ${job.name} 일손 1명 배정.`);
+}
+
+function outpostYearProduction(state) {
+  return settleTribeDay(prepareAnnualWorkforce(state, 'settlement', true), true).tribe.lastProduction;
+}
+
+export function annualOutpostSummary(state) {
+  if (!isAnnualMode(state)) return null;
+  const current = state.annualOutpost ?? null;
+  const unlocked = isAnnualOutpostUnlocked(state);
+  const cost = materialRequirementRows(state.inventory, OUTPOST_CONSTRUCTION_COST);
+  const canPlan = unlocked && !state.ended && livingParty(state).length > 0
+    && (current || cost.every(item => item.met));
+  const baseline = canPlan ? outpostYearProduction(current ? withAnnualOutpost(state, current.regionId, '') : state) : null;
+  const sites = OUTPOST_SITES.filter(site => !current || current.regionId === site.regionId).map(site => {
+    const revealed = state.exploration?.revealed?.[site.regionId] === true;
+    const operations = baseline && revealed ? OUTPOST_DONOR_JOBS.map(job => {
+      const plan = outpostYearProduction(withAnnualOutpost(state, site.regionId, job.id));
+      return { fromJobId: job.id, jobName: job.name, receipt: plan.outpost,
+        receivedText: formatGains(Object.entries(plan.outpost.received)),
+        previousWorkers: baseline.assignments[job.id], availableWorkers: plan.assignments[job.id],
+        projectWork: [baseline.projectWork, plan.projectWork], researchPoints: [baseline.researchPoints, plan.researchPoints],
+        educationPoints: [baseline.education?.appliedPoints || 0, plan.education?.appliedPoints || 0] };
+    }) : [];
+    return { regionId: site.regionId, name: site.name, stockText: formatGains(Object.entries(site.yield)), revealed, operations };
+  });
+  const receipt = state.tribe?.lastProduction?.outpost ?? null;
+  return { current, unlocked, ended: state.ended, cost, costText: formatRequires(OUTPOST_CONSTRUCTION_COST),
+    tradeFirst: Boolean(state.annualTradeRoute), sites, receipt,
+    receiptJobName: OUTPOST_DONOR_JOBS.find(job => job.id === receipt?.fromJobId)?.name || '',
+    receiptText: receipt ? formatGains(Object.entries(receipt.received)) : '' };
+}
+
 export function annualSettlementSummary(state) {
   const annualMode = isAnnualMode(state);
   const calendar = annualCalendarSummary(state);
@@ -4550,7 +4617,7 @@ export function annualSettlementSummary(state) {
     plan: !advanceReason ? annualPlan(state, lineage) : null, lastReceipt: calendar.receipt,
     workPolicy: TRIBE_WORK_POLICIES.find(policy => policy.id === (state.tribe?.workPolicy || 'balanced')),
     handovers: lineage ? annualHandoverRows(state, lineage) : [],
-    timingText: `${state.annualTradeRoute ? '시작 비축과 일손 확인 → 가능한 연간 교역 및 일손 1명 전용 → ' : ''}직업 생산 → 건설·전승 → 공교육 → 기록대 연구 → 전체 인구 배식 → 가공 → 시설 자동 연구·사회 제도 → 세대 인계 순서로 한 해를 정산합니다.` };
+    timingText: `${state.annualTradeRoute ? '시작 비축과 일손 확인 → 가능한 연간 교역 및 일손 1명 전용 → ' : ''}${state.annualOutpost ? '지방 거점 일손 배정·자재 반입 → ' : ''}직업 생산 → 건설·전승 → 공교육 → 기록대 연구 → 전체 인구 배식 → 가공 → 시설 자동 연구·사회 제도 → 세대 인계 순서로 한 해를 정산합니다.` };
 }
 
 function annualOperationsSummary(state, summary = annualSettlementSummary(state)) {

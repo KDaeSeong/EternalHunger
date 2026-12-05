@@ -275,6 +275,38 @@
   min-width: 0;
   width: 100%;
 }
+.primitive-era .primitive-outpost {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  color: var(--era-ink);
+  background: var(--era-sunk);
+  border: var(--era-control-border);
+  border-radius: var(--era-block-radius);
+}
+.primitive-era .primitive-outpost :is(h3, p) {
+  margin: 0;
+}
+.primitive-era .primitive-outpost__receipt {
+  font-weight: 700;
+}
+.primitive-era .primitive-outpost__options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 8px;
+}
+.primitive-era .primitive-outpost__option {
+  display: grid;
+  gap: 5px;
+  padding: 8px;
+  background: var(--era-surface);
+  border: var(--era-control-border);
+  border-radius: var(--era-control-radius);
+}
+.primitive-era .primitive-world-map-node.is-outpost {
+  border: 2px solid var(--era-accent);
+  opacity: 1;
+}
 .primitive-era .primitive-annual-trade-route td small {
   display: block;
   color: var(--era-ink-soft);

@@ -10,6 +10,7 @@ import { isValidAnnualCalendar } from './primitiveArchiveCalendar.js';
 import { isValidAnnualHarvestState } from './primitiveArchiveAnnualHarvest.js';
 import { isValidAnnualTradeRouteState } from './primitiveArchiveTradeRoute.js';
 import { isValidMonumentLegacyState } from './primitiveArchiveMonument.js';
+import { isValidAnnualOutpostState } from './primitiveArchiveOutpost.js';
 
 const CHECKPOINT_SCHEMA_VERSION = 2;
 const CHECKPOINT_KEY_PREFIX = 'primitive-archive:checkpoint:v2:';
@@ -252,13 +253,15 @@ export function isValidRunState(value) {
     || !isValidOptionalRunStructures(value)
     || !isValidAnnualTradeRouteState(value)
     || !isValidAnnualHarvestState(value)
+    || !isValidAnnualOutpostState(value)
     || !isValidMonumentLegacyState(value)
     || !isValidTribeWorkPolicy(value.tribe?.workPolicy)
     || !isValidOptionalTribeProcessing(value.tribe)
     || !isValidOptionalTribeEducation(value.tribe)
     || !isValidTribeProductionReceipt(production, TRIBE_JOBS.map(job => job.id), ITEMS)
-    || ((production?.policyComparison || production?.irrigationGrain || production?.harvestGrainLoss) && (value.calendar?.mode !== 'annual'
+    || ((production?.policyComparison || production?.irrigationGrain || production?.harvestGrainLoss || production?.outpost) && (value.calendar?.mode !== 'annual'
       || production.day !== value.calendar.lastSettledDay))
+    || (value.annualOutpost && value.calendar.completedYears > value.annualOutpost.builtYear && !production?.outpost)
     || (production?.irrigationGrain && !value.projects?.completed?.[IRRIGATION_PROJECT_ID])
     || !isValidFounderHistory(value.founderHistory, { runId: value.runId, day: value.day })
     || !isValidLineage(value.lineage, value)

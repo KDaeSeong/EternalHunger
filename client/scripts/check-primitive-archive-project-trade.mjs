@@ -29,11 +29,13 @@ const engine = await import(new URL('_lib/primitiveArchiveEngine.js', base));
 const data = await import(new URL('_lib/primitiveArchiveData.js', base));
 const checkpoint = await import(new URL('_lib/primitiveArchiveCheckpoint.js', base));
 const { ANNUAL_GRAIN_TRADE_OFFER } = await import(new URL('_lib/primitiveArchiveTradeRoute.js', base));
+const { OUTPOST_CONSTRUCTION_COST } = await import(new URL('_lib/primitiveArchiveOutpost.js', base));
 const { default: TradeRoute } = await import(new URL('_components/PrimitiveArchiveTradeRoute.js', base));
 const { default: TribeTab } = await import(new URL('_components/PrimitiveArchiveTribeTab.js', base));
 const { default: MonumentControl } = await import(new URL('_components/PrimitiveArchiveMonumentControl.js', base));
 const { default: AnnualOperations } = await import(new URL('_components/PrimitiveArchiveAnnualOperations.js', base));
 const { default: WorkerComparison } = await import(new URL('_components/PrimitiveArchiveWorkerComparison.js', base));
+const { default: WorldMap } = await import(new URL('_components/PrimitiveArchiveWorldMap.js', base));
 
 const ROUTE = 'early-modern-trade-route';
 const WORKS = data.IRRIGATION_PROJECT_ID;
@@ -140,6 +142,126 @@ function startNaturalCampaign() {
   assert.equal(state.tribe.assignments.builder, 3);
   assert.equal(state.tribe.assignments.scholar, 2);
   return { state: checkpointRoundTrip(state), settlementDay, handoverYear };
+}
+
+function verifyAnnualOutposts(source) {
+  const projectId = 'palisade';
+  const start = checkpointRoundTrip(engine.selectProjectAction(source, projectId));
+  const project = engine.projectRows(start).find(row => row.id === projectId);
+  assert.equal(start.civics.completed.IMPERIAL_ADMINISTRATION, true);
+  assert.equal(start.inventory.stone, 1);
+  assert.equal(project.committed, false);
+  assert.ok(start.inventory.stone < project.cost.stone);
+  const original = structuredClone(start);
+  const model = engine.annualOutpostSummary(start);
+  assert.deepEqual(start, original);
+  assert.equal(model.unlocked, true);
+  assert.equal(model.sites.length, 2);
+  const baseline = year(start).tribe.lastProduction;
+  assert.equal(baseline.projectStarted, false);
+
+  const firstRequest = { regionId: 'river-ford', fromJobId: 'builder' };
+  const locked = structuredClone(start);
+  delete locked.civics.completed.IMPERIAL_ADMINISTRATION;
+  delete locked.research.completed.IMPERIAL_ADMINISTRATION;
+  assert.equal(engine.annualOutpostSummary(locked).unlocked, false);
+  assert.equal(engine.configureAnnualOutpostAction(locked, firstRequest), locked);
+  const poor = { ...start, inventory: { ...start.inventory, fiber: 0 } };
+  assert.equal(engine.configureAnnualOutpostAction(poor, firstRequest), poor);
+  assert.equal(engine.configureAnnualOutpostAction(start, { ...firstRequest, regionId: 'camp-heart' }), start);
+  assert.equal(engine.configureAnnualOutpostAction(start, { ...firstRequest, fromJobId: 'farmer' }), start);
+
+  const outcomes = model.sites.map(site => {
+    const { regionId } = site;
+    const result = site.operations.map(option => {
+      const request = { regionId, fromJobId: option.fromJobId };
+      const built = checkpointRoundTrip(engine.configureAnnualOutpostAction(start, request));
+      assert.deepEqual(built.annualOutpost.paid, OUTPOST_CONSTRUCTION_COST);
+      assert.equal(built.calendar.completedYears, start.calendar.completedYears);
+      assert.equal(built.ap, start.ap);
+      assert.deepEqual(built.projects, start.projects);
+      assert.deepEqual(built.tribe.assignments, start.tribe.assignments);
+      assert.deepEqual(built.inventory, engine.spendResources(start.inventory, OUTPOST_CONSTRUCTION_COST));
+      assert.equal(engine.configureAnnualOutpostAction(built, request), built);
+
+      const settled = checkpointRoundTrip(year(built));
+      const ledger = settled.tribe.lastProduction;
+      assert.deepEqual(ledger.outpost, option.receipt);
+      assert.equal(ledger.outpost.workers, 1);
+      assert.equal(ledger.outpost.year, start.calendar.completedYears + 1);
+      assert.equal(ledger.assignments[option.fromJobId], option.availableWorkers);
+      assert.equal(option.availableWorkers, option.previousWorkers - 1);
+      assert.deepEqual(option.projectWork, [baseline.projectWork, ledger.projectWork]);
+      assert.deepEqual(option.researchPoints, [baseline.researchPoints, ledger.researchPoints]);
+      if (option.fromJobId === 'scholar') assert.equal(ledger.researchPoints, baseline.researchPoints - 1);
+      assert.equal(settled.tribe.assignments[option.fromJobId], option.previousWorkers);
+      assert.equal(engine.runSettlementYearAction(settled, stamp(built)), settled);
+      assert.equal(engine.configureAnnualOutpostAction(settled, request), settled);
+      assert.equal(engine.configureAnnualOutpostAction(settled, { ...request, regionId: 'camp-heart' }), settled);
+      const otherRegion = regionId === 'river-ford' ? 'whisper-woods' : 'river-ford';
+      assert.equal(engine.configureAnnualOutpostAction(settled, { ...request, regionId: otherRegion }), settled);
+
+      const forged = structuredClone(settled);
+      forged.tribe.lastProduction.outpost.workers = 2;
+      assert.equal(checkpoint.isValidRunState(forged), false);
+      assert.throws(() => engine.normalizeState(forged), RangeError);
+      const missing = structuredClone(settled);
+      delete missing.tribe.lastProduction.outpost;
+      assert.equal(checkpoint.isValidRunState(missing), false);
+
+      const fromRiver = regionId === 'river-ford';
+      assert.deepEqual(ledger.outpost.received, fromRiver ? { stone: 2, clay: 1 } : { wood: 3, resin: 1 });
+      assert.equal(ledger.projectStarted, fromRiver);
+      assert.equal(settled.projects.resourceCommitted[projectId], fromRiver);
+      assert.equal(settled.inventory.stone, built.inventory.stone + (ledger.gains.stone || 0)
+        + (ledger.outpost.received.stone || 0) - (fromRiver ? project.cost.stone : 0));
+      if (!fromRiver) assert.equal(settled.inventory.resin, built.inventory.resin + (ledger.gains.resin || 0) + 1);
+      return settled;
+    });
+    const settled = result[0];
+    const settledModel = engine.annualOutpostSummary(settled);
+    const html = renderToStaticMarkup(React.createElement(WorldMap, { annualMode: true,
+      regions: engine.regionRows(settled), outpost: settledModel }));
+    assert.match(html, /is-outpost/);
+    assert.match(html, /거점 운영 쉬기/);
+    assert.ok(html.includes(site.name));
+    assert.ok(html.includes(settledModel.receiptText));
+    assert.match(html, new RegExp(`정착 ${settled.calendar.completedYears}년 정산`));
+    const paused = checkpointRoundTrip(engine.configureAnnualOutpostAction(settled, { regionId, fromJobId: '' }));
+    assert.deepEqual(paused.inventory, settled.inventory);
+    assert.deepEqual(paused.annualOutpost.paid, settled.annualOutpost.paid);
+    const next = checkpointRoundTrip(year(paused));
+    assert.equal(next.tribe.lastProduction.outpost.status, 'paused');
+    assert.equal(next.tribe.lastProduction.outpost.year, settled.calendar.completedYears + 1);
+    assert.deepEqual(next.tribe.lastProduction.outpost.received, {});
+    const restarted = checkpointRoundTrip(engine.configureAnnualOutpostAction(next, { regionId, fromJobId: 'builder' }));
+    assert.deepEqual(restarted.inventory, next.inventory);
+    const continued = checkpointRoundTrip(year(restarted));
+    assert.deepEqual(continued.tribe.lastProduction.outpost.received, settled.tribe.lastProduction.outpost.received);
+    assert.equal(continued.log.filter(line => line.includes('지방 거점을 건설했습니다.')).length, 1);
+    const { outpost, projectStarted, projectWork } = settled.tribe.lastProduction;
+    return { site: site.name, year: outpost.year, received: outpost.received, projectStarted, projectWork };
+  });
+
+  const html = renderToStaticMarkup(React.createElement(WorldMap, { annualMode: true,
+    regions: engine.regionRows(start), outpost: model, outpostSiteId: 'river-ford' }));
+  assert.match(html, /속삭임 숲/);
+  assert.match(html, /aria-pressed="true"[^>]*title="얕은 여울/);
+  assert.match(html, /돌 \+2, 점토 \+1/);
+  assert.match(html, /건설대 3명 → 2명/);
+  assert.match(html, /공공사업 0 → 2 작업/);
+
+  const trading = withTrade(engine.transferTribeWorkerAction(start, 'scholar', 'builder'), 'scholar');
+  const contested = engine.configureAnnualOutpostAction(trading, { regionId: 'river-ford', fromJobId: 'scholar' });
+  const forecast = engine.annualOutpostSummary(contested).sites[0].operations.find(option => option.fromJobId === 'scholar');
+  const competing = checkpointRoundTrip(year(contested));
+  assert.equal(competing.tribe.lastProduction.tradeRoute.workers, 1);
+  assert.deepEqual(competing.tribe.lastProduction.outpost, forecast.receipt);
+  assert.equal(competing.tribe.lastProduction.outpost.status, 'no-worker');
+  assert.deepEqual(competing.tribe.lastProduction.outpost.received, {});
+  assert.equal(competing.tribe.assignments.scholar, 1);
+  console.log('PASS two outposts branch from the same restored normal run; diverted crew, deliveries, project payment and future receipts match');
+  return { floor: start.calendar.completedYears, works: project.name, outcomes };
 }
 
 function compareActualRun(start, comparison, fromJobId) {
@@ -566,6 +688,7 @@ const originalRandom = Math.random;
 Math.random = () => { throw Error('project trade campaign requested ambient randomness'); };
 try {
   const { state, settlementDay, handoverYear } = startNaturalCampaign();
+  const outposts = verifyAnnualOutposts(state);
   const before = structuredClone(state);
   const summary = engine.annualTradeRouteSummary(state);
   assert.equal(summary.project.id, WORKS);
@@ -637,7 +760,7 @@ try {
   const constructionMonument = verifyMonumentConstruction(beforeNextProject);
   console.log(JSON.stringify({ seed: 7, settlementDay, handoverYear, tradeRouteYear: state.calendar.completedYears,
     startYear: builder.state.projects.tradeFunding[WORKS].year, builder: { complete: builder.completedYear, research: builder.researchPoints },
-    scholar: { complete: scholar.completedYear, research: scholar.researchPoints }, irrigation, grainTrade, constructionMonument }));
+    scholar: { complete: scholar.completedYear, research: scholar.researchPoints }, irrigation, grainTrade, constructionMonument, outposts }));
 } finally {
   Math.random = originalRandom;
 }
