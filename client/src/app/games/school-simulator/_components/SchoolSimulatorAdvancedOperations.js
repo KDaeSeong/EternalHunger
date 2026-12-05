@@ -170,7 +170,7 @@ export default function SchoolSimulatorAdvancedOperations({
                       cue="off"
                       onClick={() => applySchoolAction('공개 활동 시작', (current) => applySubjectShowcaseAction(current, subjectId, subjectShowcaseActionId))}
                       disabled={
-                        state.player.weeklyActionPoint < selectedSubjectShowcaseAction.apCost
+                        !selectedSubject.hasTeacher || state.player.weeklyActionPoint < selectedSubjectShowcaseAction.apCost
                         || state.school.budget < selectedSubjectShowcaseAction.budgetCost
                         || selectedSubjectShowcaseActive
                       }

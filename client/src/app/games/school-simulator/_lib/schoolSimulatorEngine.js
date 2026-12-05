@@ -858,9 +858,14 @@ function subjectPolicyMode(state, subjectId) {
 }
 
 function teacherForSubject(state, subject) {
-  return state.teachers.find((teacher) => teacher.subject === subject.teacherSubject)
-    || state.teachers.find((teacher) => teacher.subject === '생활지도')
-    || state.teachers[0];
+  return state.teachers.find(teacher => !teacher.isOnLeave && teacher.subject === subject.teacherSubject)
+    || state.teachers.find(teacher => !teacher.isOnLeave && teacher.subject === '생활지도')
+    || state.teachers.find(teacher => !teacher.isOnLeave);
+}
+
+function subjectTeacherName(teacher, subject) {
+  if (!teacher) return '교사 배정 대기';
+  return teacher.subject === subject.teacherSubject ? teacher.name : `${teacher.name} · 대체`;
 }
 
 function subjectScoreValue(student, subjectId) {
@@ -894,11 +899,12 @@ function applySubjectLearning(student, state, weekInfo, teachingBase) {
   let autonomyDelta = 0;
   SUBJECTS.forEach((subject) => {
     const teacher = teacherForSubject(state, subject);
+    if (!teacher) return;
     const mode = subjectPolicyMode(state, subject.id);
     const favorite = student.favoriteSubject === subject.id ? 1.2 : 1;
     const weak = student.weakSubject === subject.id ? 0.85 : 1;
     const examBoost = weekInfo.examType ? 0.4 : 0;
-    const gain = (teachingBase * 0.55 + Number(teacher?.teachingSkill || 60) / 55 + examBoost) * mode.learning * favorite * weak;
+    const gain = (teachingBase * 0.55 + Number(teacher.teachingSkill) / 55 + examBoost) * mode.learning * favorite * weak;
     nextScores[subject.id] = clamp(Number(nextScores[subject.id] || 50) + gain, 0, 100);
     stressDelta += mode.stress / SUBJECTS.length;
     satisfactionDelta += mode.satisfaction / SUBJECTS.length;
@@ -1177,6 +1183,7 @@ export function applySubjectPolicyAction(state, subjectId, modeId) {
   const mode = SUBJECT_POLICY_MODES.find((item) => item.id === modeId) || SUBJECT_POLICY_MODES[0];
   if (Number(current.player.weeklyActionPoint || 0) < 1) return addLog(current, 'AP가 부족합니다.');
   if (Number(current.school.budget || 0) < 80) return addLog(current, '예산이 부족합니다.');
+  const teacher = teacherForSubject(current, subject);
   return addLog({
     ...current,
     player: { ...current.player, weeklyActionPoint: Number(current.player.weeklyActionPoint || 0) - 1 },
@@ -1186,8 +1193,8 @@ export function applySubjectPolicyAction(state, subjectId, modeId) {
       expense: Number(current.school.expense || 0) + 80,
       subjectPolicies: { ...current.school.subjectPolicies, [subject.id]: { subject: subject.id, mode: mode.id } },
     },
-    teachers: current.teachers.map((teacher) => (
-      teacher.subject === subject.teacherSubject ? { ...teacher, fatigue: clamp(teacher.fatigue + 1, 0, 100) } : teacher
+    teachers: current.teachers.map((item) => (
+      item.id === teacher?.id ? { ...item, fatigue: clamp(item.fatigue + 1, 0, 100) } : item
     )),
   }, `${subject.label} 수업 방식을 ${mode.label}로 조정했습니다.`);
 }
@@ -1265,9 +1272,10 @@ export function runSubjectPresentationAction(state, subjectId) {
   const subject = SUBJECTS.find((item) => item.id === subjectId) || SUBJECTS[0];
   if (Number(current.player.weeklyActionPoint || 0) < 2) return addLog(current, 'AP가 부족합니다.');
   if (Number(current.school.budget || 0) < 220) return addLog(current, '예산이 부족합니다.');
-  const subjectAverage = Math.round(average(current.students.map((student) => student.subjectScores?.[subject.id] || student.understanding || 50)));
   const teacher = teacherForSubject(current, subject);
-  const presentationScore = clamp(subjectAverage * 0.68 + Number(teacher?.teachingSkill || 60) * 0.22 + Number(current.school.culture.autonomy || 50) * 0.1, 0, 100);
+  if (!teacher) return addLog(current, `${subject.label} 발표 수업을 맡을 교사가 필요합니다.`);
+  const subjectAverage = Math.round(average(current.students.map((student) => student.subjectScores?.[subject.id] || student.understanding || 50)));
+  const presentationScore = clamp(subjectAverage * 0.68 + Number(teacher.teachingSkill) * 0.22 + Number(current.school.culture.autonomy || 50) * 0.1, 0, 100);
   return addLog({
     ...current,
     player: { ...current.player, weeklyActionPoint: Number(current.player.weeklyActionPoint || 0) - 2 },
@@ -1290,6 +1298,8 @@ export function applySubjectShowcaseAction(state, subjectId, actionId) {
   if (Number(current.player.weeklyActionPoint || 0) < action.apCost) return addLog(current, 'AP가 부족합니다.');
   if (Number(current.school.budget || 0) < action.budgetCost) return addLog(current, '예산이 부족합니다.');
   if (Number(showcase[action.field] || 0) > 0) return addLog(current, `${subject.label} ${action.label} 활동은 이미 진행 중입니다.`);
+  const teacher = teacherForSubject(current, subject);
+  if (!teacher) return addLog(current, `${subject.label} ${action.label} 활동을 맡을 교사가 필요합니다.`);
 
   const targets = subjectShowcaseTargets(current, subject, action.id);
   const targetIds = new Set(targets.map((student) => student.id));
@@ -1309,7 +1319,6 @@ export function applySubjectShowcaseAction(state, subjectId, actionId) {
       relationStability: clamp(student.relationStability + (action.id === 'subjectWeek' ? 1 : 0), 0, 100),
     };
   });
-  const teacher = teacherForSubject(current, subject);
   const school = {
     ...current.school,
     budget: Number(current.school.budget || 0) - action.budgetCost,
@@ -1489,15 +1498,20 @@ function processSubjectShowcasesWeekly(state, students, school, teachers) {
 
   SUBJECTS.forEach((subject) => {
     const showcase = { ...subjectShowcases[subject.id] };
+    // A teacher returning at this settlement starts work the following week.
+    const teacher = teacherForSubject(state, subject);
     SUBJECT_SHOWCASE_ACTIONS.forEach((action) => {
       if (Number(showcase[action.field] || 0) <= 0) return;
+      if (!teacher) {
+        showcase.lastLog = `${subject.label} ${action.label} 활동은 교사 배정 대기 중입니다.`;
+        return;
+      }
       const tempState = { ...state, students: nextStudents, school: nextSchool, teachers: nextTeachers, subjectShowcases };
       const targets = subjectShowcaseTargets(tempState, subject, action.id);
       const targetIds = new Set(targets.map((student) => student.id));
       nextStudents = nextStudents.map((student) => (targetIds.has(student.id) ? applySubjectShowcaseStudentTick(student, subject, action.id) : student));
-      const teacher = teacherForSubject({ ...state, teachers: nextTeachers }, subject);
       nextTeachers = nextTeachers.map((item) => (
-        item.id === teacher?.id ? { ...item, fatigue: clamp(item.fatigue + (action.id === 'subjectWeek' ? 2 : 1), 0, 100), morale: clamp(item.morale + 1, 0, 100) } : item
+        item.id === teacher.id ? { ...item, fatigue: clamp(item.fatigue + (action.id === 'subjectWeek' ? 2 : 1), 0, 100), morale: clamp(item.morale + 1, 0, 100) } : item
       ));
       showcase[action.field] = Math.max(0, Number(showcase[action.field] || 0) - 1);
 
@@ -1581,10 +1595,11 @@ export function endWeekAction(state) {
   let current = normalizeState(state);
   const weekInfo = WEEK_SCHEDULE[current.school.week] || { label: '학기 종료', examType: null };
   const policy = POLICY_PRESETS.find((item) => item.id === current.school.policyPreset) || POLICY_PRESETS[0];
-  const avgTeacherSkill = average(current.teachers.map((teacher) => teacher.teachingSkill));
+  const activeTeachers = current.teachers.filter(teacher => !teacher.isOnLeave);
+  const avgTeacherSkill = average(activeTeachers.map(teacher => teacher.teachingSkill));
   const facilityAvg = average(current.facilities.map((facility) => facility.condition));
   const teachingBase = avgTeacherSkill / 26 + Number(current.school.culture.academic || 0) / 32 + facilityAvg / 60;
-  const welfareBase = Number(current.school.culture.welfare || 0) / 34 + average(current.teachers.map((teacher) => teacher.counselingSkill)) / 42;
+  const welfareBase = Number(current.school.culture.welfare || 0) / 34 + average(activeTeachers.map(teacher => teacher.counselingSkill)) / 42;
 
   let students = current.students.map((student) => {
     const learned = applySubjectLearning(student, current, weekInfo, teachingBase);
@@ -1780,7 +1795,8 @@ export function subjectPolicyRows(state) {
     const mode = SUBJECT_POLICY_MODES.find((item) => item.id === policy.mode) || SUBJECT_POLICY_MODES[0];
     const teacher = teacherForSubject(current, subject);
     const averageScore = Math.round(average(current.students.map((student) => student.subjectScores?.[subject.id] || student.understanding || 50)));
-    return { ...subject, mode: mode.id, modeLabel: mode.label, teacherName: teacher?.name || '미지정', averageScore };
+    return { ...subject, mode: mode.id, modeLabel: mode.label, teacherName: subjectTeacherName(teacher, subject),
+      hasTeacher: Boolean(teacher), averageScore };
   });
 }
 
@@ -1798,14 +1814,14 @@ export function subjectShowcaseRows(state) {
     const averageScore = Math.round(average(current.students.map((student) => subjectScoreValue(student, subject.id))));
     const brandPotential = Math.round(
       averageScore * 0.25
-      + Number(teacher?.teachingSkill || 60) * 0.15
+      + Number(teacher?.teachingSkill || 0) * 0.15
       + presentationTargets * 0.8
       + weekTargets * 0.5
       + Number(showcase.brandSignal || 0)
     );
     return {
       ...subject,
-      teacherName: teacher?.name || '미지정',
+      teacherName: subjectTeacherName(teacher, subject),
       averageScore,
       publicLessonWeeks: Number(showcase.publicLessonWeeks || 0),
       achievementPresentationWeeks: Number(showcase.achievementPresentationWeeks || 0),

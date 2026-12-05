@@ -100,6 +100,7 @@ export default function CompanyReportArchiveLedgerPanels({
               {receivables.map((ar) => <option value={ar.id} key={ar.id}>{ar.id} / {ar.partnerName} / {formatMoney(ar.remaining)} / {ar.timingLabel}</option>)}
             </select>
           </label>
+          {selectedOrder?.remainingUnits > 0 ? <p className="games-hint">이 주문의 출고 예약 {selectedOrder.reservedUnits}/{selectedOrder.remainingUnits}개</p> : null}
           <div style={{ display: 'grid', gap: 8 }}>
             <ActionButton action="shipment" cue="off" disabled={!selectedOrder} onClick={() => applyLedgerAction('주문 출고', (current) => shipOrderAction(current, selectedOrder?.id))}>선택 주문 출고</ActionButton>
             <ActionButton action="collection" cue="off" disabled={!selectedReceivable?.canCollect} onClick={() => applyLedgerAction('채권 회수', (current) => collectReceivableAction(current, selectedReceivable?.id))}>선택 채권 전액 회수</ActionButton>
@@ -298,6 +299,7 @@ export default function CompanyReportArchiveLedgerPanels({
                   <span>{stock.category} / {stock.character}</span>
                   <strong>{stock.name}</strong>
                   <span>평균원가 {formatMoney(stock.avgCost)} / 장부 {formatMoney(stock.amount)}</span>
+                  <span>주문 예약 {stock.reserved}개 · 가용 {stock.available}개</span>
                 </div>
                 <strong>{stock.onHand}개</strong>
               </CompanyReportIconRow>

@@ -13,9 +13,8 @@ import {
   gameRoomCreateHref,
   getAllGames,
   getGameRouteFamily,
-  getGamePortingChecklist,
 } from '../_lib/gameCatalog';
-import { getGamePortingProgress } from '../_lib/gamePortingProgress.mjs';
+import { getApplicableGamePortingChecklist, getGamePortingProgress } from '../_lib/gamePortingProgress.mjs';
 import { gameDisplayTitle, gameTagline } from '../_lib/gameTaglines';
 import { gamePlayHref } from './GamesHubCards';
 
@@ -163,7 +162,7 @@ export default function GameDetailPageContent() {
     ['저장 슬롯', integration.supportsSaves ? '지원' : '미지원'],
     ['결과 처리', integration.resultMode || 'manual'],
   ] : [];
-  const portingChecklist = game ? getGamePortingChecklist(game) : [];
+  const portingChecklist = game ? getApplicableGamePortingChecklist(game) : [];
   const portingProgress = game ? getGamePortingProgress(game) : { done: 0, total: 0, label: '0/0' };
   const integrationHref = integration.roomSystem === 'game-room' ? gameRoomCreateHref(game) : game?.primaryHref || '/games';
 

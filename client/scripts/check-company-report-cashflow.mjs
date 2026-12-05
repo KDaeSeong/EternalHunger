@@ -254,7 +254,7 @@ check('credit boundary permits the exact remaining amount and blocks one additio
   const changed = clone(exact);
   changed.inventory['book-akashi'].onHand += 1;
   changed.orders[0].quantity += 1; // Existing stored order differs from today's available credit.
-  expectCreditShipmentBlocked(changed, exactOrderId);
+  expectCreditShipmentBlocked(normalizeState(changed), exactOrderId);
 });
 
 check('twelve real business months keep credit, collections and profitable closing linked across a year', () => {

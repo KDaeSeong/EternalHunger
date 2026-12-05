@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import './lib/register-simulation-modules.mjs';
 
 const sourceUrl = new URL('../src/app/games/school-simulator/_lib/schoolSimulatorFeedback.js', import.meta.url);
 const iconSourceUrl = new URL('../src/app/games/_components/GameActionIcon.js', import.meta.url);
@@ -339,6 +340,40 @@ assert.match(pageSource, /if \(presentation\.cue\) playGameSfx\(presentation\.cu
 assert.match(pageSource, /schoolFeedbackImpacts\(previousState, nextState\)/);
 assert.match(pageSource, /<SchoolSimulatorImpactStrip items=\{resultImpacts\} \/>/);
 assert.match(pageSource, /onLoaded: \(nextState\) => \{[\s\S]*?stateRef\.current = nextState;[\s\S]*?setResultImpacts\(\[\]\)/);
+
+const school = await import('../src/app/games/school-simulator/_lib/schoolSimulatorEngine.js');
+const schoolStart = school.createNewState({ runId: 'school-teacher-leave' });
+const mathTeacher = schoolStart.teachers.find(teacher => teacher.subject === '수학');
+const leave = school.applyTeacherAction(schoolStart, mathTeacher.id, 'teacher_short_leave');
+const teacherAfter = (state, id = mathTeacher.id) => state.teachers.find(teacher => teacher.id === id);
+const mathSubject = state => school.subjectPolicyRows(state).find(row => row.id === 'math');
+assert.equal(teacherAfter(leave).leaveWeeksRemaining, 2);
+const substituteLabel = mathSubject(leave).teacherName;
+assert.match(substituteLabel, /대체$/);
+const substitute = leave.teachers.find(teacher => substituteLabel === `${teacher.name} · 대체`);
+const lesson = school.applySubjectShowcaseAction(leave, 'math', 'publicLesson');
+assert.ok(lesson.subjectShowcases.math.publicLessonWeeks > 0);
+assert.equal(teacherAfter(lesson).fatigue, teacherAfter(leave).fatigue);
+assert.equal(teacherAfter(lesson, substitute.id).fatigue, teacherAfter(leave, substitute.id).fatigue + 1);
+const weekOne = school.endWeekAction(lesson);
+assert.equal(teacherAfter(weekOne).leaveWeeksRemaining, 1);
+const weekTwo = school.endWeekAction(weekOne);
+assert.equal(teacherAfter(weekTwo).isOnLeave, false);
+assert.equal(mathSubject(weekTwo).teacherName, mathTeacher.name);
+
+const unavailable = { ...lesson, teachers: lesson.teachers.map(teacher => ({ ...teacher, isOnLeave: true, leaveWeeksRemaining: 1 })) };
+const denied = school.applySubjectShowcaseAction(unavailable, 'science', 'publicLesson');
+assert.match(denied.log[0], /활동을 맡을 교사가 필요/);
+assert.equal(denied.player.weeklyActionPoint, unavailable.player.weeklyActionPoint);
+assert.equal(denied.school.budget, unavailable.school.budget);
+assert.equal(mathSubject(unavailable).hasTeacher, false);
+const returned = school.endWeekAction(unavailable);
+assert.equal(returned.subjectShowcases.math.publicLessonWeeks, unavailable.subjectShowcases.math.publicLessonWeeks);
+// The science club can independently add math/science points during this week.
+assert.equal(returned.students[0].subjectScores.language, unavailable.students[0].subjectScores.language);
+assert.ok(returned.teachers.every(teacher => !teacher.isOnLeave));
+assert.equal(school.endWeekAction(returned).subjectShowcases.math.publicLessonWeeks, returned.subjectShowcases.math.publicLessonWeeks - 1);
+console.log('PASS a two-week leave uses a substitute; unstaffed lessons wait until the week after return');
 
 console.log(JSON.stringify({
   transitions: dedicatedProfiles.length,

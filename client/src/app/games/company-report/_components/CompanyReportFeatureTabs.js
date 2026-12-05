@@ -68,7 +68,7 @@ function buildOperationQueue({
   state,
 }) {
   const rows = [];
-  const selectedOrderOpen = selectedOrder && selectedOrder.status !== 'SHIPPED' && selectedOrder.status !== 'COMPLETED';
+  const selectedOrderOpen = selectedOrder?.remainingUnits > 0;
   const selectedReceivableOpen = selectedReceivable?.canCollect;
   const calendar = calendarSummary(state);
   const selectedVatOpen = selectedVatRow && Number(selectedVatRow.remainingAmount || 0) > 0;
@@ -98,15 +98,16 @@ function buildOperationQueue({
   }
 
   if (selectedOrderOpen) {
+    const needsStock = selectedOrder.reservedUnits < selectedOrder.remainingUnits;
     rows.push({
       id: 'ship-order',
       tab: 'trade',
       kind: '매출',
       title: `${selectedOrder.partnerName || '선택 주문'} 출고`,
-      detail: `${selectedOrder.productName || selectedOrder.productId} · ${selectedOrder.quantity}개 · 상태 ${selectedOrder.status}`,
-      priorityLabel: '진행',
-      priorityTone: 'recommended',
-      expectedImpact: '매출 인식 · 채권 생성',
+      detail: `${selectedOrder.productName || selectedOrder.productId} · 출고 예약 ${selectedOrder.reservedUnits}/${selectedOrder.remainingUnits}개`,
+      priorityLabel: needsStock ? '재고 부족' : '진행',
+      priorityTone: needsStock ? 'warning' : 'recommended',
+      expectedImpact: needsStock ? '생산 입고 후 출고' : '매출 인식 · 채권 생성',
       action: 'ship-order',
       actionLabel: '출고',
     });
@@ -285,6 +286,7 @@ export default function CompanyReportFeatureTabs({
   vatPayAmount,
 }) {
   const calendar = calendarSummary(state);
+  const stock = stocks.find(row => row.id === productId);
   const operationQueue = useMemo(() => buildOperationQueue({
     capitalSummary,
     globalSummary,
@@ -465,9 +467,10 @@ export default function CompanyReportFeatureTabs({
                   </label>
                   <div className="games-rank-split">
                     <SmallStat label="수량" value={quantity} />
-                    <SmallStat label="재고" value={stocks.find((row) => row.id === productId)?.onHand || 0} />
+                    <SmallStat label="가용 재고" value={`${stock?.available || 0}개`} />
                     <SmallStat label="거래처" value={PARTNERS.find((partner) => partner.id === partnerId)?.name || partnerId} />
                   </div>
+                  {stock ? <p className="games-hint">보유 {stock.onHand}개 · 주문 예약 {stock.reserved}개</p> : null}
                   <p className="games-hint">{calendar.currentDate} · 남은 작업일 {calendar.daysRemaining}일 · 생산 {calendar.productionUnitsPerDay.toLocaleString('ko-KR')}개/일 · 출고 {calendar.shipmentUnitsPerDay.toLocaleString('ko-KR')}개/일</p>
                   <div style={{ display: 'grid', gap: 8 }}>
                     <ActionButton action="order" cue="off" onClick={() => applyLedgerAction('주문 생성', (current) => createOrderAction(current, partnerId, productId, quantity))}>주문 생성</ActionButton>
@@ -495,6 +498,7 @@ export default function CompanyReportFeatureTabs({
                     <SmallStat label="출고 주문" value={report.shippedOrders} />
                     <SmallStat label="선택 주문" value={selectedOrder?.status || '-'} />
                   </div>
+                  {selectedOrder?.remainingUnits > 0 ? <p className="games-hint">이 주문의 출고 예약 {selectedOrder.reservedUnits}/{selectedOrder.remainingUnits}개</p> : null}
                   <div style={{ display: 'grid', gap: 8 }}>
                     <ActionButton action="shipment" cue="off" disabled={!selectedOrder} onClick={() => applyLedgerAction('주문 출고', (current) => shipOrderAction(current, selectedOrder?.id))}>선택 주문 출고</ActionButton>
                     <ActionButton action="collection" cue="off" disabled={!selectedReceivable?.canCollect} onClick={() => applyLedgerAction('채권 회수', (current) => collectReceivableAction(current, selectedReceivable?.id))}>선택 채권 회수</ActionButton>

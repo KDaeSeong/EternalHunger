@@ -62,12 +62,12 @@ export function createNewState(options = {}) {
     operatingExpensePeriod: { year: 2026, month: 2, marketingKrw: 0, disclosureKrw: 0, coverage: 'full-period' },
     inventory: {
       'book-akashi': { onHand: 480, reserved: 0, avgCost: 9000 },
-      'event-hwahwa': { onHand: 150, reserved: 50, avgCost: 18000 },
+      'event-hwahwa': { onHand: 150, reserved: 0, avgCost: 18000 },
       'goods-aero': { onHand: 650, reserved: 0, avgCost: 7000 },
       'figure-hae': { onHand: 90, reserved: 0, avgCost: 35000 },
       'video-borama': { onHand: 200, reserved: 60, avgCost: 12000 },
       'goods-shiroko': { onHand: 360, reserved: 0, avgCost: 8500 },
-      'video-furina': { onHand: 120, reserved: 40, avgCost: 16000 },
+      'video-furina': { onHand: 120, reserved: 0, avgCost: 16000 },
     },
     orders: [
       createOrderSeed(1, 'future-book', 'book-akashi', 120, 'COMPLETED', 120),
@@ -145,6 +145,41 @@ export function createNewState(options = {}) {
   };
 }
 
+function unshippedOrderUnits(order) {
+  if (order?.status !== 'CONFIRMED') return 0;
+  const units = Number(order.quantity) - Number(order.shippedQty ?? 0);
+  return Number.isSafeInteger(units) && units > 0 ? units : 0;
+}
+
+function allocateOrderStock(inventory, orders) {
+  const byProduct = new Map();
+  const byOrder = new Map();
+  // New orders are prepended. Assign physical stock to earlier confirmed orders first.
+  for (let index = orders.length - 1; index >= 0; index--) {
+    const order = orders[index];
+    const demand = unshippedOrderUnits(order);
+    if (!demand) continue;
+    const reserved = byProduct.get(order.productId) || 0;
+    const available = Math.max(0, Math.floor(Number(inventory[order.productId]?.onHand) || 0) - reserved);
+    const units = Math.min(demand, available);
+    byProduct.set(order.productId, reserved + units);
+    byOrder.set(order.id, units);
+  }
+  return { byProduct, byOrder };
+}
+
+function inventoryWithOrderReservations(inventory, orders) {
+  const { byProduct } = allocateOrderStock(inventory, orders);
+  return Object.fromEntries(Object.entries(inventory).map(([id, stock]) => {
+    const reserved = byProduct.get(id) || 0;
+    return [id, stock?.reserved === reserved ? stock : { ...stock, reserved }];
+  }));
+}
+
+function withOrderReservations(state) {
+  return { ...state, inventory: inventoryWithOrderReservations(state.inventory, state.orders) };
+}
+
 export function normalizeState(value) {
   const base = createNewState();
   if (!value || typeof value !== 'object') return base;
@@ -152,7 +187,7 @@ export function normalizeState(value) {
     ? { ...base.company, ...value.company }
     : base.company;
   const company = { ...rawCompany, day: businessDay(rawCompany) };
-  return {
+  return withOrderReservations({
     ...base,
     ...value,
     company,
@@ -173,7 +208,7 @@ export function normalizeState(value) {
     global: normalizeGlobalState(value.global, base.global),
     capitalMarket: normalizeCapitalMarketState(value.capitalMarket, base.capitalMarket),
     log: Array.isArray(value.log) ? value.log.slice(0, 120) : base.log,
-  };
+  });
 }
 
 function normalizeCashFlowPeriod(period, company) {
@@ -468,11 +503,11 @@ export function createOrderAction(state, partnerId, productId, quantity) {
     year: current.company.year,
     month: current.company.month,
   };
-  return addLog({
+  return addLog(withOrderReservations({
     ...current,
     orders: [order, ...current.orders],
     nextOrderNo: Number(current.nextOrderNo || 1) + 1,
-  }, `${partner.name} 주문 ${order.no}를 생성했습니다. ${product.name} ${qty}개.`);
+  }), `${partner.name} 주문 ${order.no}를 생성했습니다. ${product.name} ${qty}개.`);
 }
 
 export function shipOrderAction(state, orderId) {
@@ -481,8 +516,10 @@ export function shipOrderAction(state, orderId) {
   if (!order) return current;
   if (order.status === 'SHIPPED' || order.status === 'COMPLETED') return addLog(current, '이미 출고된 주문입니다.');
   const stock = current.inventory[order.productId] || { onHand: 0, reserved: 0, avgCost: order.unitCost };
-  const remaining = Math.max(0, Number(order.quantity || 0) - Number(order.shippedQty || 0));
-  if (stock.onHand < remaining) return addLog(current, '재고가 부족해 출고할 수 없습니다. 먼저 입고를 진행하세요.');
+  const remaining = unshippedOrderUnits(order);
+  if (!remaining) return addLog(current, '출고할 남은 주문 수량이 없습니다.');
+  const reserved = allocateOrderStock(current.inventory, current.orders).byOrder.get(order.id) || 0;
+  if (reserved < remaining) return addLog(current, `재고가 부족해 출고할 수 없습니다. 주문 예약 ${reserved}/${remaining}개. 생산 입고 후 다시 시도하세요.`);
   const receivableAmount = Math.round(order.unitPrice * remaining * 1.1);
   // Queued orders are not invoices yet. Recheck the actual unpaid exposure
   // when shipping, including VAT, rather than trusting the order-time limit.
@@ -510,7 +547,7 @@ export function shipOrderAction(state, orderId) {
     termDays,
     paymentTermsVersion: 1,
   };
-  return addLog({
+  return addLog(withOrderReservations({
     ...current,
     company,
     inventory: {
@@ -530,7 +567,7 @@ export function shipOrderAction(state, orderId) {
     } : item),
     receivables: [receivable, ...current.receivables],
     nextReceivableNo: Number(current.nextReceivableNo || 1) + 1,
-  }, `${order.no} 출고 완료 (${issuedDate}, ${days}일 작업). 매출채권 ${formatMoney(receivableAmount)} / 결제일 ${receivable.dueDate} (${termDays}일 조건).`);
+  }), `${order.no} 출고 완료 (${issuedDate}, ${days}일 작업). 매출채권 ${formatMoney(receivableAmount)} / 결제일 ${receivable.dueDate} (${termDays}일 조건).`);
 }
 
 export function collectReceivableAction(state, receivableId) {
@@ -563,14 +600,14 @@ export function inboundInventoryAction(state, productId, quantity) {
   const stock = current.inventory[product.id] || { onHand: 0, reserved: 0, avgCost: product.unitCost };
   const totalCost = stock.onHand * stock.avgCost + cost;
   const nextQty = stock.onHand + qty;
-  return addLog({
+  return addLog(withOrderReservations({
     ...current,
     company: { ...company, cashKrw: Number(current.company.cashKrw || 0) - cost },
     inventory: {
       ...current.inventory,
       [product.id]: { ...stock, onHand: nextQty, avgCost: Math.round(totalCost / Math.max(1, nextQty)) },
     },
-  }, `${product.name} ${qty}개를 생산 입고했습니다. ${days}일 작업 → ${businessDate(company)} / ${formatMoney(cost)} 지출.`);
+  }), `${product.name} ${qty}개를 생산 입고했습니다. ${days}일 작업 → ${businessDate(company)} / ${formatMoney(cost)} 지출.`);
 }
 
 export function closeInventoryValuationAction(state) {
@@ -899,7 +936,7 @@ export function settleGlobalTradeAction(state) {
       reputation: clamp(Number(current.company.reputation || 0) + exportResults.length * 2 + importResults.length, 0, 100),
       fanBase: Number(current.company.fanBase || 0) + exportResults.reduce((sum, row) => sum + row.soldUnits * 12, 0),
     },
-    inventory: nextInventory,
+    inventory: inventoryWithOrderReservations(nextInventory, current.orders),
     global: {
       ...current.global,
       exportPlans: current.global.exportPlans.map((plan) => plan.status === 'ACTIVE' ? { ...plan, status: 'COMPLETED' } : plan),
@@ -1395,9 +1432,15 @@ export function ledgerRestorePlan(state, restoreMode = 'FULL_LEDGER', tablesText
   const operatingExpenseChanged = selection.tables.some((table) => table.tableName === 'company_info')
     && snapshot.payload.operatingExpensePeriod
     && JSON.stringify(snapshot.payload.operatingExpensePeriod) !== JSON.stringify(current.operatingExpensePeriod);
-  const recalculatedSnapshotChecksum = ledgerManifestChecksum(snapshot.payload, selection.tables);
-  const currentChecksum = ledgerManifestChecksum(snapshotPayload(current), selection.tables);
-  const tableDiffs = selection.tables.map((table) => tableDiffFor(snapshot.payload, snapshotPayload(current), table));
+  const currentPayload = snapshotPayload(current);
+  // Keep the original checksum check above. Compare derived reservations using
+  // the orders that will actually be present after this selection is restored.
+  const restoreOrders = selection.tables.some(table => table.key === 'orders') ? snapshot.payload.orders : current.orders;
+  const restorePayload = snapshot.payload.inventory ? { ...snapshot.payload,
+    inventory: inventoryWithOrderReservations(snapshot.payload.inventory, restoreOrders ?? []) } : snapshot.payload;
+  const recalculatedSnapshotChecksum = ledgerManifestChecksum(restorePayload, selection.tables);
+  const currentChecksum = ledgerManifestChecksum(currentPayload, selection.tables);
+  const tableDiffs = selection.tables.map((table) => tableDiffFor(restorePayload, currentPayload, table));
   const changedCount = tableDiffs.filter((row) => row.diffStatus !== 'MATCH').length;
   const restoreOrder = buildLedgerRestoreOrder(selection.tables);
   const warnings = [
@@ -1510,6 +1553,7 @@ export function inventoryRows(state) {
     return {
       ...product,
       ...stock,
+      available: Math.max(0, Number(stock.onHand || 0) - stock.reserved),
       amount: Number(stock.onHand || 0) * Number(stock.avgCost ?? product.unitCost ?? 0),
     };
   });
@@ -1588,6 +1632,7 @@ export function vatScheduleRows(state, year = null) {
 
 export function orderRows(state) {
   const current = normalizeState(state);
+  const { byOrder } = allocateOrderStock(current.inventory, current.orders);
   return current.orders.map((order) => {
     const product = getProduct(order.productId);
     const partner = getPartner(order.partnerId);
@@ -1596,6 +1641,8 @@ export function orderRows(state) {
       ...order,
       productName: product?.name || order.productId,
       partnerName: partner?.name || order.partnerId,
+      remainingUnits: unshippedOrderUnits(order),
+      reservedUnits: byOrder.get(order.id) || 0,
       amount,
       vatAmount: Math.round(amount * 0.1),
       totalAmount: Math.round(amount * 1.1),

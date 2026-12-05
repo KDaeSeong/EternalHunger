@@ -648,25 +648,6 @@ export function getGamePortingChecklist(gameOrSlug) {
   ];
 }
 
-export function getGamePortingProgress(gameOrSlug) {
-  const items = getGamePortingChecklist(gameOrSlug);
-  const total = items.length || 1;
-  const done = items.filter((item) => item.done).length;
-  const integration = getGameIntegration(gameOrSlug);
-  const configuredPct = Number(integration.completionPct);
-  const percent = Number.isFinite(configuredPct)
-    ? Math.max(0, Math.min(100, Math.round(configuredPct)))
-    : Math.round((done / total) * 100);
-  return {
-    done,
-    total,
-    ratio: done / total,
-    label: `${done}/${total}`,
-    percent,
-    percentLabel: `${percent}%`,
-  };
-}
-
 export function dynamicGameCandidateToGame(candidate) {
   if (!candidate || typeof candidate !== 'object') return null;
   const slug = String(candidate.slug || '').trim();
@@ -716,7 +697,10 @@ export function dynamicGameCandidateToGame(candidate) {
 }
 
 export function getAllGames() {
-  return [...GAME_CATALOG, ...GAME_ROADMAP].map((game) => withGameIntegration(game));
+  return [
+    ...GAME_CATALOG.map(withGameIntegration),
+    ...GAME_ROADMAP.map(withRoadmapGameIntegration),
+  ];
 }
 
 export function getGameRoomOptions() {
@@ -739,20 +723,22 @@ export function findGameBySlug(slug) {
   if (liveGame) return withGameIntegration(liveGame);
 
   const roadmapGame = GAME_ROADMAP.find((game) => game.slug === key);
-  if (!roadmapGame) return null;
-  const prototypeRoutes = new Set([...MYANIME_GAME_SLUGS, ...SRPG_GAME_SLUGS]);
-  const playableAliases = GAME_ENTRY_ROUTES;
-  const hasPrototype = prototypeRoutes.has(key);
+  return roadmapGame ? withRoadmapGameIntegration(roadmapGame) : null;
+}
+
+function withRoadmapGameIntegration(roadmapGame) {
+  const { slug } = roadmapGame;
+  const playHref = GAME_ENTRY_ROUTES[slug];
 
   return withGameIntegration({
     ...roadmapGame,
     tone: 'roadmap',
     detail: roadmapGame.summary || '',
-    primaryHref: hasPrototype ? playableAliases[key] || `/games/${key}/play` : `/board?category=game&gameSlug=${key}&write=1`,
-    primaryLabel: hasPrototype ? '프로토타입 플레이' : '이식 논의',
-    boardHref: `/board?category=game&gameSlug=${key}`,
+    primaryHref: playHref || `/board?category=game&gameSlug=${slug}&write=1`,
+    primaryLabel: playHref ? '프로토타입 플레이' : '이식 논의',
+    boardHref: `/board?category=game&gameSlug=${slug}`,
     boardLabel: '게임 게시판',
-    recordHref: `/games/records?gameSlug=${key}`,
+    recordHref: `/games/records?gameSlug=${slug}`,
     recordLabel: '전적',
     guideHref: '/guides',
     guideLabel: '가이드',

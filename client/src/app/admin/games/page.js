@@ -3,11 +3,10 @@ import {
   GAME_CATALOG,
   GAME_ROADMAP,
   findGameBySlug,
-  getGamePortingChecklist,
   gameBoardWriteHref,
   gameRoomCreateHref,
 } from '../../games/_lib/gameCatalog';
-import { getGamePortingProgress } from '../../games/_lib/gamePortingProgress.mjs';
+import { getApplicableGamePortingChecklist, getGamePortingProgress } from '../../games/_lib/gamePortingProgress.mjs';
 import GameCandidateManager from './_components/GameCandidateManager';
 
 export const metadata = {
@@ -31,7 +30,7 @@ function getRows() {
     .map((base, index) => {
       const game = findGameBySlug(base.slug);
       if (!game) return null;
-      const checklist = getGamePortingChecklist(game);
+      const checklist = getApplicableGamePortingChecklist(game);
       const progress = getGamePortingProgress(game);
       return {
         ...game,

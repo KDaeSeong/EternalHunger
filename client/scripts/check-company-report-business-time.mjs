@@ -54,6 +54,73 @@ check('valid numeric-string quantity preserves exact production cost, workday an
   assert.equal(ordered.company.day, produced.company.day);
 });
 
+check('new confirmed orders cannot ship with another order’s reserved stock', () => {
+  const productId = 'video-borama';
+  const before = seed();
+  const first = before.orders.find(row => row.productId === productId && row.status === 'CONFIRMED');
+  const queued = createOrderAction(before, 'globe-media', productId, 160);
+  const second = queued.orders[0];
+  const stock = state => engine.inventoryRows(state).find(row => row.id === productId);
+  const order = (state, id) => engine.orderRows(state).find(row => row.id === id);
+  assert.equal(stock(before).available, 140);
+  assert.equal(stock(queued).reserved, 200);
+  assert.equal(order(queued, first.id).reservedUnits, 60);
+  assert.equal(order(queued, second.id).reservedUnits, 140);
+
+  const blocked = shipOrderAction(queued, second.id);
+  assertOnlyLogChanged(queued, blocked);
+  assert.match(blocked.log[0], /주문 예약 140\/160개/);
+
+  const firstShipped = shipOrderAction(blocked, first.id);
+  assert.equal(firstShipped.inventory[productId].onHand, 140);
+  assert.equal(firstShipped.inventory[productId].reserved, 140);
+  assert.equal(order(firstShipped, first.id).reservedUnits, 0);
+  const restocked = inboundInventoryAction(firstShipped, productId, 20);
+  assert.equal(restocked.inventory[productId].reserved, 160);
+  const finished = shipOrderAction(restocked, second.id);
+  assert.equal(stock(finished).onHand, 0);
+  assert.equal(stock(finished).reserved, 0);
+  assert.equal(finished.receivables.filter(row => row.orderId === second.id).length, 1);
+  assertOnlyLogChanged(finished, shipOrderAction(finished, second.id));
+});
+
+check('loading an older ledger recalculates only reserved inventory from its confirmed orders', () => {
+  const before = seed();
+  before.inventory['video-borama'].reserved = 999;
+  before.inventory['event-hwahwa'].reserved = 50;
+  const normalized = engine.normalizeState(clone(before));
+  assert.equal(normalized.inventory['video-borama'].reserved, 60);
+  assert.equal(normalized.inventory['event-hwahwa'].reserved, 0);
+  assert.deepEqual(normalized.orders, before.orders);
+  assert.deepEqual(normalized.company, before.company);
+  assert.equal(normalized.inventory['video-borama'].onHand, 200);
+
+  const stored = engine.createLedgerSnapshotAction(normalized);
+  const legacySnapshot = stored.ledgerSnapshots[0];
+  delete legacySnapshot.manifestChecksum;
+  legacySnapshot.payload.inventory['video-borama'].reserved = 999;
+  const advanced = shipOrderAction(stored, before.orders.at(-1).id);
+  const restored = engine.restoreLedgerSnapshotAction(clone(advanced));
+  assert.equal(restored.ledgerSnapshots[0].payload.inventory['video-borama'].reserved, 999);
+  assert.equal(restored.inventory['video-borama'].reserved, 60);
+  assert.equal(restored.inventory['video-borama'].onHand, 200);
+  assert.equal(restored.restoreHistory[0].status, 'SUCCESS');
+});
+
+check('restoring only the stock table keeps reservations tied to current confirmed orders', () => {
+  const productId = 'video-borama';
+  const saved = engine.createLedgerSnapshotAction(seed());
+  const queued = createOrderAction(saved, 'globe-media', productId, 160);
+  const incoming = inboundInventoryAction(queued, productId, 20);
+  assert.equal(incoming.inventory[productId].reserved, 220);
+  const restored = engine.restoreLedgerSnapshotAction(incoming, 'SELECTED_TABLES', 'inventory_balance');
+  assert.deepEqual(restored.orders, incoming.orders);
+  assert.equal(restored.inventory[productId].onHand, 200);
+  assert.equal(restored.inventory[productId].reserved, 200);
+  assert.equal(restored.restoreHistory[0].status, 'SUCCESS');
+  assert.equal(engine.orderRows(restored).find(row => row.id === queued.orders[0].id).reservedUnits, 140);
+});
+
 check('60-day customer cannot pay immediately or release shipment credit early', () => {
   const state = shipment('globe-media');
   const row = state.receivables[0];

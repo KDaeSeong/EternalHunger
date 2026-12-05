@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
 import { ENEMY_TYPES, PADS, ROUTE, SAVE_VERSION, STUDENTS } from '../src/app/games/infinite-defense/_lib/infiniteDefenseData.js';
 import * as engine from '../src/app/games/infinite-defense/_lib/infiniteDefenseEngine.js';
 import { localSaveKey, readLocalRun, writeLocalRun } from '../src/app/games/infinite-defense/_lib/infiniteDefenseStorage.js';
@@ -12,6 +14,44 @@ const storage = () => {
   const data = new Map();
   return { data, getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
 };
+
+// Execute the actual hook's storage effect on a deterministic event clock.
+const sessionUrl = new URL('../src/app/games/infinite-defense/_hooks/useInfiniteDefenseSession.js', import.meta.url);
+const sessionSource = ts.createSourceFile(sessionUrl.pathname, readFileSync(sessionUrl, 'utf8'), ts.ScriptTarget.Latest, true);
+let storageEffect;
+function findStorageEffect(node) {
+  if (ts.isCallExpression(node) && node.expression.getText(sessionSource) === 'useEffect'
+    && node.arguments[0]?.getText(sessionSource).includes("document.addEventListener('visibilitychange'")) {
+    storageEffect = node.arguments[0].getText(sessionSource);
+  }
+  ts.forEachChild(node, findStorageEffect);
+}
+findStorageEffect(sessionSource);
+assert.ok(storageEffect, 'The live storage effect must be present');
+
+function mountedStorage(initial) {
+  const owner = 'guest';
+  const db = storage();
+  const listeners = {};
+  const latestRef = { current: initial };
+  let now = initial.savedAt;
+  const document = { hidden: false, addEventListener: (event, action) => { listeners[event] = action; }, removeEventListener() {} };
+  const window = {
+    localStorage: db, setInterval: action => { listeners.periodic = action; return 1; }, clearInterval() {},
+    addEventListener: (event, action) => { listeners[event] = action; }, removeEventListener() {},
+  };
+  const scope = {
+    ready: true, owner, ownerRef: { current: owner }, storageBlockedRef: { current: false }, latestRef,
+    hiddenCheckpointRef: { current: null }, window, document, localSaveKey, setPaused: engine.setPaused,
+    replace: update => { latestRef.current = typeof update === 'function' ? update(latestRef.current) : update; return latestRef.current; },
+    serializeState: state => engine.serializeState(state, now),
+    restoreState: state => engine.restoreState(state, now),
+    writeLocalRun: (target, key, state, stamp = now) => writeLocalRun(target, key, state, stamp),
+    setMessage() {},
+  };
+  const mount = new Function(...Object.keys(scope), `return (${storageEffect});`)(...Object.values(scope));
+  return { db, document, listeners, latestRef, unmount: mount(), advance: delta => { now += delta; }, now: () => now };
+}
 
 check('initial state validates and cannot start without defenders', () => {
   const state = fresh();
@@ -235,6 +275,53 @@ check('per-account local checkpoints do not touch other games or users', () => {
   assert.equal(db.getItem('user'), 'protected');
   assert.equal(db.getItem('other-game'), 'original');
   assert.notEqual(localSaveKey('guest'), localSaveKey('account:123'));
+});
+check('hidden periodic saves and pagehide retain all mining up to a fresh reopen', () => {
+  const state = engine.assignStudent(fresh(), 'noa', 'mine');
+  const session = mountedStorage(state);
+  session.document.hidden = true;
+  session.listeners.visibilitychange();
+  session.advance(300000);
+  session.listeners.periodic();
+  session.advance(300000);
+  session.listeners.pagehide();
+  const raw = JSON.parse(session.db.getItem(localSaveKey('guest')));
+  assert.equal(raw.savedAt, state.savedAt);
+  const recovered = readLocalRun(session.db, 'guest', session.now());
+  assert.equal(recovered.coins, state.coins + 600 * engine.miningRate(state));
+  assert.equal(recovered.waveTime, state.waveTime);
+  session.unmount();
+});
+check('returning to the same tab credits mining once and preserves the next save baseline', () => {
+  const state = engine.assignStudent(fresh(), 'noa', 'mine');
+  const session = mountedStorage(state);
+  session.document.hidden = true;
+  session.listeners.visibilitychange();
+  session.advance(600000);
+  session.listeners.periodic();
+  session.document.hidden = false;
+  session.listeners.visibilitychange();
+  const credited = session.latestRef.current.coins;
+  assert.equal(credited, state.coins + 600 * engine.miningRate(state));
+  session.listeners.visibilitychange();
+  session.listeners.periodic();
+  assert.equal(session.latestRef.current.coins, credited);
+  assert.equal(readLocalRun(session.db, 'guest', session.now()).coins, credited);
+  session.unmount();
+});
+check('a same-run replacement while hidden cannot be replaced by the older in-memory snapshot', () => {
+  const state = fresh();
+  const session = mountedStorage(state);
+  session.document.hidden = true;
+  session.listeners.visibilitychange();
+  session.advance(600000);
+  const loaded = { ...state, coins: state.coins + 800 };
+  session.latestRef.current = loaded;
+  session.document.hidden = false;
+  session.listeners.visibilitychange();
+  assert.equal(session.latestRef.current, loaded);
+  assert.equal(readLocalRun(session.db, 'guest', session.now()).coins, loaded.coins);
+  session.unmount();
 });
 check('replacement retains exactly the previous checkpoint', () => {
   const db = storage();

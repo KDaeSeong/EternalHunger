@@ -321,6 +321,7 @@ export default function SchoolSimulatorFeatureTabs(props) {
               <section className="games-detail-grid">
                 <section className="games-panel">
                   <SchoolSimulatorPanelTitle action="school-lesson" title="수업 운영" meta={selectedSubject.label} />
+                  <p className="games-hint">담당 교사 · {selectedSubject.teacherName}</p>
                   <div className="games-rank-split">
                     <SmallStat label="현재 방식" value={selectedSubject.modeLabel} />
                     <SmallStat label="평균" value={selectedSubject.averageScore} />
@@ -332,7 +333,8 @@ export default function SchoolSimulatorFeatureTabs(props) {
                       action="festival"
                       cue="off"
                       onClick={() => applySchoolAction('공개 활동 시작', (current) => applySubjectShowcaseAction(current, subjectId, subjectShowcaseActionId))}
-                      disabled={state.player.weeklyActionPoint < selectedSubjectShowcaseAction.apCost || state.school.budget < selectedSubjectShowcaseAction.budgetCost || selectedSubjectShowcaseActive}
+                      disabled={!selectedSubject.hasTeacher || state.player.weeklyActionPoint < selectedSubjectShowcaseAction.apCost
+                        || state.school.budget < selectedSubjectShowcaseAction.budgetCost || selectedSubjectShowcaseActive}
                     >
                       공개 활동 시작
                     </ActionButton>

@@ -19,6 +19,7 @@ export default function useInfiniteDefenseSession({ owner, hydrated, token, spee
   const storageBlockedRef = useRef(false);
   const recordedRef = useRef(false);
   const intermissionRef = useRef(0);
+  const hiddenCheckpointRef = useRef(null);
   const replace = useCallback((value) => {
     const next = typeof value === 'function' ? value(latestRef.current) : value;
     latestRef.current = next;
@@ -40,6 +41,7 @@ export default function useInfiniteDefenseSession({ owner, hydrated, token, spee
     let cancelled = false;
     ownerRef.current = owner;
     storageBlockedRef.current = false;
+    hiddenCheckpointRef.current = null;
     const initialize = async () => {
       try {
         const loaded = await Promise.resolve().then(() => readLocalRun(window.localStorage, owner));
@@ -64,12 +66,14 @@ export default function useInfiniteDefenseSession({ owner, hydrated, token, spee
       cancelled = true;
       cancelRequests();
       if (ownerRef.current === owner) {
-        if (!storageBlockedRef.current && !document.hidden) {
+        const pending = hiddenCheckpointRef.current;
+        const checkpoint = pending?.state === latestRef.current ? pending.snapshot : null;
+        if (!storageBlockedRef.current && (checkpoint || !document.hidden)) {
           try {
-        const checkpoint = document.hidden && hiddenCheckpoint ? hiddenCheckpoint : null;
-        writeLocalRun(window.localStorage, owner, checkpoint || latestRef.current, checkpoint ? checkpoint.savedAt : Date.now());
-      } catch { /* Keep the previous checkpoint on storage failure. */ }
+            writeLocalRun(window.localStorage, owner, checkpoint || latestRef.current, checkpoint?.savedAt);
+          } catch { /* Keep the previous checkpoint on storage failure. */ }
         }
+        hiddenCheckpointRef.current = null;
         ownerRef.current = '';
         busyRef.current = '';
       }
@@ -107,25 +111,27 @@ export default function useInfiniteDefenseSession({ owner, hydrated, token, spee
 
   useEffect(() => {
     if (!ready) return;
-    let hiddenCheckpoint = null;
     const persist = () => {
       if (ownerRef.current !== owner || storageBlockedRef.current) return;
-      try { writeLocalRun(window.localStorage, owner, latestRef.current); }
-      catch {
+      try {
+        const pending = hiddenCheckpointRef.current;
+        if (document.hidden) {
+          // Periodic saves and pagehide must keep the last simulated instant.
+          if (pending?.state !== latestRef.current) {
+            const state = replace(current => setPaused(current, true));
+            hiddenCheckpointRef.current = { state, snapshot: serializeState(state) };
+          }
+          const { snapshot } = hiddenCheckpointRef.current;
+          writeLocalRun(window.localStorage, owner, snapshot, snapshot.savedAt);
+        } else {
+          hiddenCheckpointRef.current = null;
+          if (pending?.state === latestRef.current) replace(restoreState(pending.snapshot));
+          writeLocalRun(window.localStorage, owner, latestRef.current);
+        }
+      } catch {
         storageBlockedRef.current = true;
         replace(current => setPaused(current, true));
         setMessage('자동 저장을 완료하지 못해 진행을 멈췄습니다. JSON 내보내기로 현재 작전을 보관하세요.');
-      }
-    };
-    const onVisibility = () => {
-      if (document.hidden) {
-        replace(current => setPaused(current, true));
-        hiddenCheckpoint = serializeState(latestRef.current);
-        persist();
-      } else if (hiddenCheckpoint && hiddenCheckpoint.runId === latestRef.current.runId) {
-        replace(restoreState(hiddenCheckpoint));
-        hiddenCheckpoint = null;
-        persist();
       }
     };
     const onStorage = event => {
@@ -136,12 +142,13 @@ export default function useInfiniteDefenseSession({ owner, hydrated, token, spee
       }
     };
     const timer = window.setInterval(persist, 5000);
-    document.addEventListener('visibilitychange', onVisibility);
+    document.addEventListener('visibilitychange', persist);
     window.addEventListener('pagehide', persist);
     window.addEventListener('storage', onStorage);
+    if (document.hidden) persist();
     return () => {
       window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('visibilitychange', persist);
       window.removeEventListener('pagehide', persist);
       window.removeEventListener('storage', onStorage);
     };
@@ -151,8 +158,11 @@ export default function useInfiniteDefenseSession({ owner, hydrated, token, spee
     const activeOwner = ownerRef.current;
     if (!activeOwner) return false;
     try {
-      if (!storageBlockedRef.current) writeLocalRun(window.localStorage, activeOwner, latestRef.current);
+      const pending = hiddenCheckpointRef.current;
+      const checkpoint = pending?.state === latestRef.current ? pending.snapshot : null;
+      if (!storageBlockedRef.current) writeLocalRun(window.localStorage, activeOwner, checkpoint || latestRef.current, checkpoint?.savedAt);
       writeLocalRun(window.localStorage, activeOwner, next, Date.now(), true);
+      hiddenCheckpointRef.current = null;
       replace(next);
       storageBlockedRef.current = false;
       recordedRef.current = window.localStorage.getItem(localSaveKey(activeOwner) + ':recorded') === next.runId;
