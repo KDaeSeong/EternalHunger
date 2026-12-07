@@ -192,6 +192,13 @@ function archiveRewardTier(state) {
     || state.party.filter((member) => isRecord(member) && Number.isFinite(member.hp) && member.hp > 0).length
       < ARCHIVE_REWARD_CONTRACT.survivorCount) return null;
 
+  const autoDays = state.counters?.autoDays;
+  if (autoDays !== undefined && (!Number.isInteger(autoDays) || autoDays < 0)) return null;
+  // Snapshots saved before automatic days were counted have no counter and
+  // keep their original tier.
+  const elapsedDays = Math.max(1, state.day - 1);
+  if (Number(autoDays || 0) > elapsedDays * ARCHIVE_REWARD_RULES.assistedAutoDayShare) return 'assisted';
+
   return completedIdsMatch(state.research.completed, ARCHIVE_REWARD_CONTRACT.full.technologies)
     && completedIdsMatch(state.civics.completed, ARCHIVE_REWARD_CONTRACT.full.civics)
     ? 'full'

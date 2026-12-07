@@ -7,8 +7,13 @@
     "lp": 1500,
     "credits": 3000
   },
+  "assisted": {
+    "lp": 0,
+    "credits": 1000
+  },
   "dailyLimit": {
     "lp": 5000,
     "credits": 10000
-  }
+  },
+  "assistedAutoDayShare": 0.5
 }

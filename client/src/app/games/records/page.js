@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import SiteHeader from '../../../components/SiteHeader';
 import { useToast } from '../../../components/ToastProvider';
-import { apiDelete, apiGetCached, apiPost, clearApiGetCache } from '../../../utils/api';
+import { apiDelete, apiGetCached, clearApiGetCache } from '../../../utils/api';
 import { useAuthUser, useHydrated } from '../../../utils/client-auth';
 import { GAME_CATALOG, GAME_ROADMAP, dynamicGameCandidateToGame } from '../_lib/gameCatalog';
 
@@ -94,27 +94,13 @@ function GameRecordsContent() {
   const requestedGameSlug = cleanKey(searchParams.get('gameSlug'));
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [dynamicGames, setDynamicGames] = useState([]);
   const [gameSlug, setGameSlug] = useState(requestedGameSlug);
-  const [form, setForm] = useState({
-    gameSlug: requestedGameSlug || 'dual-academy-tcg',
-    title: '테스트 매치',
-    mode: 'solo',
-    result: 'win',
-    score: '100',
-    playTimeSec: '300',
-    summaryText: JSON.stringify({ deck: 'sample', opponent: 'ai' }, null, 2),
-    payloadText: JSON.stringify({ events: [] }, null, 2),
-  });
   const gameOptions = useMemo(() => getGameOptions(dynamicGames), [dynamicGames]);
 
   useEffect(() => {
     setGameSlug(requestedGameSlug);
-    if (requestedGameSlug) {
-      setForm((current) => ({ ...current, gameSlug: requestedGameSlug }));
-    }
   }, [requestedGameSlug]);
 
   const loadGameCandidates = useCallback(async () => {
@@ -164,56 +150,6 @@ function GameRecordsContent() {
   useEffect(() => {
     void loadGameCandidates();
   }, [loadGameCandidates]);
-
-  const createRecord = async (event) => {
-    event.preventDefault();
-    if (saving || !user) return;
-
-    const gameSlug = cleanKey(form.gameSlug);
-    if (!gameSlug) {
-      const nextMessage = '게임을 선택해주세요.';
-      setMessage(nextMessage);
-      showToast({ tone: 'warning', message: nextMessage });
-      return;
-    }
-
-    let summary = {};
-    let payload = {};
-    try {
-      summary = form.summaryText.trim() ? JSON.parse(form.summaryText) : {};
-      payload = form.payloadText.trim() ? JSON.parse(form.payloadText) : {};
-    } catch {
-      const nextMessage = '요약 또는 기록 데이터 JSON을 확인해주세요.';
-      setMessage(nextMessage);
-      showToast({ tone: 'warning', message: nextMessage });
-      return;
-    }
-
-    setSaving(true);
-    setMessage('');
-    try {
-      const res = await apiPost(`/game-records/${gameSlug}`, {
-        title: form.title,
-        mode: form.mode,
-        result: form.result,
-        score: Number(form.score || 0),
-        playTimeSec: Number(form.playTimeSec || 0),
-        summary,
-        payload,
-      }, { timeoutMs: 20000 });
-      clearApiGetCache('/game-records');
-      const nextMessage = res?.message || '게임 기록을 저장했습니다.';
-      setMessage(nextMessage);
-      showToast({ tone: 'success', message: nextMessage });
-      void loadRecords({ force: true });
-    } catch (err) {
-      const nextMessage = err?.message || '게임 기록 저장에 실패했습니다.';
-      setMessage(nextMessage);
-      showToast({ tone: 'danger', message: nextMessage });
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const deleteRecord = async (record) => {
     if (!record?.id) return;
@@ -299,95 +235,8 @@ function GameRecordsContent() {
               <RecordMetric label="플레이 시간" value={formatDuration(recordStats.totalPlayTimeSec)} />
             </section>
 
-            <section className="games-dashboard game-saves-dashboard">
-            <form className="games-panel game-save-editor" onSubmit={createRecord}>
-              <div className="games-panel-title">
-                <h2>기록 저장</h2>
-              </div>
-              <div className="game-save-form-grid">
-                <label>
-                  <span>게임</span>
-                  <select
-                    value={form.gameSlug}
-                    disabled={saving}
-                    onChange={(event) => setForm({ ...form, gameSlug: event.target.value })}
-                  >
-                    {gameOptions.map((game) => <option value={game.slug} key={game.slug}>{game.title}</option>)}
-                  </select>
-                </label>
-                <label>
-                  <span>제목</span>
-                  <input
-                    value={form.title}
-                    maxLength={120}
-                    disabled={saving}
-                    onChange={(event) => setForm({ ...form, title: event.target.value })}
-                  />
-                </label>
-                <label>
-                  <span>모드</span>
-                  <input
-                    value={form.mode}
-                    maxLength={80}
-                    disabled={saving}
-                    onChange={(event) => setForm({ ...form, mode: event.target.value })}
-                  />
-                </label>
-                <label>
-                  <span>결과</span>
-                  <select
-                    value={form.result}
-                    disabled={saving}
-                    onChange={(event) => setForm({ ...form, result: event.target.value })}
-                  >
-                    {Object.entries(RESULT_LABELS).map(([value, label]) => (
-                      <option value={value} key={value}>{label}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span>점수</span>
-                  <input
-                    type="number"
-                    value={form.score}
-                    disabled={saving}
-                    onChange={(event) => setForm({ ...form, score: event.target.value })}
-                  />
-                </label>
-                <label>
-                  <span>플레이 시간(초)</span>
-                  <input
-                    type="number"
-                    min="0"
-                    value={form.playTimeSec}
-                    disabled={saving}
-                    onChange={(event) => setForm({ ...form, playTimeSec: event.target.value })}
-                  />
-                </label>
-              </div>
-              <label className="game-save-json-field">
-                <span>요약 JSON</span>
-                <textarea
-                  value={form.summaryText}
-                  rows={5}
-                  disabled={saving}
-                  onChange={(event) => setForm({ ...form, summaryText: event.target.value })}
-                />
-              </label>
-              <label className="game-save-json-field">
-                <span>기록 데이터 JSON</span>
-                <textarea
-                  value={form.payloadText}
-                  rows={8}
-                  disabled={saving}
-                  onChange={(event) => setForm({ ...form, payloadText: event.target.value })}
-                />
-              </label>
-              {message ? <div className="account-message">{message}</div> : null}
-              <div className="account-actions">
-                <button type="submit" disabled={saving}>{saving ? '저장 중...' : '저장'}</button>
-              </div>
-            </form>
+            <p className="game-records-note">기록은 각 게임이 끝날 때 자동으로 저장됩니다. 직접 입력한 기록은 받지 않습니다.</p>
+            {message ? <div className="account-message">{message}</div> : null}
 
             <section className="games-panel">
               <div className="games-panel-title">
@@ -411,7 +260,6 @@ function GameRecordsContent() {
                 <div className="games-empty">{loading ? '게임 기록을 불러오는 중입니다.' : '게임 기록이 없습니다.'}</div>
               )}
             </section>
-          </section>
           </>
         )}
       </section>

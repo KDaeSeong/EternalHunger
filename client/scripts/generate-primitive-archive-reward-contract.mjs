@@ -6,10 +6,15 @@ import './lib/register-simulation-modules.mjs';
 // runtime checks. Added catalog dependencies must not be copied into data URLs.
 const data = await import('../src/app/games/primitive-archive/_lib/primitiveArchiveData.js');
 
+// A completed run whose days were mostly played by "하루 자동 운영" is
+// `assisted`: it keeps a credit reward but grants no LP, so LP comes from runs
+// the player actually directed. Share = automatic days / elapsed days.
 const rules = {
   basic: { lp: 500, credits: 1000 },
   full: { lp: 1500, credits: 3000 },
+  assisted: { lp: 0, credits: 1000 },
   dailyLimit: { lp: 5000, credits: 10000 },
+  assistedAutoDayShare: 0.5,
 };
 const contract = {
   contractVersion: 1,

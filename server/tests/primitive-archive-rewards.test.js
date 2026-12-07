@@ -253,6 +253,24 @@ test('archive completion receives fixed basic and full totals; client score/resu
   assert.equal(full.body.record.result, 'fail', 'client result remains a record field but does not affect the award');
 });
 
+test('runs mostly played by the automatic day button pay credits without LP and do not count as archive completions', async () => {
+  const { archiveRewardTier } = require('../routes/gameRecords').testing;
+  const day = 41;
+  const at = (autoDays, tier = 'basic') => archiveRewardTier(completedState('auto', tier, { day, counters: { autoDays } }));
+  assert.equal(at(20), 'basic', 'exactly half of the elapsed days is still a directed run');
+  assert.equal(at(21), 'assisted');
+  assert.equal(at(40, 'full'), 'assisted', 'full development does not lift the automatic-run rule');
+  assert.equal(at(0, 'full'), 'full');
+  assert.equal(archiveRewardTier(completedState('legacy')), 'basic', 'snapshots saved before the counter existed keep their tier');
+  for (const invalid of [-1, 1.5, '3', null]) assert.equal(at(invalid), null, String(invalid));
+
+  const fixture = makeFixture();
+  const reply = await fixture.post({ ...fixture.bodyFor('auto-run'), payload: { state: completedState('auto-run', 'full', { day, counters: { autoDays: 40 } }) } });
+  assert.equal(reply.body.rewards.status, 'awarded');
+  assert.deepEqual({ lp: reply.body.rewards.lp, credits: reply.body.rewards.credits, tier: reply.body.rewards.tier }, { lp: 0, credits: 1000, tier: 'assisted' });
+  assert.equal(fixture.data.rewards[0].tier, 'assisted');
+});
+
 test('first award receipt preserves amounts from a real Mongoose reward document', async () => {
   const fixture = makeFixture({ mongooseRewardDocuments: true, mongooseGamePlayRecordDocuments: true });
   const reply = await fixture.post(fixture.bodyFor('mongoose-receipt'));
@@ -461,7 +479,9 @@ test('reward contract generation exposes fixed client rules and the exact same s
   assert.deepEqual(rules, {
     basic: { lp: 500, credits: 1000 },
     full: { lp: 1500, credits: 3000 },
+    assisted: { lp: 0, credits: 1000 },
     dailyLimit: { lp: 5000, credits: 10000 },
+    assistedAutoDayShare: 0.5,
   });
   assert.ok(CONTRACT.core.technologies.length > 0);
   assert.ok(CONTRACT.core.civics.length > 0);

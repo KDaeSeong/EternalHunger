@@ -11,13 +11,19 @@ export function archiveAccountRewardPreview(state) {
   const excluded = Boolean(tools?.used || (tools?.enabled && (
     tools?.guaranteedSuccess || Object.values(tools?.actionBonuses || {}).some((value) => Number(value) !== 0)
   )));
-  const tier = full ? 'full' : 'basic';
+  const autoDays = Math.max(0, Math.floor(Number(state?.counters?.autoDays) || 0));
+  const elapsedDays = Math.max(1, Math.floor(Number(state?.day) || 1) - 1);
+  const autoShareLimit = Number(rewardRules.assistedAutoDayShare);
+  const assisted = autoDays > elapsedDays * autoShareLimit;
+  const tier = assisted ? 'assisted' : full ? 'full' : 'basic';
   return {
-    completed, total, tier, excluded,
+    completed, total, tier, excluded, assisted, autoDays, elapsedDays,
+    autoShareLimitPercent: Math.round(autoShareLimit * 100),
     lp: excluded ? 0 : rewardRules[tier].lp,
     credits: excluded ? 0 : rewardRules[tier].credits,
     basic: rewardRules.basic,
     full: rewardRules.full,
+    assistedReward: rewardRules.assisted,
     dailyLimit: rewardRules.dailyLimit,
   };
 }
@@ -27,6 +33,9 @@ export function archiveAccountRewardMessage(rewards) {
   const lp = Number(rewards.lp);
   const credits = Number(rewards.credits);
   const hasAmounts = Number.isSafeInteger(lp) && lp >= 0 && Number.isSafeInteger(credits) && credits >= 0;
+  if (rewards.status === 'awarded' && hasAmounts && rewards.tier === 'assisted') {
+    return `하루 자동 운영으로 보낸 날이 많은 런이라 LP 없이 ${credits.toLocaleString('ko-KR')} 크레딧을 받았습니다.`;
+  }
   if (rewards.status === 'awarded' && hasAmounts && (lp > 0 || credits > 0)) {
     return `완주 보상 ${lp.toLocaleString('ko-KR')} LP · ${credits.toLocaleString('ko-KR')} 크레딧을 받았습니다.`;
   }

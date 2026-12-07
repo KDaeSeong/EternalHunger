@@ -8,7 +8,7 @@ const { ACHIEVEMENTS, CATALOG_VERSION, GAME_MILESTONES, buildAchievementRows } =
 const preview = { achievements: buildAchievementRows(), user: null };
 const deferred = () => { let resolve; let reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 const payload = (userId, label = 'current') => ({ catalogVersion: CATALOG_VERSION, user: { _id: userId },
-  season: { totalCount: 47 }, unclaimedRewards: { count: 0 }, achievements: preview.achievements,
+  season: { totalCount: 46 }, unclaimedRewards: { count: 0 }, achievements: preview.achievements,
   userProgress: { lp: 50, credits: 100 }, label });
 
 function harness() {
@@ -36,7 +36,7 @@ await check('all game achievement links use the real current game entry routes',
     assert.ok(row);
     assert.equal(row.href, GAME_ENTRY_ROUTES[game.slug], game.slug);
   }
-  assert.equal(preview.achievements.length, 47);
+  assert.equal(preview.achievements.length, 46);
   assert.ok(preview.achievements.every((row) => !row.completed && !row.claimable));
 });
 

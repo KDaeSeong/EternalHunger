@@ -40,9 +40,20 @@ function check(name, run) {
 
 const noEvents = () => 0.999;
 const operationalFields = ['day', 'ap', 'party', 'inventory', 'camp', 'research', 'civics', 'counters', 'tribe'];
+// `counters.autoDays` only records that the automatic day button ran (for the
+// account reward); it is compared separately from the gameplay effects.
+const withoutAutoDays = (value, key) => (key === 'counters' && value ? { ...value, autoDays: undefined } : value);
 function expectSameOperation(actual, expected) {
-  for (const key of operationalFields) assert.deepEqual(actual[key], expected[key], `Auto care must keep the real ${key} costs and effects.`);
+  for (const key of operationalFields) assert.deepEqual(withoutAutoDays(actual[key], key), withoutAutoDays(expected[key], key), `Auto care must keep the real ${key} costs and effects.`);
 }
+
+check('the automatic day button counts each day it plays, and only that', () => {
+  const state = fixture();
+  const next = engine.runAutoDayAction(state, { rng: noEvents });
+  assert.equal(Number(state.counters?.autoDays || 0), 0);
+  assert.equal(next.counters.autoDays, 1);
+  assert.equal(engine.runAutoDayAction(next, { rng: noEvents }).counters.autoDays, 2);
+});
 
 check('hungry living party uses paid group rations within one AP', () => {
   const state = fixture();

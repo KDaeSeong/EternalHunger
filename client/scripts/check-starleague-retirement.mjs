@@ -67,4 +67,15 @@ await check('old play routes no longer select Starleague sound or tutorials', as
   assert.equal(gameAudioThemeForPath('/myanime/primitive-archive/play'), 'civilization');
   assert.doesNotMatch(await source('app/games/_lib/gameTutorials.js'), /myanimecraft:\s*\{/);
 });
+await check('home "other games" lists only current playable games, without the retired league', async () => {
+  const home = await source('app/page.js');
+  const match = home.match(/const OTHER_GAME_SLUGS = \[([^\]]*)\]/);
+  assert.ok(match, 'OTHER_GAME_SLUGS must stay a literal list');
+  const slugs = [...match[1].matchAll(/'([^']+)'/g)].map((row) => row[1]);
+  assert.equal(slugs.length, 4);
+  for (const slug of slugs) {
+    assert.equal(isRetiredWebGame(slug), false, slug);
+    assert.ok(findGameBySlug(slug), slug);
+  }
+});
 console.log(JSON.stringify({ checks, status: 'passed', scope: 'Retired web entry, active catalogs, stale candidates and data-preserving notice; native project and historical data retained.' }));

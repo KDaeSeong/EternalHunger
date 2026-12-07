@@ -12,7 +12,7 @@ const PrimitiveArchiveRewardSchema = new mongoose.Schema({
   gameSlug: { type: String, required: true, trim: true, lowercase: true },
   runId: { type: String, required: true, trim: true, maxlength: 160 },
   status: { type: String, enum: ['ineligible', 'daily_limit', 'awarded'], required: true },
-  tier: { type: String, enum: ['basic', 'full', null], default: null },
+  tier: { type: String, enum: ['basic', 'full', 'assisted', null], default: null },
   lp: { type: Number, min: 0, default: 0 },
   credits: { type: Number, min: 0, default: 0 },
   awardedDayKey: { type: String, default: '' },

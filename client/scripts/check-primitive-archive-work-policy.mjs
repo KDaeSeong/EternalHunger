@@ -260,6 +260,9 @@ check('balanced preserves historical economy fingerprints with canonical selecti
     delete originalShape.tribe.autoAssignments.artisan;
     delete originalShape.updatedAt;
     delete originalShape.tribe.workPolicy;
+    // The account-reward automatic day counter is another neutral addition.
+    assert.equal(originalShape.counters.autoDays, 0);
+    delete originalShape.counters.autoDays;
     delete originalShape.tribe.lastProduction.workPolicy;
     delete originalShape.tribe.lastProduction.assignments;
     assert.equal(createHash('sha256').update(JSON.stringify(originalShape)).digest('hex'), expected[mode][0]);

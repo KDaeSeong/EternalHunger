@@ -32,8 +32,8 @@ import {
   userHref,
 } from './_lib/homePageUtils';
 
-// Shown under "다른 게임" on the home page.
-const OTHER_GAME_SLUGS = ['twenty-questions', 'dual-academy-tcg', 'ba-srpg', 'myanimecraft'];
+// Shown under "다른 게임" on the home page: four current, playable games, newest first.
+const OTHER_GAME_SLUGS = ['primitive-archive', 'kivotos-autochess', 'infinite-defense', 'twenty-questions'];
 
 export default function Home() {
   const mounted = useHydrated();

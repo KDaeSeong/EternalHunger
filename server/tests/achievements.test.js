@@ -71,9 +71,9 @@ function fixture(initial = {}) {
     transactions(value) { transactionsAvailable = value; } };
 }
 
-test('47 stable achievement identities retain all original points and define bounded one-time rewards', () => {
-  assert.equal(ACHIEVEMENTS.length, 47);
-  assert.equal(new Set(ACHIEVEMENTS.map((row) => row.id)).size, 47);
+test('46 stable achievement identities retain all original points and define bounded one-time rewards', () => {
+  assert.equal(ACHIEVEMENTS.length, 46);
+  assert.equal(new Set(ACHIEVEMENTS.map((row) => row.id)).size, 46);
   const legacy = { first_sim: 10, ten_games: 30, first_win: 20, hunter: 25, roster_builder: 20,
     team_archivist: 20, replay_keeper: 25, poster: 10, commentator: 15, twenty_host: 10,
     twenty_solver: 20, wallet: 20, lp_climber: 25, badge_collector: 25 };
@@ -83,7 +83,8 @@ test('47 stable achievement identities retain all original points and define bou
     assert.deepEqual(row.reward, { lp: row.points * 5, credits: row.points * 10 });
     assert.ok(Object.isFrozen(row));
   }
-  assert.equal(GAME_MILESTONES.length, 13);
+  assert.equal(GAME_MILESTONES.length, 12);
+  assert.equal(ACHIEVEMENTS.some((row) => row.id === 'game_myanimecraft'), false);
 });
 
 test('snapshot backfills existing progress without changing an account balance', async () => {
@@ -206,7 +207,7 @@ test('payload does not mutate its inputs and anonymous rows cannot claim rewards
   const input = { user: null, totals: {}, records: [] };
   const before = clone(input);
   const payload = buildAchievementPayload(input);
-  assert.equal(payload.achievements.length, 47);
+  assert.equal(payload.achievements.length, 46);
   assert.equal(payload.achievements.some((row) => row.completed || row.claimable), false);
   assert.deepEqual(input, before);
   assert.equal(payload.unclaimedRewards.count, 0);
@@ -255,8 +256,8 @@ test('the public catalog contains conditions and rewards without account progres
   const { publicCatalog } = require('../routes/achievements');
   let data;
   publicCatalog({}, { json(value) { data = value; } });
-  assert.equal(data.count, 47);
-  assert.equal(data.achievements.length, 47);
+  assert.equal(data.count, 46);
+  assert.equal(data.achievements.length, 46);
   assert.equal(data.user, undefined);
   assert.ok(data.achievements.every((row) => row.completed === undefined && row.unlockedAt === undefined && row.metric === undefined));
   assert.deepEqual(data.achievements.find((row) => row.id === 'first_sim').reward, { lp: 50, credits: 100 });

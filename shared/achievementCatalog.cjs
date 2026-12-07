@@ -18,7 +18,6 @@ const GAME_MILESTONES = Object.freeze([
   ['tonkatsu-teacher', '돈까스 사장 선생님', '사장님의 첫 일지'],
   ['schale-idle-rpg', '샬레 방치형 RPG', '샬레의 첫 보고'],
   ['ba-srpg', '블루 아카이브 전술 RPG', '첫 전술 기록'],
-  ['myanimecraft', '스타리그', '첫 리그 기록'],
   ['school-simulator', '학교 운영 시뮬레이터', '첫 학교 운영 일지'],
   ['si-coding-sim', 'SI 코딩 시뮬레이터', '첫 개발 일지'],
   ['rail3d-sim', '철도 시뮬레이터', '첫 노선 기록'],
@@ -38,6 +37,8 @@ function define(id, section, title, description, metric, target, points, href) {
 }
 
 // Existing achievement identities and points are retained for migration.
+// The StarLeague web game was retired, so `game_myanimecraft` is no longer
+// offered: it could not be earned through any current play route.
 const ACHIEVEMENTS = Object.freeze([
   define('first_sim', 'simulation', '첫 경기', '헝거게임 또는 이터널 헝거를 1회 완료합니다.', 'totalGames', 1, 10, '/eternalhunger'),
   define('ten_games', 'simulation', '적응 완료', '시뮬레이션 누적 10전을 달성합니다.', 'totalGames', 10, 30, '/records'),

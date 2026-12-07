@@ -5077,6 +5077,12 @@ body:has(.game-utility-dock) .app-toast-region {
   align-items: start;
 }
 
+.game-records-note {
+  margin: 0;
+  color: #5b6b78;
+  font-size: 0.9rem;
+}
+
 .game-save-editor {
   min-width: 0;
 }
