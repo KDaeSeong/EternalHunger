@@ -1,6 +1,7 @@
-const { ACHIEVEMENTS, CATALOG_VERSION, toNonNegativeInt } = require('../../shared/achievementCatalog.cjs');
+const { ACHIEVEMENTS, CATALOG_VERSION, hasAchievementRewardEvidence, toNonNegativeInt } = require('../../shared/achievementCatalog.cjs');
 
 const recordKey = (userId, achievementId) => `${String(userId)}:${achievementId}`;
+const achievementById = new Map(ACHIEVEMENTS.map((row) => [row.id, row]));
 
 function achievementError(code, status = 500) {
   return Object.assign(new Error(code), { code, status });
@@ -20,7 +21,7 @@ function createAchievementService({ User, AchievementRecord, loadTotals, now = (
     const existing = new Set(records.map((row) => row.achievementId));
     for (const achievement of ACHIEVEMENTS) {
       const value = toNonNegativeInt(totals[achievement.metric]);
-      if (existing.has(achievement.id) || value < achievement.target) continue;
+      if (existing.has(achievement.id) || achievement.trackingPaused || value < achievement.target) continue;
       await AchievementRecord.updateOne(
         { _id: recordKey(userId, achievement.id) },
         { $setOnInsert: {
@@ -46,14 +47,13 @@ function createAchievementService({ User, AchievementRecord, loadTotals, now = (
     if (!request || typeof request !== 'object' || Array.isArray(request)) {
       throw achievementError('ACHIEVEMENT_INVALID_SELECTION', 400);
     }
-    const known = new Set(ACHIEVEMENTS.map((row) => row.id));
     const all = request.all === true;
     const ids = request.achievementIds;
     if (!all && (!Array.isArray(ids) || ids.length === 0 || ids.length > ACHIEVEMENTS.length
-      || ids.some((id) => typeof id !== 'string' || !known.has(id)))) {
+      || ids.some((id) => typeof id !== 'string' || !achievementById.has(id)))) {
       throw achievementError('ACHIEVEMENT_INVALID_SELECTION', 400);
     }
-    const selected = all ? known : new Set(ids);
+    const selected = all ? achievementById : new Set(ids);
     const at = now();
     // The ledger and account balance commit together. There is deliberately no
     // non-transactional fallback when the database cannot provide transactions.
@@ -67,7 +67,13 @@ function createAchievementService({ User, AchievementRecord, loadTotals, now = (
       if (!all && relevant.length !== selected.size) {
         throw achievementError('ACHIEVEMENT_NOT_UNLOCKED', 409);
       }
-      const pending = relevant.filter((row) => !row.claimedAt);
+      // A legacy unlock may have come from personal history. Recheck its evidence inside the payment transaction.
+      const payable = relevant.filter((row) => row.claimedAt
+        || hasAchievementRewardEvidence(achievementById.get(row.achievementId), before.totals));
+      if (!all && payable.length !== relevant.length) {
+        throw achievementError('ACHIEVEMENT_RECORD_VERIFICATION_REQUIRED', 409);
+      }
+      const pending = payable.filter((row) => !row.claimedAt);
       const reward = pending.reduce((sum, row) => ({
         lp: sum.lp + toNonNegativeInt(row.rewardLp),
         credits: sum.credits + toNonNegativeInt(row.rewardCredits),
@@ -97,7 +103,7 @@ function createAchievementService({ User, AchievementRecord, loadTotals, now = (
       return {
         user, totals, records,
         claim: { count: pending.length, lp: reward.lp, credits: reward.credits,
-          alreadyClaimedCount: relevant.length - pending.length, previouslyAwarded: previous,
+          alreadyClaimedCount: payable.length - pending.length, previouslyAwarded: previous,
           achievementIds: pending.map((row) => row.achievementId) },
       };
     });

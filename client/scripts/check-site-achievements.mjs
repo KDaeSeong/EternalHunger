@@ -49,6 +49,8 @@ await check('section, state and Korean search combine without mutating the catal
   assert.equal(filterAchievements(preview.achievements, { section: 'archive' }).length, 3);
   assert.equal(filterAchievements(preview.achievements, { search: '문명' }).length, 3);
   assert.equal(filterAchievements(preview.achievements, { status: 'claimable' }).length, 0);
+  assert.equal(filterAchievements(preview.achievements, { section: 'games', status: 'progress' }).length, 4);
+  assert.equal(filterAchievements(preview.achievements, { section: 'games' }).filter((row) => row.trackingPaused).length, 14);
   assert.equal(filterAchievements(preview.achievements, { section: 'twenty', search: '정답' }).length, 3);
   assert.equal(JSON.stringify(preview.achievements), before);
 });

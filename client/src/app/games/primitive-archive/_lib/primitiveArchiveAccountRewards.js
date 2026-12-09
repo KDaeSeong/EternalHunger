@@ -1,5 +1,6 @@
 import { TECHNOLOGY_TREE, CIVIC_TREE } from './primitiveArchiveData';
 import rewardRules from './primitiveArchiveRewardRules.json' with { type: 'json' };
+import rewardTime from '../../../../../../shared/primitiveArchiveRewardTime.cjs';
 
 // This is a preview. Only the account's server receipt grants site currency.
 export function archiveAccountRewardPreview(state) {
@@ -12,7 +13,7 @@ export function archiveAccountRewardPreview(state) {
     tools?.guaranteedSuccess || Object.values(tools?.actionBonuses || {}).some((value) => Number(value) !== 0)
   )));
   const autoDays = Math.max(0, Math.floor(Number(state?.counters?.autoDays) || 0));
-  const elapsedDays = Math.max(1, Math.floor(Number(state?.day) || 1) - 1);
+  const elapsedDays = rewardTime.completedArchiveDays(state) ?? 0;
   const autoShareLimit = Number(rewardRules.assistedAutoDayShare);
   const assisted = autoDays > elapsedDays * autoShareLimit;
   const tier = assisted ? 'assisted' : full ? 'full' : 'basic';

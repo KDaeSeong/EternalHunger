@@ -6,6 +6,7 @@ const PrimitiveArchiveReward = require('../models/PrimitiveArchiveReward');
 const PrimitiveArchiveDailyReward = require('../models/PrimitiveArchiveDailyReward');
 const User = require('../models/User');
 const ARCHIVE_REWARD_CONTRACT = require('../generated/primitiveArchiveRewardContract.json');
+const { completedArchiveDays } = require('../../shared/primitiveArchiveRewardTime.cjs');
 
 const router = express.Router();
 
@@ -193,10 +194,11 @@ function archiveRewardTier(state) {
       < ARCHIVE_REWARD_CONTRACT.survivorCount) return null;
 
   const autoDays = state.counters?.autoDays;
-  if (autoDays !== undefined && (!Number.isInteger(autoDays) || autoDays < 0)) return null;
+  if (autoDays !== undefined && (!Number.isSafeInteger(autoDays) || autoDays < 0)) return null;
   // Snapshots saved before automatic days were counted have no counter and
   // keep their original tier.
-  const elapsedDays = Math.max(1, state.day - 1);
+  const elapsedDays = completedArchiveDays(state);
+  if (elapsedDays === null) return null;
   if (Number(autoDays || 0) > elapsedDays * ARCHIVE_REWARD_RULES.assistedAutoDayShare) return 'assisted';
 
   return completedIdsMatch(state.research.completed, ARCHIVE_REWARD_CONTRACT.full.technologies)

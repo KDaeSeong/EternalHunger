@@ -5,29 +5,10 @@ async function queryResult(query, session, { lean = false } = {}) {
   return lean && typeof query.lean === 'function' ? query.lean() : query;
 }
 
-function gameRecordPipeline(userId) {
-  return [
-    { $match: { userId, gameSlug: { $in: GAME_MILESTONES.map((row) => row.slug) } } },
-    { $project: { gameSlug: 1, clientRunId: 1, result: 1, playedAt: 1 } },
-    { $sort: { playedAt: 1, _id: 1 } },
-    { $group: {
-      _id: { gameSlug: '$gameSlug', run: { $cond: [
-        { $and: [{ $eq: [{ $type: '$clientRunId' }, 'string'] }, { $ne: ['$clientRunId', ''] }] },
-        '$clientRunId', { $toString: '$_id' },
-      ] } },
-      result: { $first: '$result' },
-    } },
-    { $group: {
-      _id: '$_id.gameSlug', plays: { $sum: 1 },
-      clears: { $sum: { $cond: [{ $in: ['$result', ['win', 'clear']] }, 1, 0] } },
-    } },
-  ];
-}
-
 function createAchievementTotalsLoader({ User, Character, TeamRecord, GameLog, Post,
   TwentyQuestionsRoom, GamePlayRecord, PrimitiveArchiveReward }) {
   return async function loadTotals(userId, session) {
-    const [user, characters, teamRows, runs, posts, commentRows, hostedRooms, solvedRooms, gameRows, archiveRows] = await Promise.all([
+    const [user, characters, teamRows, runs, posts, commentRows, hostedRooms, solvedRooms, personalRecord, archiveRows] = await Promise.all([
       queryResult(User.findById(userId).select('username nickname lp credits badges perks statistics'), session, { lean: true }),
       queryResult(Character.countDocuments({ userId }), session),
       queryResult(TeamRecord.aggregate([
@@ -42,7 +23,8 @@ function createAchievementTotalsLoader({ User, Character, TeamRecord, GameLog, P
       ]), session),
       queryResult(TwentyQuestionsRoom.countDocuments({ hostId: userId }), session),
       queryResult(TwentyQuestionsRoom.countDocuments({ solvedBy: userId }), session),
-      queryResult(GamePlayRecord.aggregate(gameRecordPipeline(userId)), session),
+      // Personal history can guide onboarding. Only the settlement ledger contributes to record achievements.
+      queryResult(GamePlayRecord.exists({ userId, gameSlug: { $in: GAME_MILESTONES.map((row) => row.slug) } }), session),
       queryResult(PrimitiveArchiveReward.aggregate([
         { $match: { userId, gameSlug: 'primitive-archive', tier: { $in: ['basic', 'full'] },
           status: { $in: ['awarded', 'daily_limit'] } } },
@@ -63,19 +45,11 @@ function createAchievementTotalsLoader({ User, Character, TeamRecord, GameLog, P
       hostedRooms: toNonNegativeInt(hostedRooms), solvedRooms: toNonNegativeInt(solvedRooms),
       gameRecords: archiveRuns, gameClears: archiveRuns, gameVariety: archiveRuns > 0 ? 1 : 0,
       archiveRuns, archiveFullRuns: toNonNegativeInt(archiveRows[0]?.full),
+      hasPersonalGameRecord: Boolean(personalRecord),
+      sitePlays: toNonNegativeInt(stats.totalGames) + archiveRuns,
     };
-    const supported = new Set(GAME_MILESTONES.map((row) => row.slug));
-    for (const row of gameRows) {
-      if (!supported.has(row._id)) continue;
-      const plays = toNonNegativeInt(row.plays);
-      totals[`game:${row._id}`] = plays;
-      totals.gameRecords += plays;
-      totals.gameClears += toNonNegativeInt(row.clears);
-      if (plays > 0) totals.gameVariety += 1;
-    }
-    totals.sitePlays = totals.totalGames + totals.gameRecords;
     return { user, totals };
   };
 }
 
-module.exports = { createAchievementTotalsLoader, gameRecordPipeline };
+module.exports = { createAchievementTotalsLoader };

@@ -105,7 +105,7 @@ async function check(name, work) { await work(); groups += 1; console.log(JSON.s
     assert.equal((await service.claim(C, { all: true })).claim.lp, 0);
   });
 
-  await check('real record aggregation deduplicates legacy runs and excludes other accounts and unsupported games', async () => {
+  await check('real record aggregation uses only eligible archive settlements for record achievements', async () => {
     await models.GamePlayRecord.collection.insertMany([
       { userId: A, gameSlug: 'company-report', clientRunId: 'same-legacy-run', result: 'none', playedAt: new Date(1) },
       { userId: A, gameSlug: 'company-report', clientRunId: 'same-legacy-run', result: 'clear', playedAt: new Date(2) },
@@ -118,16 +118,18 @@ async function check(name, work) { await work(); groups += 1; console.log(JSON.s
       { userId: A, gameSlug: 'primitive-archive', runId: 'basic', tier: 'basic', status: 'daily_limit' },
       { userId: A, gameSlug: 'primitive-archive', runId: 'full', tier: 'full', status: 'awarded' },
       { userId: A, gameSlug: 'primitive-archive', runId: 'developer', tier: null, status: 'ineligible' },
+      { userId: A, gameSlug: 'primitive-archive', runId: 'assisted', tier: 'assisted', status: 'awarded' },
       { userId: A, gameSlug: 'primitive-archive', runId: 'inconsistent', tier: 'basic', status: 'ineligible' },
       { userId: B, gameSlug: 'primitive-archive', runId: 'other-account', tier: 'full', status: 'awarded' },
     ]);
     const { totals } = await loadTotals(A);
-    assert.deepEqual([totals.gameRecords, totals.gameClears, totals.gameVariety], [4, 3, 3]);
-    assert.deepEqual([totals.archiveRuns, totals.archiveFullRuns, totals['game:company-report']], [2, 1, 1]);
+    assert.deepEqual([totals.gameRecords, totals.gameClears, totals.gameVariety], [2, 2, 1]);
+    assert.deepEqual([totals.archiveRuns, totals.archiveFullRuns], [2, 1]);
+    assert.equal(totals.hasPersonalGameRecord, true);
     const snapshot = await service.snapshot(A);
     const ids = new Set(snapshot.records.map((row) => row.achievementId));
-    for (const id of ['archive_basic', 'archive_full', 'three_games', 'game_company-report', 'game_ba-vanguard']) assert.ok(ids.has(id), id);
-    assert.equal(ids.has('game_myanimecraft'), false);
+    for (const id of ['archive_basic', 'archive_full', 'first_game_record', 'first_game_clear']) assert.ok(ids.has(id), id);
+    for (const id of ['three_games', 'game_company-report', 'game_ba-vanguard', 'game_myanimecraft']) assert.equal(ids.has(id), false, id);
   });
 
   passed = true;

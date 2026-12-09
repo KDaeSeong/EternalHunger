@@ -38,6 +38,7 @@ function createAchievementsRouter(overrides = {}) {
         ACHIEVEMENT_USER_NOT_FOUND: '사용자를 찾을 수 없습니다.',
         ACHIEVEMENT_INVALID_SELECTION: '받을 업적을 올바르게 선택해주세요.',
         ACHIEVEMENT_NOT_UNLOCKED: '아직 달성하지 않은 업적입니다. 진행도를 새로고침해주세요.',
+        ACHIEVEMENT_RECORD_VERIFICATION_REQUIRED: '이 업적의 보상을 받으려면 서버에서 정산한 플레이 기록이 필요합니다.',
         ACHIEVEMENT_CLAIM_CONFLICT: '보상 수령 상태가 바뀌었습니다. 새로고침 후 다시 확인해주세요.',
       };
       if (!error.status) console.error('Achievement request failed:', error);

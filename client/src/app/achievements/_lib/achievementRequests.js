@@ -79,7 +79,7 @@ export function createAchievementRequests({ preview, catalogVersion, getSession,
 export function filterAchievements(rows, { section = 'all', status = 'all', search = '' } = {}) {
   const query = String(search).trim().toLocaleLowerCase('ko-KR');
   return rows.filter((row) => (section === 'all' || row.section === section)
-    && (status === 'all' || (status === 'progress' && !row.completed)
+    && (status === 'all' || (status === 'progress' && !row.completed && !row.trackingPaused)
       || (status === 'claimable' && row.claimable) || (status === 'complete' && row.completed))
     && (!query || `${row.title} ${row.description} ${row.sectionLabel}`.toLocaleLowerCase('ko-KR').includes(query)));
 }

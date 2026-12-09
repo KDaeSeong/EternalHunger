@@ -104,7 +104,7 @@ export default function PrimitiveArchiveRunTab(props) {
         <p className="primitive-run-management__note">
           {accountReward.excluded
             ? '개발자 보정을 사용한 런은 특전 포인트·LP·크레딧 보상에서 제외됩니다.'
-            : `‘하루 자동 운영’으로 보낸 날이 지난 날의 ${accountReward.autoShareLimitPercent}%를 넘는 런은 LP 없이 ${accountReward.assistedReward.credits.toLocaleString('ko-KR')} 크레딧만 받습니다(지금 ${accountReward.autoDays}/${accountReward.elapsedDays}일). 같은 런은 한 번만 지급됩니다. 계정당 하루 최대 ${accountReward.dailyLimit.lp.toLocaleString('ko-KR')} LP · ${accountReward.dailyLimit.credits.toLocaleString('ko-KR')} 크레딧이며, 한도에 걸린 기록은 다음 날 다시 청구할 수 있습니다.`}
+            : `일간 운영 ${accountReward.elapsedDays}일 중 ‘하루 자동 운영’ ${accountReward.autoDays}일. 이 비율이 ${accountReward.autoShareLimitPercent}%를 넘으면 ${accountReward.assistedReward.credits.toLocaleString('ko-KR')} 크레딧을 받고 LP는 0입니다. 비율은 연간 전환 이전의 일간 운영을 기준으로 합니다. 같은 런은 한 번만 지급됩니다. 계정당 하루 최대 ${accountReward.dailyLimit.lp.toLocaleString('ko-KR')} LP · ${accountReward.dailyLimit.credits.toLocaleString('ko-KR')} 크레딧이며, 한도에 걸린 기록은 다음 날 다시 청구할 수 있습니다.`}
           {runSettled ? ` 이번 런의 특전 포인트: +${Number(state.meta?.lastAward || 0).toLocaleString('ko-KR')}.` : ' 특전 포인트는 런 종료·정산 때 이 기기의 다음 런용으로 지급됩니다.'}
         </p>
       </section>

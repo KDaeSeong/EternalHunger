@@ -32,8 +32,9 @@ function toNonNegativeInt(value) {
 }
 
 function define(id, section, title, description, metric, target, points, href) {
+  const trackingPaused = section === 'games' && metric !== 'gameRecords' && metric !== 'gameClears';
   return Object.freeze({ id, section, sectionLabel: labels[section], title, description, metric, target, points, href,
-    reward: Object.freeze({ lp: points * 5, credits: points * 10 }) });
+    ...(trackingPaused ? { trackingPaused } : {}), reward: Object.freeze({ lp: points * 5, credits: points * 10 }) });
 }
 
 // Existing achievement identities and points are retained for migration.
@@ -60,12 +61,12 @@ const ACHIEVEMENTS = Object.freeze([
   define('hundred_kills', 'simulation', '전장의 기록자', '시뮬레이션 누적 100킬을 달성합니다.', 'totalKills', 100, 75, '/records'),
   define('large_roster', 'records', '우리만의 출연진', '캐릭터 20명을 등록합니다.', 'characters', 20, 40, '/characters'),
   define('replay_archive', 'records', '이야기 보관소', '저장 경기 기록 25개를 남깁니다.', 'runs', 25, 50, '/records'),
-  define('first_game_record', 'games', '새로운 게임의 첫 장', '마이애니메 플레이 기록을 1개 남깁니다.', 'gameRecords', 1, 15, '/games'),
-  define('ten_game_records', 'games', '쌓여 가는 플레이 일지', '마이애니메 플레이 기록 10개를 남깁니다.', 'gameRecords', 10, 40, '/games/records'),
+  define('first_game_record', 'games', '새로운 게임의 첫 장', '서버에서 정산한 플레이 기록을 1개 남깁니다.', 'gameRecords', 1, 15, '/games'),
+  define('ten_game_records', 'games', '쌓여 가는 플레이 일지', '서버에서 정산한 플레이 기록 10개를 남깁니다.', 'gameRecords', 10, 40, '/games/records'),
   define('three_games', 'games', '세 가지 세계', '서로 다른 마이애니메 게임 3종의 기록을 남깁니다.', 'gameVariety', 3, 40, '/games'),
   define('six_games', 'games', '장르를 넘어서', '서로 다른 마이애니메 게임 6종의 기록을 남깁니다.', 'gameVariety', 6, 80, '/games'),
-  define('first_game_clear', 'games', '첫 결실', '마이애니메에서 승리 또는 클리어 기록을 1회 남깁니다.', 'gameClears', 1, 30, '/games/records'),
-  define('ten_game_clears', 'games', '꾸준한 완수', '마이애니메에서 승리 또는 클리어 기록을 10회 남깁니다.', 'gameClears', 10, 80, '/games/records'),
+  define('first_game_clear', 'games', '첫 결실', '서버에서 정산한 승리 또는 완주 기록을 1회 남깁니다.', 'gameClears', 1, 30, '/games/records'),
+  define('ten_game_clears', 'games', '꾸준한 완수', '서버에서 정산한 승리 또는 완주 기록을 10회 남깁니다.', 'gameClears', 10, 80, '/games/records'),
   define('archive_basic', 'archive', '문명의 첫 아카이브', '개발자 보정 없이 기초 완주한 런을 기록합니다.', 'archiveRuns', 1, 60, '/games/primitive-archive/play'),
   define('archive_full', 'archive', '모든 시대의 기록', '개발자 보정 없이 발전 전체를 완료하고 런을 기록합니다.', 'archiveFullRuns', 1, 100, '/games/primitive-archive/play'),
   define('archive_three', 'archive', '문명은 다시 이어진다', '개발자 보정 없는 완주 런 3개를 기록합니다.', 'archiveRuns', 3, 90, '/games/primitive-archive/play'),
@@ -84,6 +85,11 @@ function dateString(value) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
+function hasAchievementRewardEvidence(definition, totals) {
+  return definition.section !== 'games'
+    || (!definition.trackingPaused && toNonNegativeInt(totals[definition.metric]) >= definition.target);
+}
+
 function buildAchievementRows(totals = {}, records = []) {
   const unlocked = new Map(records.map((record) => [record.achievementId, record]));
   return ACHIEVEMENTS.map((definition) => {
@@ -93,9 +99,11 @@ function buildAchievementRows(totals = {}, records = []) {
     const value = completed ? Math.max(definition.target, currentValue, toNonNegativeInt(record.unlockValue)) : currentValue;
     const claimed = Boolean(record?.claimedAt);
     const reward = record ? { lp: toNonNegativeInt(record.rewardLp), credits: toNonNegativeInt(record.rewardCredits) } : definition.reward;
+    const rewardPendingVerification = completed && !claimed && !hasAchievementRewardEvidence(definition, totals);
     return { ...definition, value, currentValue, progress: completed ? 1 : Math.min(1, value / definition.target), completed,
       points: record ? toNonNegativeInt(record.points) : definition.points, reward, claimed,
-      claimable: completed && !claimed && (reward.lp > 0 || reward.credits > 0),
+      claimable: completed && !claimed && !rewardPendingVerification && (reward.lp > 0 || reward.credits > 0),
+      ...(rewardPendingVerification ? { rewardPendingVerification } : {}),
       unlockedAt: dateString(record?.unlockedAt), claimedAt: dateString(record?.claimedAt),
       awarded: { lp: toNonNegativeInt(record?.awardedLp), credits: toNonNegativeInt(record?.awardedCredits) } };
   });
@@ -106,4 +114,4 @@ function publicAchievementCatalog() {
     achievements: ACHIEVEMENTS.map(({ metric, ...definition }) => definition) };
 }
 
-module.exports = { CATALOG_VERSION, SECTIONS, GAME_MILESTONES, ACHIEVEMENTS, toNonNegativeInt, buildAchievementRows, publicAchievementCatalog };
+module.exports = { CATALOG_VERSION, SECTIONS, GAME_MILESTONES, ACHIEVEMENTS, toNonNegativeInt, hasAchievementRewardEvidence, buildAchievementRows, publicAchievementCatalog };

@@ -6,6 +6,7 @@ const lineage = await import('../src/app/games/primitive-archive/_lib/primitiveA
 const checkpoint = await import('../src/app/games/primitive-archive/_lib/primitiveArchiveCheckpoint.js');
 const data = await import('../src/app/games/primitive-archive/_lib/primitiveArchiveData.js');
 const feedback = await import('../src/app/games/primitive-archive/_lib/primitiveArchiveFeedback.js');
+const { archiveAccountRewardPreview } = await import('../src/app/games/primitive-archive/_lib/primitiveArchiveAccountRewards.js');
 const clone = value => structuredClone(value);
 const originalRandom = Math.random;
 let passed = 0;
@@ -64,6 +65,19 @@ check('explicit transition adds only observed annual time and preserves original
   assert.equal(next.calendar.lastSettledDay, source.day); assert.equal(next.calendar.runId, source.runId);
   assert.equal(next.calendar.observedLifetimeYears, 60);
   assert.equal(calendar.isValidAnnualCalendar(next.calendar, next), true);
+});
+check('annual settlements leave the daily automation ratio and award tier fixed', () => {
+  const source = fixture('annual-reward-period');
+  source.day = 10;
+  source.counters.autoDays = 5;
+  const annual = start(source);
+  const after = year(year(annual));
+  assert.equal(after.day, 12);
+  assert.equal(after.calendar.completedYears, 2);
+  for (const snapshot of [source, annual, after]) {
+    const { autoDays, elapsedDays, tier, lp } = archiveAccountRewardPreview(snapshot);
+    assert.deepEqual({ autoDays, elapsedDays, tier, lp }, { autoDays: 5, elapsedDays: 9, tier: 'assisted', lp: 0 });
+  }
 });
 check('transition requires real settlement readiness and rejects stale or repeated commands', () => {
   const source = fixture();

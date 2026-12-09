@@ -22,9 +22,9 @@ function buildAchievementPayload({ user, totals, records, claim }) {
     { id: 'first_character', title: '나만의 캐릭터', description: '헝거게임에 사용할 캐릭터를 등록합니다.',
       completed: totals.characters >= 1 || has('roster_builder'), href: '/characters', cta: '캐릭터 설정' },
     { id: 'first_match', title: '게임의 첫 기록', description: '마음에 드는 게임을 플레이하고 기록을 남깁니다.',
-      completed: totals.sitePlays >= 1 || has('first_sim') || has('first_game_record'), href: '/games', cta: '게임 고르기' },
+      completed: totals.sitePlays >= 1 || totals.hasPersonalGameRecord === true || has('first_sim') || has('first_game_record'), href: '/games', cta: '게임 고르기' },
     { id: 'first_record', title: '기록소 확인', description: '내 플레이 기록과 전적을 살펴봅니다.',
-      completed: totals.runs >= 1 || totals.sitePlays >= 1 || has('replay_keeper'), href: '/games/records', cta: '기록소' },
+      completed: totals.runs >= 1 || totals.sitePlays >= 1 || totals.hasPersonalGameRecord === true || has('replay_keeper'), href: '/games/records', cta: '기록소' },
     { id: 'community', title: '경험 나누기', description: '플레이 후기나 공략을 게시판에 남깁니다.',
       completed: totals.posts + totals.comments >= 1 || has('poster') || has('commentator'), href: '/board', cta: '게시판' },
     { id: 'twenty_questions', title: '함께 하는 스무고개', description: '문제를 만들거나 정답에 도전합니다.',
@@ -45,7 +45,7 @@ function buildAchievementPayload({ user, totals, records, claim }) {
     totals, achievements, sections, unclaimedRewards,
     onboarding: { completedCount: steps.filter((row) => row.completed).length, totalCount: steps.length,
       steps, next: steps.filter((row) => !row.completed).slice(0, 3) },
-    next: achievements.filter((row) => !row.completed)
+    next: achievements.filter((row) => !row.completed && !row.trackingPaused)
       .sort((a, b) => b.progress - a.progress || a.target - b.target || a.points - b.points).slice(0, 3),
     ...(claim ? { claim } : {}),
   };

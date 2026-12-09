@@ -235,7 +235,7 @@ function GameRecordsContent() {
               <RecordMetric label="플레이 시간" value={formatDuration(recordStats.totalPlayTimeSec)} />
             </section>
 
-            <p className="game-records-note">기록은 각 게임이 끝날 때 자동으로 저장됩니다. 직접 입력한 기록은 받지 않습니다.</p>
+            <p className="game-records-note">각 게임에서 계정에 등록한 전적을 모아 보여줍니다. 문명 아카이브는 런 종료 후 ‘런 기록·보상 받기’를 눌러 저장하세요.</p>
             {message ? <div className="account-message">{message}</div> : null}
 
             <section className="games-panel">

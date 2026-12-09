@@ -20,12 +20,15 @@ const PREVIEW = { achievements: PREVIEW_ROWS, next: [], user: null,
 const number = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0).toLocaleString('ko-KR');
 
 function AchievementCard({ row, authenticated, busy, onClaim }) {
-  const status = row.claimed ? '수령 완료' : row.claimable ? '보상 받기' : row.completed ? '달성' : '도전 중';
+  const needsVerification = !row.claimed && (row.trackingPaused || row.rewardPendingVerification);
+  const verificationStatus = row.rewardPendingVerification ? '전적 확인 필요' : '집계 준비 중';
+  const status = row.claimed ? '수령 완료' : row.claimable ? '보상 받기'
+    : needsVerification ? verificationStatus : row.completed ? '달성' : '도전 중';
   return (
     <article className={'achievement-v2-card' + (row.completed ? ' is-earned' : '')}>
       <div className="achievement-v2-card-top">
         <span>{row.sectionLabel}</span>
-        <span className={'achievement-v2-state' + (row.claimable ? ' is-ready' : '')}>{authenticated ? status : '도전 과제'}</span>
+        <span className={'achievement-v2-state' + (row.claimable ? ' is-ready' : '')}>{authenticated || needsVerification ? status : '도전 과제'}</span>
       </div>
       <h3>{row.title}</h3>
       <p className="achievement-v2-condition">{row.description}</p>
@@ -38,7 +41,8 @@ function AchievementCard({ row, authenticated, busy, onClaim }) {
         <strong>{number(row.points)}점</strong>
       </div>
       <div className="achievement-v2-reward">
-        <strong>{number(row.reward?.lp)} LP</strong><span>+ {number(row.reward?.credits)} 크레딧</span>
+        {needsVerification ? <span>{row.trackingPaused ? '서버 정산 기록이 지원되면 집계합니다.' : '서버에서 정산한 전적으로 보상 조건을 충족해야 합니다.'}</span>
+          : <><strong>{number(row.reward?.lp)} LP</strong><span>+ {number(row.reward?.credits)} 크레딧</span></>}
       </div>
       <div className="achievement-v2-card-actions">
         {authenticated && row.claimable ? (
@@ -46,7 +50,7 @@ function AchievementCard({ row, authenticated, busy, onClaim }) {
             {busy ? '처리 중' : '보상 받기'}
           </button>
         ) : row.claimed ? <span className="achievement-v2-claimed">보상을 받았습니다</span> : null}
-        <Link href={row.href}>{row.completed ? '관련 화면' : '도전하러 가기'} <span aria-hidden="true">↗</span></Link>
+        <Link href={row.href}>{row.completed || row.trackingPaused ? '관련 화면' : '도전하러 가기'} <span aria-hidden="true">↗</span></Link>
       </div>
     </article>
   );

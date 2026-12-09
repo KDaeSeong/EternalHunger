@@ -434,6 +434,15 @@ check('the actual run-management panel disables recording until completion or se
   assert.doesNotMatch(actionButton(failureHtml, 'archive'), /disabled/);
 });
 
+check('the records page describes the explicit Archive record action shown in the run panel', () => {
+  const recordsPage = readFileSync(new URL('../src/app/games/records/page.js', import.meta.url), 'utf8');
+  const notice = recordsPage.match(/className="game-records-note">([^<]+)</)?.[1] || '';
+  assert.match(notice, /문명 아카이브는 런 종료 후 ‘런 기록·보상 받기’를 눌러 저장/);
+  const clear = renderRunTab(engine.completeArchiveAction(goalReadyFixture()));
+  assert.match(clear, />런 기록·보상 받기</);
+  assert.match(clear, /비율은 연간 전환 이전의 일간 운영을 기준으로 합니다/);
+});
+
 check('the actual run-management panel locks new, record, completion and settlement controls during every persistence operation', () => {
   const activeReady = goalReadyFixture();
   const terminal = engine.completeArchiveAction(activeReady);

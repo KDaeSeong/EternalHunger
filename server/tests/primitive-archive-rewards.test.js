@@ -271,6 +271,26 @@ test('runs mostly played by the automatic day button pay credits without LP and 
   assert.equal(fixture.data.rewards[0].tier, 'assisted');
 });
 
+test('annual time cannot change the daily automation tier or turn an assisted completion into an LP grant', async () => {
+  const { archiveRewardTier } = require('../routes/gameRecords').testing;
+  const runId = 'annual-reward';
+  const startedDay = 41;
+  const day = 61;
+  const calendar = { mode: 'annual', version: 1, runId, startedDay, completedYears: day - startedDay, lastSettledDay: day };
+  const annual = completedState(runId, 'full', { day, calendar, counters: { autoDays: 21 } });
+  const atTransition = { ...annual, day: startedDay, calendar: { ...calendar, completedYears: 0, lastSettledDay: startedDay } };
+  assert.equal(archiveRewardTier(atTransition), 'assisted');
+  assert.equal(archiveRewardTier(annual), 'assisted');
+  assert.equal(archiveRewardTier({ ...annual, counters: { autoDays: 20 } }), 'full');
+  for (const change of [{ completedYears: 19 }, { lastSettledDay: 60 }, { runId: 'different-run' }]) {
+    assert.equal(archiveRewardTier({ ...annual, calendar: { ...calendar, ...change } }), null);
+  }
+  const fixture = makeFixture();
+  const reply = await fixture.post({ ...fixture.bodyFor(runId), payload: { state: annual } });
+  assert.equal(reply.body.rewards.status, 'awarded');
+  assert.deepEqual([reply.body.rewards.tier, reply.body.rewards.lp, reply.body.rewards.credits], ['assisted', 0, 1000]);
+});
+
 test('first award receipt preserves amounts from a real Mongoose reward document', async () => {
   const fixture = makeFixture({ mongooseRewardDocuments: true, mongooseGamePlayRecordDocuments: true });
   const reply = await fixture.post(fixture.bodyFor('mongoose-receipt'));

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { ACHIEVEMENTS, GAME_MILESTONES, buildAchievementRows } = require('../../shared/achievementCatalog.cjs');
 const { createAchievementService, recordKey } = require('../utils/achievementService');
 const { buildAchievementPayload } = require('../utils/achievementPayload');
-const { createAchievementTotalsLoader, gameRecordPipeline } = require('../utils/achievementTotals');
+const { createAchievementTotalsLoader } = require('../utils/achievementTotals');
 
 const A = '64b000000000000000000001';
 const B = '64b000000000000000000002';
@@ -203,6 +203,36 @@ test('all claims ignore unknown retired ledger IDs and preserve stored reward sn
   assert.equal(f.data().records[recordKey(A, 'retired_id')].claimedAt, undefined);
 });
 
+test('legacy record achievements retain their history and require settlement evidence for unpaid rewards', async () => {
+  const f = fixture({ user: { lp: 75, credits: 150 }, totals: { totalGames: 1 } });
+  for (const [id, claimedAt] of [['first_game_record', null], ['game_company-report', AT]]) {
+    const _id = recordKey(A, id);
+    f.data().records[_id] = { _id, userId: A, achievementId: id, unlockedAt: AT, unlockValue: 1,
+      points: 15, rewardLp: 75, rewardCredits: 150, claimedAt,
+      awardedLp: claimedAt ? 75 : 0, awardedCredits: claimedAt ? 150 : 0 };
+  }
+  const snapshot = buildAchievementPayload(await f.service.snapshot(A));
+  const old = snapshot.achievements.find((row) => row.id === 'first_game_record');
+  assert.equal(old.completed, true);
+  assert.equal(old.claimable, false);
+  assert.equal(old.rewardPendingVerification, true);
+  assert.equal(snapshot.achievements.find((row) => row.id === 'game_company-report').claimed, true);
+  assert.equal(snapshot.unclaimedRewards.count, 1);
+  await assert.rejects(f.service.claim(A, { achievementIds: [old.id] }), { code: 'ACHIEVEMENT_RECORD_VERIFICATION_REQUIRED' });
+
+  const batch = await f.service.claim(A, { all: true });
+  assert.deepEqual(batch.claim.achievementIds, ['first_sim']);
+  assert.equal(batch.claim.alreadyClaimedCount, 1);
+  assert.deepEqual([batch.user.lp, batch.user.credits], [125, 250]);
+  assert.equal(f.data().records[recordKey(A, old.id)].claimedAt, null);
+
+  f.data().totals[A].gameRecords = 1;
+  const supported = await f.service.claim(A, { achievementIds: [old.id] });
+  assert.deepEqual(supported.claim.achievementIds, [old.id]);
+  assert.deepEqual([supported.claim.lp, supported.claim.credits], [75, 150]);
+  assert.equal((await f.service.claim(A, { achievementIds: [old.id] })).claim.count, 0);
+});
+
 test('payload does not mutate its inputs and anonymous rows cannot claim rewards', () => {
   const input = { user: null, totals: {}, records: [] };
   const before = clone(input);
@@ -213,7 +243,7 @@ test('payload does not mutate its inputs and anonymous rows cannot claim rewards
   assert.equal(payload.unclaimedRewards.count, 0);
 });
 
-test('statistics are scoped to the account, ignore unsupported games and use archive eligibility ledgers', async () => {
+test('personal records drive onboarding while only archive settlement ledgers drive record achievements', async () => {
   const seen = [];
   const value = (data) => ({ session() { return this; }, select() { return this; }, lean: () => Promise.resolve(data), then: (yes, no) => Promise.resolve(data).then(yes, no) });
   const aggregate = (rows) => (pipeline) => { seen.push(pipeline); return value(rows); };
@@ -221,16 +251,23 @@ test('statistics are scoped to the account, ignore unsupported games and use arc
   const loader = createAchievementTotalsLoader({ User: { findById: () => value(user) }, Character: { countDocuments: () => value(5) },
     TeamRecord: { aggregate: aggregate([{ teams: 3, wins: 4 }]) }, GameLog: { countDocuments: () => value(6) },
     Post: { countDocuments: () => value(1), aggregate: aggregate([{ count: 5 }]) }, TwentyQuestionsRoom: { countDocuments: () => value(1) },
-    GamePlayRecord: { aggregate: aggregate([{ _id: 'company-report', plays: 2, clears: 1 }, { _id: 'made-up-game', plays: 999, clears: 999 }]) },
+    GamePlayRecord: { exists: (filter) => { seen.push([{ $match: filter }]); return value({ _id: 'private-history' }); } },
     PrimitiveArchiveReward: { aggregate: aggregate([{ runs: 1, full: 1 }]) },
   });
   const { totals } = await loader(A);
-  assert.deepEqual([totals.gameRecords, totals.gameClears, totals.gameVariety, totals.sitePlays], [3, 2, 2, 5]);
-  assert.deepEqual([totals.archiveRuns, totals.archiveFullRuns, totals['game:company-report']], [1, 1, 2]);
+  assert.deepEqual([totals.gameRecords, totals.gameClears, totals.gameVariety, totals.sitePlays], [1, 1, 1, 3]);
+  assert.deepEqual([totals.archiveRuns, totals.archiveFullRuns], [1, 1]);
+  assert.equal(totals.hasPersonalGameRecord, true);
+  assert.equal(totals['game:company-report'], undefined);
   assert.ok(seen.every((pipeline) => pipeline[0].$match.userId === A || pipeline[0].$match['comments.authorId'] === A));
-  const pipeline = gameRecordPipeline(A);
-  assert.deepEqual(pipeline[1].$project, { gameSlug: 1, clientRunId: 1, result: 1, playedAt: 1 });
-  assert.ok(seen.some((p) => p[0].$match.status?.$in.includes('daily_limit')));
+  const archiveFilter = seen.find((p) => p[0].$match.status)[0].$match;
+  assert.deepEqual(archiveFilter.status.$in, ['awarded', 'daily_limit']);
+  assert.deepEqual(archiveFilter.tier.$in, ['basic', 'full']);
+  const payload = buildAchievementPayload({ user, totals: { hasPersonalGameRecord: true }, records: [] });
+  assert.equal(payload.onboarding.steps.find((row) => row.id === 'first_match').completed, true);
+  assert.equal(payload.achievements.some((row) => row.completed), false);
+  assert.ok(payload.achievements.find((row) => row.id === 'game_company-report').trackingPaused);
+  assert.ok(payload.next.every((row) => !row.trackingPaused));
 });
 
 test('router rejects guests, invalid IDs and unmet claims without accepting a body user ID', async () => {
