@@ -55,6 +55,55 @@ async function applyRateLimit(res, { scope, userId, limit, windowMs = HOUR_MS, l
   }
 }
 
+class StoragePolicyError extends Error {
+  constructor(code, message, status = 409) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+function sendPolicyError(res, error) {
+  if (!(error instanceof StoragePolicyError)) return false;
+  res.status(error.status).json({ code: error.code, error: error.message });
+  return true;
+}
+
+// Force competing transactions to contend on a real document before counting.
+// Snapshot reads alone do not serialize inserts under different document IDs.
+async function lockStorageAccount(userId, session, User = require('../models/User')) {
+  const result = await User.updateOne({ _id: userId }, { $inc: { gameStorageMutationVersion: 1 } }, { session });
+  if (result.matchedCount !== 1) throw new StoragePolicyError('STORAGE_ACCOUNT_MISSING', '참가자 계정을 찾을 수 없습니다.', 404);
+}
+
+async function checkRecordCapacity(GamePlayRecord, userId, gameSlug, session, amount = 1) {
+  const stored = await GamePlayRecord.countDocuments({ userId, gameSlug }).session(session);
+  if (stored + amount > LIMITS.recordsPerGame) {
+    throw new StoragePolicyError('RECORD_LIMIT',
+      `이 게임의 기록은 계정별로 ${LIMITS.recordsPerGame.toLocaleString('ko-KR')}개까지 보관할 수 있습니다. 게임 기록에서 오래된 순으로 정렬해 정리해 주세요.`);
+  }
+}
+
+const activeRooms = (hostId) => ({ hostId, status: { $in: ['open', 'playing'] } });
+function roomLimitError() {
+  return new StoragePolicyError('ROOM_LIMIT',
+    `진행 중인 방은 ${LIMITS.openRoomsPerHost}개까지 만들 수 있습니다. 끝난 방을 닫은 뒤 다시 시도해 주세요.`);
+}
+
+async function checkRoomCapacity(Room, hostId, session) {
+  const open = await Room.countDocuments(activeRooms(hostId)).session(session);
+  if (open >= LIMITS.openRoomsPerHost) throw roomLimitError();
+}
+
+function createRoomWithinLimit(Room, data) {
+  return Room.db.transaction(async (session) => {
+    await lockStorageAccount(data.hostId, session);
+    await checkRoomCapacity(Room, data.hostId, session);
+    const [room] = await Room.create([data], { session });
+    return room;
+  });
+}
+
 // Shared by the public and private room-create routes. Returns true when the
 // request may create a room; otherwise the response has been sent.
 async function guardRoomCreate(res, { userId, gameSlug, GameRoom }) {
@@ -63,12 +112,10 @@ async function guardRoomCreate(res, { userId, gameSlug, GameRoom }) {
     return false;
   }
   const Room = GameRoom || require('../models/GameRoom');
-  const open = await Room.countDocuments({ hostId: userId, status: { $in: ['open', 'playing'] } });
-  if (open >= LIMITS.openRoomsPerHost) {
-    res.status(409).json({
-      error: `진행 중인 방은 ${LIMITS.openRoomsPerHost}개까지 만들 수 있습니다. 끝난 방을 닫은 뒤 다시 시도해주세요.`,
-      code: 'ROOM_LIMIT',
-    });
+  // Give fast feedback without consuming a rate-limit attempt. The transaction
+  // checks this again after locking the host.
+  if (await Room.countDocuments(activeRooms(userId)) >= LIMITS.openRoomsPerHost) {
+    sendPolicyError(res, roomLimitError());
     return false;
   }
   return applyRateLimit(res, {
@@ -79,4 +126,7 @@ async function guardRoomCreate(res, { userId, gameSlug, GameRoom }) {
   });
 }
 
-module.exports = { LIMITS, HOUR_MS, isAllowedGameSlug, sendUnknownGame, applyRateLimit, guardRoomCreate };
+module.exports = {
+  LIMITS, HOUR_MS, isAllowedGameSlug, sendUnknownGame, applyRateLimit, guardRoomCreate,
+  StoragePolicyError, sendPolicyError, lockStorageAccount, checkRecordCapacity, checkRoomCapacity, createRoomWithinLimit,
+};

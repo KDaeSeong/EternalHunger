@@ -5,7 +5,10 @@ const { verifyToken } = require('../middleware/authMiddleware');
 const GamePlayRecord = require('../models/GamePlayRecord');
 const GameRoom = require('../models/GameRoom');
 const { publicDisplayName } = require('../utils/publicIdentity');
-const { guardRoomCreate } = require('../utils/gameStoragePolicy');
+const {
+  guardRoomCreate, createRoomWithinLimit, sendPolicyError, StoragePolicyError,
+  lockStorageAccount, checkRecordCapacity, checkRoomCapacity,
+} = require('../utils/gameStoragePolicy');
 
 const router = express.Router();
 
@@ -252,7 +255,7 @@ router.post('/', verifyToken, async (req, res) => {
 
     const maxPlayers = Math.min(64, Math.max(1, toPositiveInt(req.body?.maxPlayers, 4)));
     const now = new Date();
-    const room = await GameRoom.create({
+    const room = await createRoomWithinLimit(GameRoom, {
       gameSlug,
       title: cleanText(req.body?.title, '새 게임방', 120),
       mode: cleanText(req.body?.mode, '', 80),
@@ -270,6 +273,7 @@ router.post('/', verifyToken, async (req, res) => {
     const mapped = await serializeFreshRoom(room._id, req, { includeState: true });
     res.status(201).json({ message: '게임방을 만들었습니다.', room: mapped });
   } catch (err) {
+    if (sendPolicyError(res, err)) return;
     console.error(err);
     res.status(500).json({ error: '게임방 생성에 실패했습니다.' });
   }
@@ -380,20 +384,26 @@ router.post('/:id/status', verifyToken, async (req, res) => {
     const status = String(req.body?.status || '').trim();
     if (!VALID_STATUSES.has(status)) return res.status(400).json({ error: '방 상태가 올바르지 않습니다.' });
 
-    const room = await GameRoom.findById(req.params.id);
-    if (!room) return res.status(404).json({ error: '게임방을 찾을 수 없습니다.' });
-    if (!isHost(room, userId)) return res.status(403).json({ error: '방장만 방 상태를 바꿀 수 있습니다.' });
-
-    const now = new Date();
-    room.status = status;
-    room.lastActivityAt = now;
-    if (status === 'playing' && !room.startedAt) room.startedAt = now;
-    if (['finished', 'closed'].includes(status) && !room.endedAt) room.endedAt = now;
-    await room.save();
+    const room = await GameRoom.db.transaction(async (session) => {
+      await lockStorageAccount(userId, session);
+      const current = await GameRoom.findById(req.params.id).session(session);
+      if (!current) throw new StoragePolicyError('ROOM_NOT_FOUND', '게임방을 찾을 수 없습니다.', 404);
+      if (!isHost(current, userId)) throw new StoragePolicyError('HOST_REQUIRED', '방장만 방 상태를 바꿀 수 있습니다.', 403);
+      if (['open', 'playing'].includes(status) && ['finished', 'closed'].includes(current.status)) {
+        await checkRoomCapacity(GameRoom, userId, session);
+      }
+      const now = new Date();
+      current.status = status;
+      current.lastActivityAt = now;
+      if (status === 'playing' && !current.startedAt) current.startedAt = now;
+      if (['finished', 'closed'].includes(status) && !current.endedAt) current.endedAt = now;
+      return current.save({ session });
+    });
 
     const mapped = await serializeFreshRoom(room._id, req, { includeState: true });
     res.json({ message: '방 상태를 변경했습니다.', room: mapped });
   } catch (err) {
+    if (sendPolicyError(res, err)) return;
     console.error(err);
     res.status(500).json({ error: '방 상태 변경에 실패했습니다.' });
   }
@@ -506,6 +516,14 @@ router.post('/:id/records', verifyToken, async (req, res) => {
 
     // The claim, player records, and final room state commit together.
     const recordsCreated = await GameRoom.db.transaction(async (session) => {
+      // Use a stable lock order when two rooms share participants.
+      const counts = new Map();
+      for (const record of records) {
+        const id = String(record.userId);
+        counts.set(id, (counts.get(id) || 0) + 1);
+      }
+      const ids = [...counts.keys()].sort();
+      for (const id of ids) await lockStorageAccount(id, session);
       const claimed = await GameRoom.findOneAndUpdate(
         { _id: room._id, hostId: userId, recordedAt: null, ...(room.updatedAt ? { updatedAt: room.updatedAt } : {}) },
         { $set: { recordedAt: now, recordedBy: userId } },
@@ -513,6 +531,9 @@ router.post('/:id/records', verifyToken, async (req, res) => {
       );
       if (!claimed) return null;
 
+      for (const id of ids) {
+        await checkRecordCapacity(GamePlayRecord, id, room.gameSlug, session, counts.get(id));
+      }
       const created = await GamePlayRecord.insertMany(records, { session });
       const updated = await GameRoom.updateOne(
         { _id: claimed._id, recordedAt: now },
@@ -542,6 +563,7 @@ router.post('/:id/records', verifyToken, async (req, res) => {
     }
     res.status(201).json({ message: '방 결과를 기록했습니다.', recordsCreated, room: mapped });
   } catch (err) {
+    if (sendPolicyError(res, err)) return;
     console.error(err);
     res.status(500).json({ error: '방 결과 기록에 실패했습니다.' });
   }

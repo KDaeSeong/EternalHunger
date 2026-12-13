@@ -20,7 +20,7 @@ function nestedRunId(row) {
 
 function matchesFilter(row, filter) {
   if (String(row.userId) !== String(filter.userId) || row.gameSlug !== filter.gameSlug) return false;
-  if (!Array.isArray(filter.$or)) return true;
+  if (!Array.isArray(filter.$or)) return !filter.clientRunId || row.clientRunId === filter.clientRunId;
   return filter.$or.some((condition) => {
     if (condition.clientRunId !== undefined) return row.clientRunId === condition.clientRunId;
     return nestedRunId(row) === condition['payload.state.runId'];
@@ -39,8 +39,11 @@ function makeFixture() {
 
   const GamePlayRecord = {
     db: { async transaction(callback) { return callback({ transaction: true }); } },
-    async countDocuments(filter) {
-      return rows.filter((row) => String(row.userId) === String(filter.userId) && row.gameSlug === filter.gameSlug).length;
+    countDocuments(filter) {
+      return { session: async (session) => {
+        assert.equal(session.transaction, true);
+        return rows.filter((row) => String(row.userId) === String(filter.userId) && row.gameSlug === filter.gameSlug).length;
+      } };
     },
     async ensureRunIdentityIndex() {
       events.push('ensure-index');
@@ -258,7 +261,7 @@ test('simultaneous identical completed-run requests converge on one receipt', as
   assert.equal(api.rows.length, 1);
 });
 
-test('the dedupe key is isolated by user and game, while other game submissions keep create semantics', async () => {
+test('the dedupe key is isolated by user and game, including identical submissions to another game', async () => {
   const api = makeFixture();
   const a = await api.post(api.bodyFor('shared-run-id'));
   const aRetry = await api.post(api.bodyFor('shared-run-id'));
@@ -272,10 +275,11 @@ test('the dedupe key is isolated by user and game, while other game submissions 
   assert.equal(b.statusCode, 201);
   assert.equal(b.body.record.id === a.body.record.id, false);
   assert.equal(otherGameOne.statusCode, 201);
-  assert.equal(otherGameTwo.statusCode, 201);
-  assert.equal(otherGameOne.body.replayed, undefined);
-  assert.equal(otherGameTwo.body.replayed, undefined);
-  assert.equal(api.rows.length, 4);
+  assert.equal(otherGameTwo.statusCode, 200);
+  assert.equal(otherGameOne.body.replayed, false);
+  assert.equal(otherGameTwo.body.replayed, true);
+  assert.equal(otherGameTwo.body.record.id, otherGameOne.body.record.id);
+  assert.equal(api.rows.length, 3);
 });
 
 test('a storage failure does not reserve the run key and a valid retry can create it', async () => {
@@ -413,4 +417,52 @@ test('records are accepted only for known games, under a per-hour rate limit and
   assert.equal(capped.statusCode, 409);
   assert.equal(capped.body.code, 'RECORD_LIMIT');
   assert.equal(api.rows.length, 1000);
+});
+
+test('nine games preserve all thirteen named outcomes without counting snapshots as wins', async () => {
+  const api = makeFixture();
+  const { recordResultLabel } = require('../../shared/gameRecordResults.cjs');
+  const outcomes = {
+    'ba-srpg': { 'mission-clear': 'clear', 'mission-failed': 'fail', 'mission-snapshot': 'none' },
+    'rail3d-sim': { 'service-complete': 'clear', 'route-snapshot': 'none' },
+    'racing-logos-demo': { 'race-session': 'none', 'asset-audit': 'none' },
+    'ba-vanguard': { 'in-progress': 'none' },
+    'tonkatsu-teacher': { score: 'none' },
+    'school-simulator': { 'term-report': 'none' },
+    'si-coding-sim': { 'delivery-score': 'none' },
+    'company-report': { 'ledger-score': 'none' },
+    'schale-idle-rpg': { 'account-progress': 'none' },
+  };
+  for (const [gameSlug, cases] of Object.entries(outcomes)) {
+    for (const [detail, result] of Object.entries(cases)) {
+      const saved = await api.post({ result: detail, score: 550 }, { gameSlug });
+      assert.equal(saved.statusCode, 201);
+      assert.equal(saved.body.record.result, result);
+      assert.equal(saved.body.record.resultDetail, detail);
+      assert.notEqual(recordResultLabel(saved.body.record), '기록');
+      const repeated = await api.post({ result, resultDetail: detail, score: 550 }, { gameSlug });
+      assert.equal(repeated.body.record.id, saved.body.record.id);
+    }
+  }
+  assert.equal(api.rows.length, 13);
+  const unrelated = await api.post({ result: 'mission-clear' }, { gameSlug: 'company-report' });
+  assert.equal(unrelated.body.record.result, 'none');
+});
+
+test('personal records deduplicate snapshots, retain changed progress and isolate explicit match ids', async () => {
+  const api = makeFixture();
+  const game = { gameSlug: 'company-report' };
+  const body = { score: 10, payload: { state: { runId: 'c', month: 2 } }, playTimeSec: 30 };
+  const saved = await api.post(body, game);
+  const retry = await api.post({ ...body, payload: { state: { month: 2, runId: 'c' } }, playTimeSec: 34 }, game);
+  assert.equal(retry.body.record.id, saved.body.record.id);
+  assert.equal(retry.body.record.playTimeSec, 30);
+  assert.equal((await api.post({ ...body, payload: { state: { runId: 'c', month: 3 } } }, game)).statusCode, 201);
+  for (const clientRunId of ['matchA', 'matchB']) {
+    const replies = await Promise.all([api.post({ ...body, clientRunId }, game), api.post({ ...body, clientRunId }, game)]);
+    assert.deepEqual(replies.map(r => r.statusCode).sort(), [200, 201]);
+    assert.equal(replies[0].body.record.id, replies[1].body.record.id);
+  }
+  assert.equal((await api.post({ ...body, clientRunId: '' }, game)).statusCode, 400);
+  assert.equal(api.rows.length, 4);
 });

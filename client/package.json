@@ -279,6 +279,7 @@
     "check:primitive-archive:worker-allocation": "node ./scripts/check-primitive-archive-worker-allocation.mjs && node ./scripts/check-primitive-archive-worker-allocation-ui.mjs",
     "check:primitive-archive:identity": "node ./scripts/check-primitive-archive-identity.mjs && node ./scripts/check-primitive-archive-identity-ui.mjs",
     "check:site-achievements": "node ./scripts/check-site-achievements.mjs",
+    "check:game-persistence": "node ./scripts/check-game-persistence.mjs",
     "check:game-slug-allowlist": "node ./scripts/check-game-slug-allowlist.mjs"
   },
   "dependencies": {

@@ -11,6 +11,7 @@ const authSource = readFileSync(authPath, 'utf8');
 const authUrl = `data:text/javascript;base64,${Buffer.from(authSource).toString('base64')}`;
 const apiSource = readFileSync(apiPath, 'utf8')
   .replace("import axios from 'axios';", 'const axios = (...args) => globalThis.__recordRaceAxios(...args);')
+  .replace("from './gamePersistence.js';", "from '" + new URL('../src/utils/gamePersistence.js', import.meta.url).href + "';")
   .replace("from './auth-session';", `from '${authUrl}';`);
 const apiUrl = `data:text/javascript;base64,${Buffer.from(apiSource).toString('base64')}`;
 const dataUrl = (source) => `data:text/javascript,${encodeURIComponent(source)}`;

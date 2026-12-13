@@ -3,6 +3,7 @@
 // existing login guards without exposing the JWT to JavaScript storage.
 
 import axios from 'axios';
+import { createGamePersistence } from './gamePersistence.js';
 import {
   AUTH_ERROR_CODES,
   authFailureMessage,
@@ -504,7 +505,17 @@ export async function apiRequest(method, url, data, options = {}) {
   }
 }
 
-export const apiGet = (url, options) => apiRequest('GET', url, undefined, options);
+const gameRequest = createGamePersistence({
+  request: apiRequest,
+  capture: captureAuthSession,
+  current: isCurrentAuthSession,
+  confirmReplace: (save) => typeof window !== 'undefined' && window.confirm(
+    '불러오지 않은 계정 저장본이 있습니다.\n' + save.saveName + ' · ' + new Date(save.updatedAt).toLocaleString('ko-KR')
+    + '\n현재 진행으로 이 저장본을 교체할까요? 취소하면 양쪽 진행이 유지됩니다.'
+  ),
+});
+
+export const apiGet = (url, options) => gameRequest('GET', url, undefined, options);
 
 export async function apiGetCached(url, options = {}) {
   const ttlMs = Math.max(0, Number(options.ttlMs || 10000));
@@ -539,6 +550,6 @@ export async function apiGetCached(url, options = {}) {
   return entry.promise;
 }
 
-export const apiPost = (url, data, options) => apiRequest('POST', url, data, options);
-export const apiPut = (url, data, options) => apiRequest('PUT', url, data, options);
-export const apiDelete = (url, options) => apiRequest('DELETE', url, undefined, options);
+export const apiPost = (url, data, options) => gameRequest('POST', url, data, options);
+export const apiPut = (url, data, options) => gameRequest('PUT', url, data, options);
+export const apiDelete = (url, options) => gameRequest('DELETE', url, undefined, options);

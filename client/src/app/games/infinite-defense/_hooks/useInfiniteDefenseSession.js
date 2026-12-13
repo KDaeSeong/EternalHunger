@@ -245,6 +245,7 @@ export default function useInfiniteDefenseSession({ owner, hydrated, token, spee
         if (replaceProtected(restoreState(detail.save?.payload?.state))) setMessage('계정 작전을 불러왔습니다. 직전 작전은 복구본으로 보관했습니다.');
       } else if (kind === 'record') {
         await apiPost('/game-records/' + GAME_SLUG, {
+          clientRunId: snapshot.runId,
           title: '무한 디펜스 · ' + snapshot.clearedWave + '웨이브', mode: 'tower-defense',
           result: snapshot.firstClear ? 'clear' : 'fail', score: scoreState(snapshot), playTimeSec: Math.floor(snapshot.elapsed),
           summary: summaryForState(snapshot), payload: { state: snapshot },

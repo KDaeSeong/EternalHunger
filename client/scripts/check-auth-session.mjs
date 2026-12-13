@@ -62,6 +62,7 @@ assert(!apiSource.includes("localStorage.setItem('token'"), 'JWT must not be wri
 assert(!apiSource.includes("localStorage.getItem('token'"), 'JWT must not be read from localStorage');
 const testableApiSource = apiSource
   .replace("import axios from 'axios';", 'const axios = (...args) => globalThis.__authTestAxiosImpl(...args);')
+  .replace("from './gamePersistence.js';", "from '" + new URL('../src/utils/gamePersistence.js', import.meta.url).href + "';")
   .replace("from './auth-session';", `from '${authModuleUrl}';`);
 const api = await import(`data:text/javascript;base64,${Buffer.from(testableApiSource).toString('base64')}`);
 

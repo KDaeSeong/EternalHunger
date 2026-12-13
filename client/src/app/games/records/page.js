@@ -2,21 +2,13 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import SiteHeader from '../../../components/SiteHeader';
 import { useToast } from '../../../components/ToastProvider';
-import { apiDelete, apiGetCached, clearApiGetCache } from '../../../utils/api';
+import { apiDelete, apiGetCached, captureAuthSession, clearApiGetCache, isCurrentAuthSession } from '../../../utils/api';
 import { useAuthUser, useHydrated } from '../../../utils/client-auth';
 import { GAME_CATALOG, GAME_ROADMAP, dynamicGameCandidateToGame } from '../_lib/gameCatalog';
-
-const RESULT_LABELS = {
-  win: '승리',
-  loss: '패배',
-  draw: '무승부',
-  clear: '클리어',
-  fail: '실패',
-  none: '기록',
-};
+import outcomes from '../../../../../shared/gameRecordResults.cjs';
 
 function normalizeList(value) {
   return Array.isArray(value) ? value : [];
@@ -93,6 +85,12 @@ function GameRecordsContent() {
   const { showToast } = useToast();
   const requestedGameSlug = cleanKey(searchParams.get('gameSlug'));
   const [records, setRecords] = useState([]);
+  const [page, setPage] = useState(1);
+  const [sort, setSort] = useState('newest');
+  const [pages, setPages] = useState(1);
+  const [totals, setTotals] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const requestId = useRef(null);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [dynamicGames, setDynamicGames] = useState([]);
@@ -100,6 +98,7 @@ function GameRecordsContent() {
   const gameOptions = useMemo(() => getGameOptions(dynamicGames), [dynamicGames]);
 
   useEffect(() => {
+    setPage(1);
     setGameSlug(requestedGameSlug);
   }, [requestedGameSlug]);
 
@@ -117,14 +116,21 @@ function GameRecordsContent() {
   }, []);
 
   const loadRecords = useCallback(async (options = {}) => {
+    const id = Symbol('game-records');
+    requestId.current = id;
+    const session = captureAuthSession();
+    const active = () => requestId.current === id && isCurrentAuthSession(session);
+    setRecords([]);
+    setTotals(null);
     if (!user) {
-      setRecords([]);
+      setLoading(false);
+      setPages(1);
       return;
     }
     setLoading(true);
     setMessage('');
     try {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams({ page: String(page), sort, limit: '25' });
       if (gameSlug) params.set('gameSlug', gameSlug);
       const endpoint = `/game-records${params.toString() ? `?${params.toString()}` : ''}`;
       const data = await apiGetCached(endpoint, {
@@ -133,18 +139,24 @@ function GameRecordsContent() {
         storage: 'session',
         force: Boolean(options.force),
       });
+      if (!active()) return;
+      setPages(data?.pagination?.pages || 1);
+      setPage(data?.pagination?.page || 1);
+      setTotals(data?.stats || null);
       setRecords(normalizeList(data?.records));
     } catch (err) {
+      if (!active()) return;
       const nextMessage = err?.message || '게임 기록을 불러오지 못했습니다.';
       setMessage(nextMessage);
       showToast({ tone: 'danger', message: nextMessage });
     } finally {
-      setLoading(false);
+      if (requestId.current === id) setLoading(false);
     }
-  }, [gameSlug, showToast, user]);
+  }, [gameSlug, page, sort, showToast, user]);
 
   useEffect(() => {
     if (hydrated) void loadRecords();
+    return () => { requestId.current = null; };
   }, [hydrated, loadRecords]);
 
   useEffect(() => {
@@ -152,21 +164,27 @@ function GameRecordsContent() {
   }, [loadGameCandidates]);
 
   const deleteRecord = async (record) => {
-    if (!record?.id) return;
+    if (!record?.id || deleting || loading) return;
     const ok = window.confirm(`"${record.title || record.gameSlug}" 기록을 삭제하시겠습니까?`);
     if (!ok) return;
-
+    const session = captureAuthSession();
+    const id = requestId.current;
+    setDeleting(true);
     try {
       const res = await apiDelete(`/game-records/${record.id}`, { timeoutMs: 15000 });
       clearApiGetCache('/game-records');
+      if (id !== requestId.current || !isCurrentAuthSession(session)) return;
       const nextMessage = res?.message || '게임 기록을 삭제했습니다.';
       setMessage(nextMessage);
       showToast({ tone: 'success', message: nextMessage });
       void loadRecords({ force: true });
     } catch (err) {
+      if (id !== requestId.current || !isCurrentAuthSession(session)) return;
       const nextMessage = err?.message || '게임 기록 삭제에 실패했습니다.';
       setMessage(nextMessage);
       showToast({ tone: 'danger', message: nextMessage });
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -177,19 +195,32 @@ function GameRecordsContent() {
   }, [gameOptions]);
   const selectedGameTitle = gameSlug ? gameTitleBySlug.get(gameSlug) || gameSlug : '전체 게임';
   const recordStats = useMemo(() => {
+    if (totals) return totals;
     const total = records.length;
     const wins = records.filter((record) => ['win', 'clear'].includes(record.result)).length;
     const bestScore = records.reduce((best, record) => Math.max(best, Number(record.score || 0)), 0);
     const totalPlayTimeSec = records.reduce((sum, record) => sum + Number(record.playTimeSec || 0), 0);
     return { total, wins, bestScore, totalPlayTimeSec };
-  }, [records]);
+  }, [records, totals]);
 
   const updateGameFilter = (nextValue) => {
     const nextGameSlug = cleanKey(nextValue);
+    setPage(1);
     setGameSlug(nextGameSlug);
     const href = nextGameSlug ? `/games/records?gameSlug=${encodeURIComponent(nextGameSlug)}` : '/games/records';
     router.push(href);
   };
+
+  const busy = loading || deleting;
+  const pager = pages > 1 && (
+    <nav className="game-records-pager" aria-label="기록 페이지 이동">
+      <button type="button" disabled={busy || page === 1} onClick={() => setPage(1)}>처음</button>
+      <button type="button" disabled={busy || page === 1} onClick={() => setPage(page - 1)}>이전</button>
+      <span aria-live="polite">{page} / {pages}쪽</span>
+      <button type="button" disabled={busy || page >= pages} onClick={() => setPage(page + 1)}>다음</button>
+      <button type="button" disabled={busy || page >= pages} onClick={() => setPage(pages)}>마지막</button>
+    </nav>
+  );
 
   return (
     <main className="games-page-shell">
@@ -202,7 +233,7 @@ function GameRecordsContent() {
             <p>이식 게임들이 공통으로 남길 플레이 결과입니다.</p>
           </div>
           <div className="games-hero-actions">
-            <button type="button" onClick={() => void loadRecords({ force: true })} disabled={loading || !user}>
+            <button type="button" onClick={() => void loadRecords({ force: true })} disabled={busy || !user}>
               {loading ? '갱신 중...' : '새로고침'}
             </button>
             <Link href="/games">게임 허브</Link>
@@ -219,7 +250,7 @@ function GameRecordsContent() {
         ) : (
           <>
             <section className="game-room-toolbar" aria-label="게임 기록 필터">
-              <select value={gameSlug} onChange={(event) => updateGameFilter(event.target.value)}>
+              <select aria-label="게임 선택" disabled={deleting} value={gameSlug} onChange={(event) => updateGameFilter(event.target.value)}>
                 <option value="">전체 게임</option>
                 {gameOptions.map((game) => <option value={game.slug} key={game.slug}>{game.title}</option>)}
               </select>
@@ -240,8 +271,16 @@ function GameRecordsContent() {
 
             <section className="games-panel">
               <div className="games-panel-title">
-                <h2>최근 기록</h2>
+                <h2>플레이 기록</h2>
+                <select aria-label="기록 정렬" value={sort} disabled={deleting} onChange={(event) => {
+                  setPage(1);
+                  setSort(event.target.value);
+                }}>
+                  <option value="newest">최신순</option>
+                  <option value="oldest">오래된 순</option>
+                </select>
               </div>
+              {pager}
               {records.length ? (
                 <div className="game-save-list">
                   {records.map((record) => (
@@ -249,16 +288,17 @@ function GameRecordsContent() {
                       <div>
                         <span>{gameTitleBySlug.get(record.gameSlug) || record.gameSlug}</span>
                         <strong>{record.title || '플레이 기록'}</strong>
-                        <small>{RESULT_LABELS[record.result] || record.result} · {formatNumber(record.score)}점 · {formatDateTime(record.playedAt)}</small>
+                        <small>{outcomes.recordResultLabel(record)} · {formatNumber(record.score)}점 · {formatDateTime(record.playedAt)}</small>
                         <p>{record.mode || '모드 없음'} · {summarizeRecord(record)}</p>
                       </div>
-                      <button type="button" onClick={() => void deleteRecord(record)}>삭제</button>
+                      <button type="button" disabled={busy} onClick={() => void deleteRecord(record)}>삭제</button>
                     </article>
                   ))}
                 </div>
               ) : (
                 <div className="games-empty">{loading ? '게임 기록을 불러오는 중입니다.' : '게임 기록이 없습니다.'}</div>
               )}
+              {records.length > 8 && pager}
             </section>
           </>
         )}

@@ -12204,6 +12204,46 @@ body:has(.game-utility-dock) .app-toast-region {
   line-height: 1.45;
 }
 
+.game-records-page .games-panel-title select,
+.game-records-pager button {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid rgba(44, 111, 158, 0.25);
+  border-radius: 8px;
+  background: #fff;
+  color: #195d89;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.game-records-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 12px;
+}
+
+.game-records-pager span {
+  padding-inline: 4px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.game-records-pager button:disabled {
+  cursor: default;
+  color: #6b7680;
+  background: #f2f5f7;
+}
+
+@media (max-width: 480px) {
+  .game-records-pager button {
+    padding-inline: 6px;
+    font-size: 0.85rem;
+  }
+}
+
 .game-room-toolbar {
   display: grid;
   grid-template-columns: minmax(180px, 1fr) minmax(140px, 0.4fr) auto;

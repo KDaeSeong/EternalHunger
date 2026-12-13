@@ -7,13 +7,16 @@ const PrimitiveArchiveDailyReward = require('../models/PrimitiveArchiveDailyRewa
 const User = require('../models/User');
 const ARCHIVE_REWARD_CONTRACT = require('../generated/primitiveArchiveRewardContract.json');
 const { completedArchiveDays } = require('../../shared/primitiveArchiveRewardTime.cjs');
-const { LIMITS, applyRateLimit, isAllowedGameSlug, sendUnknownGame } = require('../utils/gameStoragePolicy');
+const {
+  LIMITS, applyRateLimit, isAllowedGameSlug, sendUnknownGame, lockStorageAccount, checkRecordCapacity, sendPolicyError,
+} = require('../utils/gameStoragePolicy');
 const { consumeRateLimit } = require('../utils/rateLimit');
 
 const router = express.Router();
 
 const MAX_RECORD_PAYLOAD_BYTES = toPositiveInt(process.env.GAME_RECORD_MAX_BYTES, 512 * 1024);
-const VALID_RESULTS = new Set(['win', 'loss', 'draw', 'clear', 'fail', 'none']);
+const { recordOutcome } = require('../../shared/gameRecordResults.cjs');
+const { personalRecordIdentity } = require('../utils/gameRunIdentity');
 const PRIMITIVE_ARCHIVE_GAME_SLUG = 'primitive-archive';
 const MAX_CLIENT_RUN_ID_LENGTH = 160;
 const ARCHIVE_REWARD_RULES = ARCHIVE_REWARD_CONTRACT.rules;
@@ -116,7 +119,7 @@ function mapRecord(row, options = {}) {
     gameSlug: row.gameSlug || '',
     title: row.title || '플레이 기록',
     mode: row.mode || '',
-    result: row.result || 'none',
+    ...recordOutcome(row.gameSlug, row.result, row.resultDetail),
     score: toFiniteNumber(row.score),
     playTimeSec: toNonNegativeInt(row.playTimeSec),
     summary: normalizeObject(row.summary),
@@ -384,13 +387,31 @@ router.get('/', async (req, res) => {
     const query = { userId };
     if (gameSlug) query.gameSlug = gameSlug;
 
+    const direction = req.query?.sort === 'oldest' ? 1 : -1;
+    // Summaries cover the selected game's entire history, not just this page.
+    const [totals] = await dependencies.GamePlayRecord.aggregate([
+      { $match: query },
+      { $group: {
+        _id: null, total: { $sum: 1 },
+        wins: { $sum: { $cond: [{ $in: ['$result', ['win', 'clear']] }, 1, 0] } },
+        bestScore: { $max: '$score' }, totalPlayTimeSec: { $sum: '$playTimeSec' },
+      } },
+      { $project: { _id: 0 } },
+    ]);
+    const stats = totals || { total: 0, wins: 0, bestScore: 0, totalPlayTimeSec: 0 };
+    const pages = Math.max(1, Math.ceil(stats.total / limit));
+    const page = Math.min(pages, Math.max(1, toNonNegativeInt(req.query?.page)));
     const rows = await dependencies.GamePlayRecord.find(query)
       .select('-payload')
-      .sort({ playedAt: -1, createdAt: -1 })
+      .sort({ playedAt: direction, createdAt: direction, _id: direction })
+      .skip((page - 1) * limit)
       .limit(limit)
       .lean();
 
-    res.json({ records: rows.map((row) => mapRecord(row)) });
+    res.json({
+      records: rows.map((row) => mapRecord(row)), stats,
+      pagination: { page, pages, limit, total: stats.total, sort: direction === 1 ? 'oldest' : 'newest' },
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: '게임 기록을 불러오지 못했습니다.' });
@@ -422,6 +443,7 @@ router.post('/:gameSlug', async (req, res) => {
           && !Array.isArray(payload)
           && Object.prototype.hasOwnProperty.call(payload, 'state')));
 
+    const outcome = recordOutcome(gameSlug, req.body?.result, req.body?.resultDetail);
     if (isPrimitiveArchiveRun) {
       clientRunId = getPrimitiveArchiveRunId(payload);
       if (!clientRunId) {
@@ -434,6 +456,11 @@ router.post('/:gameSlug', async (req, res) => {
         console.error(error);
         return res.status(503).json({ error: '전적 저장을 안전하게 준비하지 못했습니다. 잠시 후 다시 시도해주세요.' });
       }
+    } else if (gameSlug !== PRIMITIVE_ARCHIVE_GAME_SLUG) {
+      clientRunId = personalRecordIdentity(req.body || {}, outcome);
+      await dependencies.GamePlayRecord.ensureRunIdentityIndex();
+      const prior = await queryOne(dependencies.GamePlayRecord, { userId, gameSlug, clientRunId });
+      if (prior) return sendRecordResponse(res, prior, { status: 200, replayed: true });
     }
 
     const allowed = await applyRateLimit(res, {
@@ -445,17 +472,6 @@ router.post('/:gameSlug', async (req, res) => {
     });
     if (!allowed) return;
 
-    if (!isPrimitiveArchiveRun) {
-      const stored = await dependencies.GamePlayRecord.countDocuments({ userId, gameSlug });
-      if (stored >= LIMITS.recordsPerGame) {
-        return res.status(409).json({
-          error: `이 게임의 기록은 ${LIMITS.recordsPerGame.toLocaleString('ko-KR')}개까지 보관할 수 있습니다. 오래된 기록을 지운 뒤 다시 시도해주세요.`,
-          code: 'RECORD_LIMIT',
-        });
-      }
-    }
-
-    const result = VALID_RESULTS.has(String(req.body?.result || '')) ? String(req.body.result) : 'none';
     const playedAt = req.body?.playedAt ? new Date(req.body.playedAt) : new Date();
 
     const recordData = {
@@ -463,7 +479,7 @@ router.post('/:gameSlug', async (req, res) => {
       gameSlug,
       title: cleanText(req.body?.title, '플레이 기록', 120),
       mode: cleanText(req.body?.mode, '', 80),
-      result,
+      ...outcome,
       score: toFiniteNumber(req.body?.score),
       playTimeSec: toNonNegativeInt(req.body?.playTimeSec),
       summary,
@@ -484,16 +500,28 @@ router.post('/:gameSlug', async (req, res) => {
       });
     }
 
-    const row = await dependencies.GamePlayRecord.create(recordData);
+    const { row, replayed } = await dependencies.GamePlayRecord.db.transaction(async (session) => {
+      await lockStorageAccount(userId, session, dependencies.User);
+      if (clientRunId) {
+        const prior = await queryOne(dependencies.GamePlayRecord, { userId, gameSlug, clientRunId }, session);
+        if (prior) return { row: prior, replayed: true };
+      }
+      await checkRecordCapacity(dependencies.GamePlayRecord, userId, gameSlug, session);
+      return { row: await createOne(dependencies.GamePlayRecord, recordData, session), replayed: false };
+    });
 
     return sendRecordResponse(res, row, {
-      status: 201,
-      ...(clientRunId ? { replayed: false } : {}),
+      status: replayed ? 200 : 201,
+      ...(clientRunId ? { replayed } : {}),
     });
   } catch (err) {
-    if (gameSlug === PRIMITIVE_ARCHIVE_GAME_SLUG && clientRunId && err?.code === 11000) {
+    if (sendPolicyError(res, err)) return;
+    if (err?.code === 'INVALID_RUN_ID') return res.status(400).json({ error: err.message, code: err.code });
+    if (clientRunId && err?.code === 11000) {
       try {
-        const existing = await findPrimitiveArchiveRecord(userId, clientRunId);
+        const existing = gameSlug === PRIMITIVE_ARCHIVE_GAME_SLUG
+          ? await findPrimitiveArchiveRecord(userId, clientRunId)
+          : await queryOne(dependencies.GamePlayRecord, { userId, gameSlug, clientRunId });
         if (existing) return sendRecordResponse(res, existing, { status: 200, replayed: true });
       } catch (lookupError) {
         console.error(lookupError);

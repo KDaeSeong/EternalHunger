@@ -317,7 +317,7 @@ export default function useDualAcademyTcgPersistence({
           clearApiGetCache('/game-rooms');
           if (!cancelled && roomRecord?.room) setRoom(roomRecord.room);
         } else {
-          await apiPost(`/game-records/${TCG_GAME_SLUG}`, payload, { timeoutMs: 12000 });
+          await apiPost(`/game-records/${TCG_GAME_SLUG}`, { ...payload, clientRunId: state.matchId }, { timeoutMs: 12000 });
         }
         clearApiGetCache('/game-records');
         if (!cancelled) setRecordMessage('전적을 자동 저장했습니다.');

@@ -8,6 +8,7 @@ const TradeOffer = require('../models/TradeOffer');
 const User = require('../models/User');
 const Character = require('../models/Characters');
 const Item = require('../models/Item');
+const { applyCreditDelta, marketError, runMarketTransaction, sendMarketError } = require('../utils/marketTransaction');
 const { scopedFilter } = require('../utils/requestScope');
 
 const {
@@ -111,71 +112,58 @@ router.post('/:id/accept', async (req, res) => {
     const toCharacterId = req.body?.toCharacterId;
     if (!toCharacterId) return res.status(400).json({ error: 'toCharacterId가 필요합니다.' });
 
-    const offer = await TradeOffer.findById(req.params.id);
-    if (!offer || offer.status !== 'open') return res.status(404).json({ error: '오퍼를 찾을 수 없습니다.' });
-    if (String(offer.fromUserId) === String(userId)) return res.status(400).json({ error: '본인 오퍼는 수락할 수 없습니다.' });
+    const result = await runMarketTransaction(User, async (session) => {
+      // Claim the open offer in the same transaction as both transfers. Cancellation
+      // and competing buyers can only win before this conditional write commits.
+      const offer = await TradeOffer.findOneAndUpdate(
+        { _id: req.params.id, status: 'open' },
+        { $set: { status: 'accepted', acceptedByUserId: userId, acceptedAt: new Date() } },
+        { new: true, session }
+      );
+      if (!offer) throw marketError(409, '이미 처리되었거나 취소된 거래입니다.');
+      if (String(offer.fromUserId) === String(userId)) throw marketError(400, '본인 오퍼는 수락할 수 없습니다.');
 
-    const [fromUser, toUser, fromChar, toChar, items] = await Promise.all([
-      User.findById(offer.fromUserId),
-      User.findById(userId),
-      Character.findById(offer.fromCharacterId),
-      Character.findOne({ _id: toCharacterId, userId }),
-      Item.find(scopedFilter(req), '_id name'),
-    ]);
+      const fromChar = await Character.findOne({ _id: offer.fromCharacterId, userId: offer.fromUserId }).session(session);
+      const toChar = await Character.findOne({ _id: toCharacterId, userId }).session(session);
+      if (!fromChar || !toChar) throw marketError(404, '캐릭터를 찾을 수 없습니다.');
+      const items = await Item.find(scopedFilter(req), '_id name').session(session);
+      const itemNameMap = buildItemNameMap(items);
+      fromChar.inventory = normalizeInventory(fromChar.inventory, itemNameMap, { merge: true });
+      toChar.inventory = normalizeInventory(toChar.inventory, itemNameMap, { merge: true });
 
-    if (!fromUser || !toUser) return res.status(404).json({ error: '유저 정보를 찾을 수 없습니다.' });
-    if (!fromChar || !toChar) return res.status(404).json({ error: '캐릭터를 찾을 수 없습니다.' });
+      // Debit both original inventories before granting anything, even for matching item IDs.
+      for (const [owner, entries] of [[fromChar, offer.give], [toChar, offer.want]]) {
+        for (const entry of entries) {
+          if (!Number.isFinite(entry.qty) || entry.qty <= 0 || !removeFromInventory(owner.inventory, entry.itemId, entry.qty)) {
+            throw marketError(400, '거래에 필요한 아이템이 부족합니다.');
+          }
+        }
+      }
+      for (const entry of offer.give) addToInventory(toChar.inventory, entry);
+      for (const entry of offer.want) addToInventory(fromChar.inventory, entry);
 
-    const itemNameMap = buildItemNameMap(items);
-    fromChar.inventory = normalizeInventory(fromChar.inventory, itemNameMap, { merge: true });
-    toChar.inventory = normalizeInventory(toChar.inventory, itemNameMap, { merge: true });
+      const cost = offer.wantCredits;
+      if (!Number.isFinite(cost) || cost < 0) throw marketError(400, '거래 금액이 올바르지 않습니다.');
+      let buyer;
+      if (cost > 0) {
+        buyer = await applyCreditDelta(User, userId, -cost, session, '수락자의 크레딧이 부족합니다.');
+        await applyCreditDelta(User, offer.fromUserId, cost, session, '판매자 계정을 찾을 수 없습니다.');
+      } else {
+        buyer = await User.findById(userId).session(session);
+        if (!buyer || !(await User.exists({ _id: offer.fromUserId }).session(session))) {
+          throw marketError(404, '유저 정보를 찾을 수 없습니다.');
+        }
+      }
 
-    // offer owner가 give를 아직 보유하는지
-    for (const g of offer.give || []) {
-      const have = countInInventory(fromChar.inventory, g.itemId);
-      if (have < g.qty) return res.status(400).json({ error: '오퍼 주최자의 아이템이 부족합니다.' });
-    }
-    // acceptor가 want를 보유하는지
-    for (const w of offer.want || []) {
-      const have = countInInventory(toChar.inventory, w.itemId);
-      if (have < w.qty) return res.status(400).json({ error: '수락자의 아이템이 부족합니다.' });
-    }
-
-    const wc = Math.max(0, Number(offer.wantCredits || 0));
-    if (wc > 0 && Number(toUser.credits || 0) < wc) return res.status(400).json({ error: '수락자의 크레딧이 부족합니다.' });
-
-    // 1) fromChar -> toChar (give)
-    for (const g of offer.give || []) {
-      if (!removeFromInventory(fromChar.inventory, g.itemId, g.qty)) return res.status(500).json({ error: 'give 차감 실패' });
-      addToInventory(toChar.inventory, { itemId: g.itemId, qty: g.qty });
-    }
-    // 2) toChar -> fromChar (want)
-    for (const w of offer.want || []) {
-      if (!removeFromInventory(toChar.inventory, w.itemId, w.qty)) return res.status(500).json({ error: 'want 차감 실패' });
-      addToInventory(fromChar.inventory, { itemId: w.itemId, qty: w.qty });
-    }
-
-    // 3) credits transfer
-    if (wc > 0) {
-      toUser.credits -= wc;
-      fromUser.credits += wc;
-    }
-
-    fromChar.markModified('inventory');
-    toChar.markModified('inventory');
-
-    await Promise.all([
-      fromChar.save(),
-      toChar.save(),
-      fromUser.save(),
-      toUser.save(),
-      TradeOffer.findByIdAndUpdate(offer._id, { status: 'accepted', acceptedByUserId: userId, acceptedAt: new Date() }, { new: true })
-    ]);
-
-    res.json({ message: '거래 완료', credits: toUser.credits, character: toChar, offerId: String(offer._id) });
+      fromChar.markModified('inventory');
+      toChar.markModified('inventory');
+      await fromChar.save({ session });
+      await toChar.save({ session });
+      return { credits: buyer.credits, character: toChar, offerId: String(offer._id) };
+    });
+    res.json({ message: '거래 완료', ...result });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: '거래 실패' });
+    sendMarketError(res, err, '거래 실패');
   }
 });
 

@@ -154,7 +154,8 @@ export default function useAutochessSession({ owner, hydrated, token, speed }) {
         if (replaceProtected(restoreState(detail.save.payload.state))) setMessage('계정 대전을 불러왔습니다. 직전 진행은 복구본으로 보관했습니다.');
       } else if (kind === 'record') {
         const rank = snapshot.players.find(p => p.id === 'p0').rank;
-        await apiPost('/game-records/' + GAME_SLUG, { title: '키보토스 오토체스 · ' + rank + '위', mode: 'auto-battler', result: rank === 1 ? 'win' : 'loss',
+        await apiPost('/game-records/' + GAME_SLUG, {
+          clientRunId: snapshot.runId, title: '키보토스 오토체스 · ' + rank + '위', mode: 'auto-battler', result: rank === 1 ? 'win' : 'loss',
           score: scoreState(snapshot), playTimeSec: Math.max(0, Math.floor((Date.now() - snapshot.createdAt) / 1000)), summary: summaryForState(snapshot), payload: { state: snapshot } }, { timeoutMs: 15000 });
         if (!current()) return;
         setRecorded(true); window.localStorage.setItem(localSaveKey(who) + ':recorded', snapshot.runId); clearApiGetCache('/game-records');

@@ -80,7 +80,16 @@ function workspaceDownload(row) {
 }
 
 function slotRevision(row) {
-  return row ? `${row._id}:${new Date(row.updatedAt).getTime()}:${row.workspaceRevision || ''}` : '';
+  return row ? `${row._id}:${new Date(row.updatedAt || 0).getTime()}:${row.workspaceRevision || ''}` : '';
+}
+
+// Compare the exact version the editor saw. An empty token means create only.
+// The UUID also distinguishes writes with identical millisecond timestamps.
+function checkBaseRevision(existing, expected) {
+  if (slotRevision(existing) === (expected ?? '')) return;
+  const error = new GameSaveRouteError('SAVE_CONFLICT');
+  if (existing) error.current = { revision: slotRevision(existing), saveName: existing.saveName, updatedAt: existing.updatedAt };
+  throw error;
 }
 
 function savePatch(userId, gameSlug, slotKey, body, payload, payloadBytes) {
@@ -96,17 +105,15 @@ function savePatch(userId, gameSlug, slotKey, body, payload, payloadBytes) {
     payloadBytes,
     lastPlayedAt: lastPlayedAt && !Number.isNaN(lastPlayedAt.getTime()) ? lastPlayedAt : new Date(),
   };
-  if (isHungerWorkspace(patch)) patch.workspaceRevision = randomUUID();
+  patch.workspaceRevision = randomUUID();
   return patch;
 }
 
 async function upsertSaveSlot(patch, session, baseRevision) {
   const { userId, gameSlug, slotKey } = patch;
   const key = { userId, gameSlug, slotKey };
-  const existing = await GameSaveSlot.findOne(key).select('_id updatedAt +workspaceRevision').session(session).lean();
-  if (baseRevision !== undefined && slotRevision(existing) !== baseRevision) {
-    throw new GameSaveRouteError('HUNGER_WORKSPACE_CHANGED');
-  }
+  const existing = await GameSaveSlot.findOne(key).select('_id saveName updatedAt +workspaceRevision').session(session).lean();
+  checkBaseRevision(existing, baseRevision);
   if (!existing) {
     const count = await GameSaveSlot.countDocuments({ userId, gameSlug }).session(session);
     if (count >= MAX_SLOTS_PER_GAME) throw new GameSaveRouteError('GAME_SAVE_SLOT_LIMIT');
@@ -115,10 +122,16 @@ async function upsertSaveSlot(patch, session, baseRevision) {
     key,
     { $set: patch },
     { new: true, upsert: true, setDefaultsOnInsert: true, session }
-  ).lean();
+  ).select('+workspaceRevision').lean();
 }
 
 function sendSaveError(res, error) {
+  if (error?.code === 'SAVE_CONFLICT') {
+    return res.status(409).json({
+      code: error.code, current: error.current || null,
+      error: '계정 저장본이 변경되었거나 삭제되었습니다. 현재 진행은 유지됩니다. 최신 저장본을 불러온 뒤 다시 시도해 주세요.',
+    });
+  }
   if (error?.code === 'GAME_SAVE_USER_NOT_FOUND') {
     return res.status(401).json({ error: '로그인이 필요합니다.' });
   }
@@ -166,6 +179,7 @@ function mapSlot(row, options = {}) {
   const mapped = {
     id: String(row._id || ''),
     gameSlug: row.gameSlug || '',
+    revision: slotRevision(row),
     slotKey: row.slotKey || '',
     saveName: row.saveName || '저장 슬롯',
     version: row.version || '',
@@ -198,7 +212,7 @@ router.get('/', async (req, res) => {
     if (gameSlug) query.gameSlug = gameSlug;
 
     const rows = await GameSaveSlot.find(query)
-      .select('-payload')
+      .select('-payload +workspaceRevision')
       .sort({ updatedAt: -1, createdAt: -1 })
       .limit(200)
       .lean();
@@ -219,7 +233,7 @@ router.get('/:id', async (req, res) => {
       return res.status(400).json({ error: '저장 슬롯 ID가 올바르지 않습니다.' });
     }
 
-    const row = await GameSaveSlot.findOne({ _id: id, userId }).lean();
+    const row = await GameSaveSlot.findOne({ _id: id, userId }).select('+workspaceRevision').lean();
     if (!row) return res.status(404).json({ error: '저장 슬롯을 찾을 수 없습니다.' });
 
     if (req.query?.parts === '1' && isHungerWorkspace(row) && row.payloadBytes > 1024 * 1024) {
@@ -266,7 +280,8 @@ router.post('/hunger-games/workspace/uploads', async (req, res) => {
     if (!Number.isSafeInteger(payloadBytes) || payloadBytes < 1 || payloadBytes > MAX_WORKSPACE_BYTES) {
       return res.status(413).json({ error: '헝거게임 계정 저장은 6 MiB 이내여야 합니다.' });
     }
-    const original = await GameSaveSlot.findOne({ userId, ...HUNGER_WORKSPACE }).select('_id updatedAt +workspaceRevision').lean();
+    const original = await GameSaveSlot.findOne({ userId, ...HUNGER_WORKSPACE }).select('_id saveName updatedAt +workspaceRevision').lean();
+    checkBaseRevision(original, req.body?.baseRevision);
     const uploadId = randomUUID();
     await HungerWorkspaceUpload.updateOne(
       { _id: userId },
@@ -360,7 +375,7 @@ router.put('/:gameSlug/:slotKey', async (req, res) => {
       // across every server instance; counts use all existing slot rows.
       await acquireSaveMutationLock(userId, session);
 
-      return upsertSaveSlot(patch, session);
+      return upsertSaveSlot(patch, session, req.body?.baseRevision);
     }, SAVE_TRANSACTION_OPTIONS);
 
     res.json({ message: '저장 슬롯을 저장했습니다.', save: mapSlot(row, { includePayload: true }) });

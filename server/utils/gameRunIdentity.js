@@ -24,4 +24,15 @@ function gameRunIdentity(body = {}) {
   return 'legacy-' + createHash('sha256').update(JSON.stringify(canonical(result))).digest('hex');
 }
 
-module.exports = { gameRunIdentity };
+// A snapshot may be recorded more than once during a campaign. Its content,
+// not the campaign ID or score alone, identifies retries by older clients.
+function personalRecordIdentity(body, outcome) {
+  if (body.clientRunId !== undefined) return gameRunIdentity(body);
+  const { title, mode, score, summary, payload, playedAt } = body;
+  const snapshot = { title, mode, score, summary, payload, playedAt, ...outcome };
+  // The elapsed clock often keeps running while the result dialog is open.
+  if (!payload || !Object.keys(payload).length) snapshot.playTimeSec = body.playTimeSec;
+  return 'snapshot-' + createHash('sha256').update(JSON.stringify(canonical(snapshot))).digest('hex');
+}
+
+module.exports = { gameRunIdentity, personalRecordIdentity };

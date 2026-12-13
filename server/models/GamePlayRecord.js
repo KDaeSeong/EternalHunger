@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { RESULTS } = require('../../shared/gameRecordResults.cjs');
 
 const RUN_IDENTITY_INDEX_KEYS = { userId: 1, gameSlug: 1, clientRunId: 1 };
 const RUN_IDENTITY_INDEX_OPTIONS = {
@@ -14,7 +15,8 @@ const GamePlayRecordSchema = new mongoose.Schema({
   clientRunId: { type: String, trim: true, maxlength: 160 },
   title: { type: String, default: '플레이 기록', trim: true, maxlength: 120 },
   mode: { type: String, default: '', trim: true, maxlength: 80 },
-  result: { type: String, enum: ['win', 'loss', 'draw', 'clear', 'fail', 'none'], default: 'none', index: true },
+  resultDetail: { type: String, maxlength: 40 },
+  result: { type: String, enum: RESULTS, default: 'none', index: true },
   score: { type: Number, default: 0, index: true },
   playTimeSec: { type: Number, default: 0 },
   summary: { type: mongoose.Schema.Types.Mixed, default: {} },

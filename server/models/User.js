@@ -10,6 +10,8 @@ const UserSchema = new mongoose.Schema({
   tokenVersion: { type: Number, default: 0 },
   // Database-level serialization marker for per-user game-save mutations.
   gameSaveMutationVersion: { type: Number, default: 0, select: false },
+  // Serializes game record and active room quotas across API instances.
+  gameStorageMutationVersion: { type: Number, default: 0, select: false },
   // Serializes archive reward eligibility and daily-cap mutations per account.
   primitiveArchiveRewardMutationVersion: { type: Number, default: 0, select: false },
   // Serializes achievement claims against the same account balance.

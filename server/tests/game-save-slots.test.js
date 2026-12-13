@@ -190,11 +190,11 @@ function fixture({ rows = [] } = {}) {
       const gate = new Promise((resolve) => { release = resolve; });
       countBarrier = { async wait() { arrivals += 1; if (arrivals === 2) release(); await gate; } };
     },
-    async put({ userId = USER_A, gameSlug = 'primitive-archive', slotKey = 'slot', payload = { value: 1 } } = {}) {
+    async put({ userId = USER_A, gameSlug = 'primitive-archive', slotKey = 'slot', baseRevision, payload = { value: 1 } } = {}) {
       const res = response();
       await routes.get('PUT /:gameSlug/:slotKey')({
         user: { id: userId }, params: { gameSlug, slotKey },
-        body: { payload, summary: { day: 1 }, saveName: slotKey, version: 'test' },
+        body: { payload, baseRevision, summary: { day: 1 }, saveName: slotKey, version: 'test' },
       }, res);
       return res;
     },
@@ -234,7 +234,7 @@ test('updating an existing key succeeds when its game is already full', async ()
   const rows = seededRows(20);
   const api = fixture({ rows });
   const originalId = rows[0]._id;
-  const reply = await api.put({ slotKey: 'slot-0', payload: { refreshed: true } });
+  const reply = await api.put({ slotKey: 'slot-0', baseRevision: rows[0]._id + ':0:', payload: { refreshed: true } });
   assert.equal(reply.statusCode, 200);
   assert.equal(api.slots().length, 20);
   assert.equal(api.slots().find((row) => row._id === originalId).payload.refreshed, true);
@@ -269,7 +269,7 @@ test('a failed slot write rolls back the original row and mutation counter', asy
   const beforeRows = api.slots();
   const beforeCounter = structuredClone(api.data().userCounters);
   api.failNextSave();
-  const reply = await api.put({ slotKey: 'slot-0', payload: { shouldNotPersist: true } });
+  const reply = await api.put({ slotKey: 'slot-0', baseRevision: rows[0]._id + ':0:', payload: { shouldNotPersist: true } });
   assert.equal(reply.statusCode, 500);
   assert.deepEqual(api.slots(), beforeRows);
   assert.deepEqual(api.data().userCounters, beforeCounter);
@@ -287,7 +287,7 @@ function workspaceTransport(api) {
       });
     },
     put: (requestPath, body) => {
-      if (requestPath === directPath) return api.put({ gameSlug: 'hunger-games', slotKey: 'workspace', payload: body.payload });
+      if (requestPath === directPath) return api.put({ gameSlug: 'hunger-games', slotKey: 'workspace', baseRevision: body.baseRevision, payload: body.payload });
       const [, uploadId, part] = requestPath.slice(uploadPath.length).split('/');
       return api.request('PUT', '/hunger-games/workspace/uploads/:uploadId/:part', { params: { uploadId, part }, body });
     },
@@ -328,7 +328,7 @@ test('large workspace completes and restores across the real client and server h
   assert.equal(foreignRead.statusCode, 404);
   await assert.rejects(saveHungerWorkspace({ payload: { note: payload.note + 'x' } }, network), /6 MiB/);
 
-  await api.put({ gameSlug: 'hunger-games', slotKey: 'workspace', payload: { small: true } });
+  await api.put({ gameSlug: 'hunger-games', slotKey: 'workspace', baseRevision: saved.save.revision, payload: { small: true } });
   const staleRead = await api.request('GET', '/:id/hunger-workspace-parts/:part', {
     params: { id: saved.save.id, part: '1' }, query: { revision: loaded.transfer.revision },
   });
@@ -338,11 +338,11 @@ test('large workspace completes and restores across the real client and server h
 
 test('partial, stale, and failed workspace uploads preserve the previous slot', async () => {
   const api = fixture();
-  await api.put({ gameSlug: 'hunger-games', slotKey: 'workspace', payload: { original: true } });
+  const original = await api.put({ gameSlug: 'hunger-games', slotKey: 'workspace', payload: { original: true } });
   const workspacePath = '/game-saves/hunger-games/workspace/uploads';
   const transport = workspaceTransport(api);
   const bytes = Buffer.from(JSON.stringify({ note: '소'.repeat(375000) }));
-  const begin = () => transport.post(workspacePath, { payloadBytes: bytes.length });
+  const begin = () => transport.post(workspacePath, { payloadBytes: bytes.length, baseRevision: original.body.save.revision });
   const { body: first } = await begin();
   const firstPath = workspacePath + '/' + first.uploadId;
   assert.equal((await transport.post(firstPath + '/complete')).statusCode, 400);
@@ -372,12 +372,33 @@ test('a workspace upload cannot overwrite a slot changed in another tab', async 
   const transport = workspaceTransport(api);
   const original = await transport.put(directPath, { payload: { original: true } });
   const bytes = Buffer.from(JSON.stringify({ oldDraft: true }));
-  const { body } = await transport.post(directPath + '/uploads', { payloadBytes: bytes.length });
+  const { body } = await transport.post(directPath + '/uploads', { payloadBytes: bytes.length, baseRevision: original.body.save.revision });
   const uploadPath = directPath + '/uploads/' + body.uploadId;
   assert.equal((await transport.put(uploadPath + '/0', { data: bytes.toString('base64') })).statusCode, 200);
-  const newer = await transport.put(directPath, { payload: { newEdit: true } });
+  const newer = await transport.put(directPath, { baseRevision: original.body.save.revision, payload: { newEdit: true } });
   assert.equal(newer.body.save.id, original.body.save.id);
   assert.equal(newer.body.save.updatedAt.getTime(), original.body.save.updatedAt.getTime());
   assert.equal((await transport.post(uploadPath + '/complete')).statusCode, 409);
   assert.equal(api.slots()[0].payload.newEdit, true);
+});
+
+test('stale writers cannot replace, resurrect or overwrite a recreated slot', async () => {
+  const api = fixture();
+  const first = (await api.put({ payload: { day: 10 } })).body.save;
+  const read = await api.request('GET', '/:id', { params: { id: first.id } });
+  assert.equal(read.body.save.revision, first.revision);
+  const current = await api.put({ baseRevision: first.revision, payload: { day: 13 } });
+  assert.equal(current.statusCode, 200);
+  assert.notEqual(current.body.save.revision, first.revision);
+  for (const baseRevision of [undefined, '', first.revision]) {
+    const stale = await api.put({ baseRevision, payload: { day: 11 } });
+    assert.equal(stale.statusCode, 409);
+    assert.equal(stale.body.code, 'SAVE_CONFLICT');
+    assert.equal(stale.body.current.revision, current.body.save.revision);
+    assert.equal(api.slots()[0].payload.day, 13);
+  }
+  await api.remove({ id: first.id });
+  assert.equal((await api.put({ baseRevision: first.revision })).statusCode, 409);
+  assert.equal((await api.put({ baseRevision: '' })).statusCode, 200);
+  assert.equal((await api.put({ baseRevision: first.revision })).statusCode, 409);
 });

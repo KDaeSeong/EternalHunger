@@ -190,45 +190,30 @@ check('unauthenticated request is rejected by actual verifyToken middleware', as
 check('the actual route creates the real unique partial index and concurrent retries converge', async () => {
   const runId = `race-${randomBytes(8).toString('hex')}`;
   const concurrency = 10;
-  const originalFindOne = recordModel.findOne;
-  let gateReads = 0;
-  let completedReads = 0;
-  let releaseReads;
-  const allRead = new Promise((resolve) => { releaseReads = resolve; });
-  let readDeadline;
-  const boundedReadWait = new Promise((_, reject) => {
-    readDeadline = setTimeout(() => reject(new Error('Timed out waiting for all concurrent MongoDB lookups.')), 10000);
-    readDeadline.unref?.();
-  });
-
-  recordModel.findOne = function gatedFindOne(...args) {
-    const query = originalFindOne.apply(this, args);
-    const filter = args[0] || {};
-    if (filter.gameSlug !== 'primitive-archive' || !Array.isArray(filter.$or) || gateReads >= concurrency) return query;
-    gateReads += 1;
-    const execute = query.then.bind(query);
-    query.then = (resolve, reject) => execute()
-      .then(async (value) => {
-        completedReads += 1;
-        if (completedReads === concurrency) releaseReads();
-        await Promise.race([allRead, boundedReadWait]);
-        return value;
-      })
-      .then(resolve, reject);
-    return query;
+  // The account write is now the first operation in the transaction. Holding
+  // read results for all requests would deadlock that intentional serialization.
+  const originalUpdate = userModel.updateOne;
+  let arrivals = 0;
+  let release;
+  const ready = new Promise(resolve => { release = resolve; });
+  const deadline = setTimeout(() => release(), 10000);
+  userModel.updateOne = async function gatedAccountWrite(...args) {
+    if (args[1]?.$inc?.primitiveArchiveRewardMutationVersion && arrivals < concurrency) {
+      if (++arrivals === concurrency) release();
+      await ready;
+    }
+    return originalUpdate.apply(this, args);
   };
-
   let replies;
   try {
     replies = await Promise.all(Array.from({ length: concurrency }, (_, index) => (
       request('/primitive-archive', { body: bodyFor(runId, `candidate-${index}`) })
     )));
   } finally {
-    clearTimeout(readDeadline);
-    recordModel.findOne = originalFindOne;
+    clearTimeout(deadline);
+    userModel.updateOne = originalUpdate;
   }
-
-  assert.equal(gateReads, concurrency, 'All concurrent initial lookups must reach MongoDB before inserts proceed.');
+  assert.equal(arrivals, concurrency, 'All competing requests reached the account lock.');
   assert.deepEqual(replies.map((reply) => reply.status).sort((a, b) => a - b), [...Array(concurrency - 1).fill(200), 201]);
   assert.equal(replies.filter((reply) => reply.body.replayed === false).length, 1);
   assert.equal(replies.filter((reply) => reply.body.replayed === true).length, concurrency - 1);
@@ -275,7 +260,7 @@ check('legacy nested run IDs are reused without rewriting the record', async () 
   assert.equal(unchanged.title, 'Legacy terminal run');
 });
 
-check('identity is scoped by user and run ID, while manual and other-game records keep create semantics', async () => {
+check('identity is scoped by user and game, manual archive entries retain create semantics', async () => {
   const sharedRun = `shared-${randomBytes(8).toString('hex')}`;
   const sameUser = await request('/primitive-archive', { body: bodyFor(sharedRun) });
   const otherUser = await request('/primitive-archive', { userIndex: 1, body: bodyFor(sharedRun) });
@@ -297,12 +282,13 @@ check('identity is scoped by user and run ID, while manual and other-game record
   assert.equal(manualTwo.body.replayed, undefined);
 
   const otherGameBody = bodyFor(`other-game-${randomBytes(8).toString('hex')}`);
-  const otherGameOne = await request('/another-game', { body: otherGameBody });
-  const otherGameTwo = await request('/another-game', { body: otherGameBody });
+  const otherGameOne = await request('/kivotos-autochess', { body: otherGameBody });
+  const otherGameTwo = await request('/kivotos-autochess', { body: otherGameBody });
   assert.equal(otherGameOne.status, 201);
-  assert.equal(otherGameTwo.status, 201);
-  assert.equal(otherGameOne.body.replayed, undefined);
-  assert.equal(otherGameTwo.body.replayed, undefined);
+  assert.equal(otherGameTwo.status, 200);
+  assert.equal(otherGameOne.body.replayed, false);
+  assert.equal(otherGameTwo.body.replayed, true);
+  assert.equal(otherGameTwo.body.record.id, otherGameOne.body.record.id);
 });
 
 check('completed-run validation rejects malformed identity without inserting', async () => {

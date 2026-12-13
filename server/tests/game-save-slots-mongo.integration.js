@@ -13,7 +13,7 @@ const mongoUrl = (() => {
 })();
 const ownedDbNamePattern = /^eh_save_slots_acceptance_\d+_\d+_[a-f0-9]{10}$/;
 const dbName = `eh_save_slots_acceptance_${process.pid}_${Date.now()}_${randomBytes(5).toString('hex')}`;
-const FIXTURE_COUNT = 11;
+const FIXTURE_COUNT = 15;
 const completedChecks = [];
 
 let mongoose;
@@ -55,6 +55,10 @@ function appFor(express, verifyToken) {
   app.use(express.json({ limit: '2mb' }));
   app.use('/api/auth', require('../routes/auth'));
   app.use('/api/game-saves', verifyToken, require('../routes/gameSaves'));
+  app.use('/api/trades', verifyToken, require('../routes/trades'));
+  app.use('/api/game-records', verifyToken, require('../routes/gameRecords'));
+  app.use('/api/game-rooms', require('../routes/gameRoomSecurityOverrides'));
+  app.use('/api/game-rooms', require('../routes/gameRooms'));
   return app;
 }
 
@@ -332,6 +336,8 @@ if (process.argv.includes('--worker')) {
     User = require('../models/User');
     GameSaveSlot = require('../models/GameSaveSlot');
     await GameSaveSlot.createIndexes();
+    await require('../models/RateLimitBucket').createIndexes();
+    await require('../models/GamePlayRecord').createIndexes();
     const indexes = await GameSaveSlot.collection.indexes();
     const ownerSlotUnique = indexes.find((index) => (
       index.key?.userId === 1 && index.key?.gameSlug === 1 && index.key?.slotKey === 1
@@ -451,12 +457,16 @@ if (process.argv.includes('--worker')) {
     if (teardownFailure) throw teardownFailure;
   });
 
+  require('./game-storage-checks.cjs')(acceptance, () => ({
+    User, fixtureUsers, mongoose, requestMain, requestWorker, workerServers,
+  }));
+
   acceptance('actual indexes, verifyToken session, default User reads, and slot HTTP responses hide the private mutation marker', async () => {
     const userId = fixtureUsers.primary._id;
     const start = await readMutationVersion(userId);
-    const create = await requestMain(savePath('private-check', 'slot-a'), {
+    const create = await requestMain(savePath('primitive-archive', 'slot-a'), {
       method: 'PUT',
-      body: makeSaveBody('private-check'),
+      body: makeSaveBody('primitive-archive'),
     });
     assert.equal(create.status, 200);
     const markerAfter = await readMutationVersion(userId);
@@ -469,12 +479,24 @@ if (process.argv.includes('--worker')) {
     assert.equal(session.status, 200);
     assert.equal(Object.hasOwn(session.body.user, 'gameSaveMutationVersion'), false, 'The actual auth-session response must not expose the private marker.');
 
-    const listed = await requestMain('/game-saves?gameSlug=private-check');
+    const listed = await requestMain('/game-saves?gameSlug=primitive-archive');
     assert.equal(listed.status, 200);
     assert.equal(listed.body.saves.length, 1);
     assert.equal(Object.hasOwn(listed.body.saves[0], 'payload'), false, 'Slot list responses must remain payload-free.');
     const detail = await requestMain(`/game-saves/${create.body.save.id}`);
     assert.equal(detail.status, 200);
+    assert.equal(detail.body.save.revision, create.body.save.revision);
+    assert.equal(listed.body.saves[0].revision, detail.body.save.revision);
+    const baseRevision = detail.body.save.revision;
+    const editPath = savePath('primitive-archive', 'slot-a');
+    const fresh = await requestMain(editPath, { method: 'PUT', body: makeSaveBody('day-13', { baseRevision }) });
+    assert.equal(fresh.status, 200);
+    const stale = await requestWorker(workerServers[0], editPath, {
+      method: 'PUT', token: tokens.primary, body: makeSaveBody('day-11', { baseRevision }),
+    });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.body.code, 'SAVE_CONFLICT');
+    assert.equal((await requestMain('/game-saves/' + create.body.save.id)).body.save.payload.marker, 'day-13');
     const visibleJson = JSON.stringify([create.body, listed.body, detail.body, session.body]);
     assert.equal(visibleJson.includes('gameSaveMutationVersion'), false, 'No HTTP response may expose the private marker field.');
   });
@@ -514,7 +536,7 @@ if (process.argv.includes('--worker')) {
     assert.ok(token, 'The fixture account token exists for isolated quota traffic.');
   });
 
-  acceptance('same-key concurrent updates all succeed and converge on one stable slot identity', async () => {
+  acceptance('same-key concurrent creates admit one editor and reject stale writers', async () => {
     const userId = fixtureUsers.samekey._id;
     const gameSlug = 'company-report';
     const concurrency = 20;
@@ -527,23 +549,22 @@ if (process.argv.includes('--worker')) {
         body: makeSaveBody(`same-${index}`),
       });
     }));
-    assert.ok(responses.every((response) => response.status === 200), 'Idempotent same-key writes must resolve successfully.');
-    const ids = responses.map((response) => response.body?.save?.id);
-    assert.ok(ids.every(Boolean));
-    assert.equal(new Set(ids).size, 1, 'Every writer must receive the same persisted slot ID.');
+    const accepted = responses.filter((response) => response.status === 200);
+    assert.equal(accepted.length, 1);
+    assert.equal(responses.filter(r => r.status === 409 && r.body.code === 'SAVE_CONFLICT').length, concurrency - 1);
     assert.equal(await slotCount(userId, gameSlug), 1);
     const stored = await GameSaveSlot.findOne({ userId, gameSlug, slotKey: 'single-slot' }).lean();
-    assert.ok(responses.some((response) => response.body.save.payload.marker === stored.payload.marker));
+    assert.ok(accepted.some((response) => response.body.save.payload.marker === stored.payload.marker));
   });
 
   acceptance('a full game still permits an existing-slot update, then delete frees one slot for retry', async () => {
     const userId = fixtureUsers.primary._id;
-    const gameSlug = 'dual-academy-tcg';
+    const gameSlug = 'ba-srpg';
     const existing = await GameSaveSlot.findOne({ userId, gameSlug, slotKey: 'at-cap-00' }).lean();
     assert.ok(existing);
     const update = await requestMain(savePath(gameSlug, existing.slotKey), {
       method: 'PUT',
-      body: makeSaveBody('full-update'),
+      body: makeSaveBody('full-update', { baseRevision: (await requestMain('/game-saves/' + existing._id)).body.save.revision }),
     });
     assert.equal(update.status, 200, 'Existing data can be updated when a game has 20 slots.');
     assert.equal(update.body.save.id, String(existing._id));
@@ -569,10 +590,12 @@ if (process.argv.includes('--worker')) {
     assert.equal(Object.hasOwn(await User.collection.findOne({ _id: userId }), 'gameSaveMutationVersion'), false);
 
     const beforeIds = await GameSaveSlot.find({ userId, gameSlug }).distinct('_id');
+    const original = await GameSaveSlot.findOne({ userId, gameSlug, slotKey: 'legacy-00' });
+    const legacyDetail = await requestMain('/game-saves/' + original._id, { token: tokens.legacy });
     const update = await requestMain(savePath(gameSlug, 'legacy-00'), {
       token: tokens.legacy,
       method: 'PUT',
-      body: makeSaveBody('legacy-updated'),
+      body: makeSaveBody('legacy-updated', { baseRevision: legacyDetail.body.save.revision }),
     });
     assert.equal(update.status, 200);
     assert.ok(beforeIds.some((id) => String(id) === update.body.save.id));
@@ -639,7 +662,7 @@ if (process.argv.includes('--worker')) {
     assert.equal(await slotCount(otherId, gameSlug), 1);
     const ownerCannotReadOther = await requestMain(`/game-saves/${otherAccount.body.save.id}`);
     assert.equal(ownerCannotReadOther.status, 404);
-    const list = await requestMain('/game-saves?gameSlug=isolation-game');
+    const list = await requestMain('/game-saves?gameSlug=' + gameSlug);
     assert.equal(list.status, 200);
     assert.equal(list.body.saves.length, 20);
     assert.ok(list.body.saves.every((slot) => slot.gameSlug === gameSlug));
@@ -702,7 +725,7 @@ if (process.argv.includes('--worker')) {
       return body;
     };
     const api = {
-      apiPost: async (route, body) => unwrap(await requestMain(route, { method: 'POST', body })),
+      apiPost: async (route, body) => unwrap(await requestMain(route, { method: 'POST', body: { ...body, baseRevision: before.body.save.revision } })),
       apiPut: async (route, body) => unwrap(await requestWorker(workerServers[partCount++ % 2], route,
         { token: tokens.primary, method: 'PUT', body })),
       apiGet: async (route) => unwrap(await requestMain(route)),
