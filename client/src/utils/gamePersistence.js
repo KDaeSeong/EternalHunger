@@ -46,7 +46,11 @@ export function createGamePersistence({ request, capture, current, confirmReplac
       }
     } else if (save?.revision && save.gameSlug && save.slotKey) {
       const path = prefix + '/game-saves/' + save.gameSlug + '/' + save.slotKey;
-      versions.set(path, { id: save.id, revision: save.revision });
+      const remember = () => {
+        if (current(session)) versions.set(path, { id: save.id, revision: save.revision });
+      };
+      if (detail && options?.deferSaveRevision) return { ...response, acceptRevision: remember };
+      remember();
     }
     return response;
   };

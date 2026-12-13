@@ -1,3 +1,4 @@
+import { persistenceHarness } from './lib/game-persistence-harness.mjs';
 import assert from 'node:assert/strict';
 import { createGamePersistence } from '../src/utils/gamePersistence.js';
 
@@ -55,3 +56,90 @@ assert.deepEqual(sent, [
   { result: 'none', resultDetail: 'ledger-score', score: 50 },
 ]);
 console.log('PASS client gameplay results preserve intentional detail and common outcomes');
+
+const reading = tab();
+await reading('GET', detail);
+await first('GET', detail);
+await first('PUT', slot, { day: 15 });
+const { acceptRevision } = await reading('GET', detail, null, { deferSaveRevision: true });
+await assert.rejects(reading('PUT', slot, { day: 12 }), { code: 'SAVE_CONFLICT' });
+assert.equal(saved.day, 15);
+acceptRevision();
+await reading('PUT', slot, { day: 16 });
+assert.equal(saved.day, 16);
+
+const entry = { id, gameSlug: 'fixture', slotKey: 'quick', version: 'v1' };
+let profile = 'user-a';
+let loadCount = 0;
+let adopted = 0;
+let finishLoad;
+let finishRecord;
+let recorded = 0;
+const h = persistenceHarness({
+  captureAuthSession: () => ({ scope: profile }),
+  isCurrentAuthSession: session => session.scope === profile,
+  apiGet: async (path, options) => {
+    if (path.startsWith('/game-saves?')) return { saves: [entry] };
+    loadCount++;
+    assert.equal(options.deferSaveRevision, true);
+    return new Promise(resolve => { finishLoad = body => resolve({ save: { ...entry, ...body }, acceptRevision: () => { adopted++; } }); });
+  },
+  apiPost: () => new Promise(resolve => { finishRecord = resolve; }),
+});
+const notices = [];
+const loaded = [];
+const config = {
+  ...entry, token: 'cookie', state: { runId: 'current' },
+  normalizeState: value => value, onLoaded: data => loaded.push(data), publish: msg => notices.push(msg),
+  showToast: () => {}, getPlayTimeSec: () => 1, summaryForState: () => ({}),
+  onRecorded: () => recorded++,
+};
+const good = { payload: { state: { runId: 'restored' } } };
+let view = h.render(config);
+let pending = view.loadRun();
+await view.loadRun();
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(loadCount, 1);
+profile = 'user-b';
+finishLoad(good);
+await pending;
+assert.equal(notices.length, 0);
+view = h.render(config);
+pending = view.loadRun();
+await new Promise(resolve => setImmediate(resolve));
+const changed = { ...config, state: { runId: 'newer' } };
+view = h.render(changed);
+finishLoad(good);
+await pending;
+assert.match(notices.at(-1), /진행이 변경/);
+for (const body of [{ ...good, id: 'wrong' }, { ...good, version: 'v2' }, { payload: {} }, { payload: { state: {} } }]) {
+  pending = view.loadRun();
+  await new Promise(resolve => setImmediate(resolve));
+  finishLoad(body);
+  await pending;
+}
+assert.equal(adopted, 0);
+assert.equal(loaded.length, 0);
+pending = view.loadRun();
+await new Promise(resolve => setImmediate(resolve));
+finishLoad(good);
+await pending;
+assert.equal(loaded[0].runId, 'restored');
+assert.equal(adopted, 1);
+pending = view.recordRun();
+view = h.render(config);
+finishRecord({});
+await pending;
+assert.equal(recorded, 0);
+pending = view.recordRun();
+finishRecord({});
+await pending;
+assert.equal(recorded, 1);
+pending = view.loadRun();
+await new Promise(resolve => setImmediate(resolve));
+h.unmount();
+finishLoad(good);
+await pending;
+assert.equal(adopted, 1);
+assert.equal(loaded.length, 1);
+console.log('PASS quick-save accounts, delayed loads, invalid data, rejected revisions, late records and unmount');

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '../../../../components/ToastProvider';
-import { apiGet, apiPost, apiPut, clearApiGetCache } from '../../../../utils/api';
+import { useStateGamePersistence } from '../../_hooks/useGamePersistence';
 import { useAuthToken, useHydrated } from '../../../../utils/client-auth';
 import GameAdvisorPanel from '../../_components/GameAdvisorPanel';
 import GameActionIcon from '../../_components/GameActionIcon';
@@ -32,20 +32,15 @@ import {
   PROPERTIES,
   TACTICAL_SKILLS,
   autoPlayerTurnAction,
-  battlePower,
+  buildBaSrpgReports,
   cellContent,
   createNewState,
   edictRows,
   equipmentRows,
   formationPresetRows,
-  getCampaignExpansionReport,
   formationRows,
-  getCampaignReport,
-  getBattleForecast,
   getBattleMissionOverlay,
-  getBattlePresentationReport,
   getMission,
-  getOperationBriefing,
   getPlayTimeSec,
   guildRankInfo,
   inventoryRows,
@@ -53,14 +48,11 @@ import {
   moveSelectedAction,
   normalizeState,
   propertyRows,
-  questRows,
   recipeRows,
-  scoreState,
   selectEnemyAction,
   selectUnitAction,
   shopRows,
   summaryForState,
-  tacticalSkillRows,
   townSummary,
 } from '../_lib/baSrpgEngine';
 
@@ -84,7 +76,6 @@ export default function BaSrpgPlayPage() {
   const [edictId, setEdictId] = useState(EDICTS[0].id);
   const [skillId, setSkillId] = useState(TACTICAL_SKILLS[0].id);
   const [activeTabId, setActiveTabId] = useState('mission');
-  const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [resultImpacts, setResultImpacts] = useState([]);
   const { setMusicScene } = useGameBgm();
@@ -110,20 +101,18 @@ export default function BaSrpgPlayPage() {
   const formationPresets = useMemo(() => formationPresetRows(state, missionId), [state, missionId]);
   const rows = useMemo(() => inventoryRows(state), [state]);
   const equips = useMemo(() => equipmentRows(state), [state]);
-  const quests = useMemo(() => questRows(state), [state]);
   const shop = useMemo(() => shopRows(state), [state]);
   const recipes = useMemo(() => recipeRows(state), [state]);
   const properties = useMemo(() => propertyRows(state), [state]);
   const edicts = useMemo(() => edictRows(state), [state]);
-  const skills = useMemo(() => tacticalSkillRows(state), [state]);
   const town = useMemo(() => townSummary(state), [state]);
   const guildRank = useMemo(() => guildRankInfo(state), [state]);
-  const campaignReport = useMemo(() => getCampaignReport(state), [state]);
-  const campaignExpansion = useMemo(() => getCampaignExpansionReport(state), [state]);
-  const operationBriefing = useMemo(() => getOperationBriefing(state), [state]);
-  const battleForecast = useMemo(() => getBattleForecast(state), [state]);
-  const battleMissionOverlay = useMemo(() => getBattleMissionOverlay(state), [state]);
-  const battlePresentation = useMemo(() => getBattlePresentationReport(state), [state]);
+  const reports = useMemo(() => buildBaSrpgReports(state), [state]);
+  const {
+    campaign: campaignReport, expansion: campaignExpansion, operation: operationBriefing,
+    forecast: battleForecast, presentation: battlePresentation, quests, skills, score, power,
+  } = reports;
+  const battleMissionOverlay = useMemo(() => getBattleMissionOverlay(state, reports), [state, reports]);
   const baseMusicScene = useMemo(
     () => resolveBaSrpgBgmScene({ activeTabId, battle, battleForecast }),
     [activeTabId, battle, battleForecast],
@@ -166,8 +155,6 @@ export default function BaSrpgPlayPage() {
     setMusicScene('');
   }, [setMusicScene]);
 
-  const score = scoreState(state);
-  const power = battlePower(state);
   const selectedRecipe = recipes.find((recipe) => recipe.id === recipeId) || recipes[0];
   const selectedProperty = properties.find((property) => property.id === propertyId) || properties[0];
   const selectedEdict = edicts.find((edict) => edict.id === edictId) || edicts[0];
@@ -179,89 +166,40 @@ export default function BaSrpgPlayPage() {
   const formationCount = formation.filter((student) => student.selected).length;
   const cleared = battle.phase === 'cleared';
   const failed = battle.phase === 'failed';
-  const saveRun = async () => {
-    if (!token || busy) {
-      setMessage('로그인하면 BA SRPG 진행 상태를 저장 슬롯에 저장할 수 있습니다.');
-      return;
-    }
-    setBusy('save');
-    try {
-      await apiPut(`/game-saves/${GAME_SLUG}/${QUICK_SAVE_SLOT}`, {
-        saveName: `BA SRPG Day ${state.day}`,
-        version: SAVE_VERSION,
-        summary: summaryForState(state),
-        payload: { state },
-        lastPlayedAt: new Date().toISOString(),
-      }, { timeoutMs: 15000 });
-      clearApiGetCache('/game-saves');
+  const { busy, saveRun, loadRun, recordRun } = useStateGamePersistence({
+    gameSlug: GAME_SLUG, slotKey: QUICK_SAVE_SLOT, version: SAVE_VERSION,
+    state, token, showToast, summaryForState, normalizeState, getPlayTimeSec,
+    publish: setMessage,
+    login: {
+      save: '로그인하면 BA SRPG 진행 상태를 저장 슬롯에 저장할 수 있습니다.',
+      load: '로그인하면 저장된 BA SRPG 진행 상태를 불러올 수 있습니다.',
+      record: '로그인하면 BA SRPG 전투 스냅샷을 전적에 남길 수 있습니다.',
+    },
+    empty: '저장된 BA SRPG 진행 상태가 없습니다.',
+    saveName: () => `BA SRPG Day ${state.day}`,
+    record: {
+      title: `BA SRPG - ${mission.name}`,
+      mode: 'tactical-grid',
+      result: cleared ? 'mission-clear' : failed ? 'mission-failed' : 'mission-snapshot',
+      score,
+    },
+    onSaved() {
       setMessage('BA SRPG 진행 상태를 저장했습니다.');
       showToast({ tone: 'success', message: 'BA SRPG 진행 상태를 저장했습니다.' });
-    } catch (err) {
-      const nextMessage = err?.message || '저장에 실패했습니다.';
-      setMessage(nextMessage);
-      showToast({ tone: 'danger', message: nextMessage });
-    } finally {
-      setBusy('');
-    }
-  };
-
-  const loadRun = async () => {
-    if (!token || busy) {
-      setMessage('로그인하면 저장된 BA SRPG 진행 상태를 불러올 수 있습니다.');
-      return;
-    }
-    setBusy('load');
-    try {
-      const list = await apiGet(`/game-saves?gameSlug=${GAME_SLUG}`, { timeoutMs: 12000 });
-      const quickSave = Array.isArray(list?.saves) ? list.saves.find((save) => save.slotKey === QUICK_SAVE_SLOT) : null;
-      if (!quickSave?.id) {
-        setMessage('저장된 BA SRPG 진행 상태가 없습니다.');
-        return;
-      }
-      const detail = await apiGet(`/game-saves/${quickSave.id}`, { timeoutMs: 12000 });
-      const nextState = normalizeState(detail?.save?.payload?.state);
+    },
+    onLoaded(nextState) {
       feedbackRef.current = createBaSrpgFeedbackSnapshot(nextState);
       setResultImpacts([]);
       setState(nextState);
       setMissionId(nextState.selectedMissionId);
       setMessage('저장된 BA SRPG 진행 상태를 불러왔습니다.');
       showToast({ tone: 'success', message: '저장된 BA SRPG 진행 상태를 불러왔습니다.' });
-    } catch (err) {
-      const nextMessage = err?.message || '불러오기에 실패했습니다.';
-      setMessage(nextMessage);
-      showToast({ tone: 'danger', message: nextMessage });
-    } finally {
-      setBusy('');
-    }
-  };
-
-  const recordRun = async () => {
-    if (!token || busy) {
-      setMessage('로그인하면 BA SRPG 전투 스냅샷을 전적에 남길 수 있습니다.');
-      return;
-    }
-    setBusy('record');
-    try {
-      await apiPost(`/game-records/${GAME_SLUG}`, {
-        title: `BA SRPG - ${mission.name}`,
-        mode: 'tactical-grid',
-        result: cleared ? 'mission-clear' : failed ? 'mission-failed' : 'mission-snapshot',
-        score,
-        playTimeSec: getPlayTimeSec(state),
-        summary: summaryForState(state),
-        payload: { state },
-      }, { timeoutMs: 15000 });
-      clearApiGetCache('/game-records');
+    },
+    onRecorded() {
       setMessage('BA SRPG 전투 스냅샷을 전적에 기록했습니다.');
       showToast({ tone: 'success', message: 'BA SRPG 전투 스냅샷을 전적에 기록했습니다.' });
-    } catch (err) {
-      const nextMessage = err?.message || '전적 기록에 실패했습니다.';
-      setMessage(nextMessage);
-      showToast({ tone: 'danger', message: nextMessage });
-    } finally {
-      setBusy('');
-    }
-  };
+    },
+  });
 
   const startNewRun = () => {
     const nextState = createNewState();

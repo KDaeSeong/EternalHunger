@@ -1,3 +1,4 @@
+import { persistenceHarness } from './lib/game-persistence-harness.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
@@ -32,15 +33,14 @@ test('Schale save completion keeps equipment and credits changed while the reque
   let current = initial;
   let sent;
   let complete;
-  const hook = runInNewContext(source.slice(source.indexOf('export default function')).replace('export default function', 'function') + '\nuseSchaleIdlePersistence;', {
+  const hook = runInNewContext(source.slice(source.indexOf('export default function')).replace('export default function', 'function') + '\nuseSchaleIdlePersistence;', persistenceHarness({
     ...engine,
     useState: (value) => [value, () => {}],
     apiPut: (_path, body) => {
       sent = body.payload.state;
       return new Promise((resolve) => { complete = resolve; });
     },
-    clearApiGetCache: () => {},
-  });
+  }));
   const { saveRun } = hook({
     state: initial,
     token: 'fixture-account',
@@ -89,7 +89,8 @@ test('Vanguard clears both sides’ temporary damage-check bonuses at end of tur
 
 test('TCG invalid attack targets leave the attacker available for a legal attack', async () => {
   const engine = await game('dual-academy-tcg/_lib/tcgDuelEngine.js');
-  let state = engine.createDuelState();
+  // Both units must survive the enemy turn before the targeting assertions.
+  let state = engine.createDuelState({ deckCardIds: ['captain'], enemyDeckCardIds: ['captain'] });
   state = engine.normalSummon(state, state.players.player.hand[0].instanceId, 0);
   if (state.prompt.kind === 'TRIGGER_CONFIRM') state = engine.confirmTrigger(state, false);
   for (let step = 0; step < 5 && state.turn === 1; step++) state = engine.advancePhase(state);
@@ -216,4 +217,125 @@ test('race length changes stamina use and race scores with identical competitors
   assert.ok(entry(short).staminaPct > entry(long).staminaPct);
   assert.notEqual(entry(short).raceScore, entry(long).raceScore);
   assert.equal(engine.normalizeState(JSON.parse(JSON.stringify(long))).raceSession.distanceM, 2400);
+});
+
+test('Rail reports share a single timetable without changing dispatch, debug or score values', async () => {
+  const e = await game('rail3d-sim/_lib/rail3dEngine.js');
+  let state = e.createNewState({ runId: 'rail-test' });
+  for (const steps of [0, 1, 10, 30]) {
+    for (let i = 0; i < steps; i++) state = e.stepAction(state, 30);
+    const before = structuredClone(state);
+    const shared = e.buildRailReports(state);
+    assert.deepEqual(shared, {
+      rows: e.trainRows(state), report: e.scheduleReport(state), stationRows: e.stationBoardRows(state),
+      segments: e.segmentSummary(state), bottleneck: e.bottleneckAnalysisReport(state),
+      porting: e.portingCompletionReport(state), score: e.scoreState(state),
+    });
+    for (const train of state.trains) {
+      assert.deepEqual(e.trainDebugDetail(state, train.id, shared.rows), e.trainDebugDetail(state, train.id));
+    }
+    assert.equal(e.summaryForState(state).score, shared.score);
+    assert.deepEqual(state, before);
+  }
+});
+
+test('SRPG briefing, mission overlay and presentation agree before and during a mission', async () => {
+  const e = await game('ba-srpg/_lib/baSrpgEngine.js');
+  const initial = e.createNewState({ runId: 'srpg-test' });
+  const active = e.startMissionAction(initial, initial.selectedMissionId);
+  assert.ok(active.battle);
+  for (const state of [initial, active, JSON.parse(JSON.stringify(active))]) {
+    const before = structuredClone(state);
+    const reports = e.buildBaSrpgReports(state);
+    assert.deepEqual(reports, {
+      power: e.battlePower(state), campaign: e.getCampaignReport(state), expansion: e.getCampaignExpansionReport(state),
+      quests: e.questRows(state), operation: e.getOperationBriefing(state), forecast: e.getBattleForecast(state),
+      skills: e.tacticalSkillRows(state), presentation: e.getBattlePresentationReport(state), score: e.scoreState(state),
+    });
+    assert.deepEqual(e.getBattleMissionOverlay(state, reports), e.getBattleMissionOverlay(state));
+    assert.equal(e.summaryForState(state).score, reports.score);
+    assert.deepEqual(state, before);
+  }
+});
+
+test('Archive summaries match full trees after in-place changes and work with the growth tab closed', async () => {
+  const e = await game('primitive-archive/_lib/primitiveArchiveEngine.js');
+  const data = await game('primitive-archive/_lib/primitiveArchiveData.js');
+  const state = e.normalizeState(e.createNewState({ runId: 'growth-test', rng: () => 0.5 }));
+  const checkSummary = (summary, rows) => {
+    assert.equal(summary.completed, rows.filter(row => row.completed).length);
+    assert.equal(summary.available, rows.filter(row => row.available).length);
+    assert.equal(summary.archiveCompleted, rows.filter(row => row.completed && row.archiveRequired).length);
+    assert.equal(summary.archiveTotal, rows.filter(row => row.archiveRequired).length);
+    assert.deepEqual(summary.selected, rows.find(row => row.selected) || rows.find(row => row.available) || rows[0]);
+  };
+  for (const count of [0, 48, data.TECHNOLOGY_TREE.length]) {
+    for (const tech of data.TECHNOLOGY_TREE.slice(0, count)) state.research.completed[tech.id] = true;
+    for (const civic of data.CIVIC_TREE.slice(0, count)) state.civics.completed[civic.id] = true;
+    const before = structuredClone(state);
+    const overview = e.createArchiveOverview(state);
+    const techs = e.techRows(state);
+    const civics = e.civicRows(state);
+    assert.equal(overview.research.completed, count);
+    checkSummary(overview.research, techs);
+    checkSummary(overview.civics, civics);
+    assert.deepEqual(overview.victory, e.archiveVictorySummary(state));
+    assert.equal(overview.score, e.scoreState(state));
+    assert.deepEqual(e.archiveCompletionReportForState(state, overview), e.archiveCompletionReportForState(state));
+    assert.deepEqual(e.getRunProgressReport(state, 'shiroko', overview), e.getRunProgressReport(state, 'shiroko'));
+    assert.deepEqual(e.researchPlannerRows(state, techs), e.researchPlannerRows(state));
+    assert.deepEqual(e.civicsPlannerRows(state, civics), e.civicsPlannerRows(state));
+    assert.deepEqual(state, before);
+  }
+});
+
+test('Duel record effect reuses a pending write and never marks failed or stale requests as saved', async () => {
+  const source = readFileSync(new URL('app/games/dual-academy-tcg/_hooks/useDualAcademyTcgPersistence.js', sourceRoot), 'utf8').replaceAll('\r', '');
+  const start = source.indexOf('  useEffect(() => {\n    if (!mounted || !token || !state.winner) return;');
+  const end = source.indexOf('  const markDirty =', start);
+  assert.ok(start > 0 && end > start);
+  const writes = [], messages = [], updates = [];
+  const state = { matchId: 'match', winner: 'player', players: { player: { lp: 900 } } };
+  let owner = 'A';
+  const scope = {
+    useEffect: start => start(), state, mounted: true, token: 'session', room: { hostId: 'A' }, roomId: 'room',
+    recordedMatchIds: { current: new Set() }, pendingRecord: { current: null },
+    captureAuthSession: () => ({ scope: owner }), isCurrentAuthSession: s => s.scope === owner,
+    clearApiGetCache: () => {}, setRoom: next => updates.push(next), setRecordMessage: text => messages.push(text),
+    buildMatchReportSummary: () => ({}), getPlayTimeSec: () => 10, summarizeDuel: () => ({}),
+    serializeDuelState: value => value, deckName: 'deck', deckCardIds: [], ENGINE_VERSION: 'test', TCG_GAME_SLUG: 'dual-academy-tcg',
+    apiPost: (path, body) => new Promise((resolve, reject) => writes.push({ path, body, resolve, reject })),
+  };
+  const render = () => runInNewContext(source.slice(start, end), scope);
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const cleanup = render();
+  cleanup();
+  render();
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].path, '/game-rooms/room/records');
+  assert.equal(writes[0].body.winnerUserId, 'A');
+  writes[0].resolve({ room: { recordedAt: 'now' } });
+  await settle();
+  assert.equal(updates.length, 1);
+  assert.equal(messages.length, 1);
+  render();
+  assert.equal(writes.length, 1);
+  scope.roomId = '';
+  render();
+  assert.equal(writes[1].body.clientRunId, 'match');
+  writes[1].reject(new Error('retryable'));
+  await settle();
+  assert.equal(messages.at(-1), 'retryable');
+  render();
+  owner = 'B';
+  render();
+  assert.equal(writes.length, 4);
+  writes[2].resolve({});
+  await settle();
+  assert.equal(messages.at(-1), 'retryable');
+  writes[3].resolve({});
+  await settle();
+  assert.match(messages.at(-1), /자동 저장/);
+  render();
+  assert.equal(writes.length, 4);
 });

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '../../../../components/ToastProvider';
-import { apiGet, apiPost, apiPut, clearApiGetCache } from '../../../../utils/api';
+import { useStateGamePersistence } from '../../_hooks/useGamePersistence';
 import { useAuthToken, useHydrated } from '../../../../utils/client-auth';
 import GameAdvisorPanel from '../../_components/GameAdvisorPanel';
 import GameActionIcon from '../../_components/GameActionIcon';
@@ -18,24 +18,18 @@ import {
   QUICK_SAVE_SLOT,
   SAVE_VERSION,
   SEGMENTS,
-  bottleneckAnalysisReport,
+  buildRailReports,
   blockSummary,
   createNewState,
   formatTime,
   getPlayTimeSec,
   normalizeState,
-  portingCompletionReport,
   runForAction,
-  scheduleReport,
-  scoreState,
-  segmentSummary,
   setLookaheadBlocksAction,
   setStepSecondsAction,
-  stationBoardRows,
   stepAction,
   summaryForState,
   trainDebugDetail,
-  trainRows,
 } from '../_lib/rail3dEngine';
 import {
   rail3dFeedbackCue,
@@ -131,7 +125,6 @@ export default function Rail3dSimPlayPage() {
   const [state, setState] = useState(() => createNewState());
   const [selectedTrainId, setSelectedTrainId] = useState(() => state.trains[0]?.id || '');
   const [activeFeatureTabId, setActiveFeatureTabId] = useState('operations');
-  const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [actionResult, setActionResult] = useState('');
   const [actionPresentation, setActionPresentation] = useState({
@@ -142,18 +135,14 @@ export default function Rail3dSimPlayPage() {
     tone: '',
   });
   const [resultImpacts, setResultImpacts] = useState([]);
-  const feedbackRef = useRef(rail3dFeedbackSnapshot(state));
+  const feedbackSnapshot = useMemo(() => rail3dFeedbackSnapshot(state), [state]);
+  const feedbackRef = useRef(feedbackSnapshot);
   const musicSceneTimerRef = useRef(null);
 
-  const rows = useMemo(() => trainRows(state), [state]);
+  const { rows, report, segments, bottleneck, porting: portingCompletion, stationRows: stationBoard, score } =
+    useMemo(() => buildRailReports(state), [state]);
   const blocks = useMemo(() => blockSummary(state), [state]);
-  const segments = useMemo(() => segmentSummary(state), [state]);
-  const report = useMemo(() => scheduleReport(state), [state]);
-  const bottleneck = useMemo(() => bottleneckAnalysisReport(state), [state]);
-  const portingCompletion = useMemo(() => portingCompletionReport(state), [state]);
-  const stationBoard = useMemo(() => stationBoardRows(state), [state]);
-  const selectedTrain = useMemo(() => trainDebugDetail(state, selectedTrainId), [state, selectedTrainId]);
-  const score = scoreState(state);
+  const selectedTrain = useMemo(() => trainDebugDetail(state, selectedTrainId, rows), [state, selectedTrainId, rows]);
   const completed = rows.filter((row) => row.phase === 'DONE').length;
   const stopped = rows.filter((row) => row.signalState === 'STOP').length;
   const tokenWaits = rows.filter((row) => row.stopReason?.kind === 'TOKEN_WAIT').length;
@@ -179,7 +168,7 @@ export default function Rail3dSimPlayPage() {
   }, [baseMusicScene, setMusicScene]);
 
   useEffect(() => {
-    const current = rail3dFeedbackSnapshot(state);
+    const current = feedbackSnapshot;
     const cue = rail3dFeedbackCue(feedbackRef.current, current);
     if (cue) playGameSfx(cue);
     const musicTransition = rail3dResultMusic(rail3dFeedbackPresentation(feedbackRef.current, current));
@@ -192,7 +181,7 @@ export default function Rail3dSimPlayPage() {
       }, musicTransition.durationMs);
     }
     feedbackRef.current = current;
-  }, [baseMusicScene, playGameSfx, setMusicScene, state]);
+  }, [feedbackSnapshot, baseMusicScene, playGameSfx, setMusicScene, state]);
 
   useEffect(() => () => {
     if (musicSceneTimerRef.current) window.clearTimeout(musicSceneTimerRef.current);
@@ -272,101 +261,43 @@ export default function Rail3dSimPlayPage() {
     setActiveFeatureTabId('analysis');
   };
 
-  const saveRun = async () => {
-    setResultImpacts([]);
-    if (!token || busy) {
-      setMessage('로그인하면 Rail3D Sim 진행 상태를 저장할 수 있습니다.');
-      setActionResult('로그인하면 Rail3D Sim 진행 상태를 저장할 수 있습니다.');
-      return;
-    }
-    setBusy('save');
-    try {
-      await apiPut(`/game-saves/${GAME_SLUG}/${QUICK_SAVE_SLOT}`, {
-        saveName: `Rail3D ${formatTime(state.nowS)}`,
-        version: SAVE_VERSION,
-        summary: summaryForState(state),
-        payload: { state },
-        lastPlayedAt: new Date().toISOString(),
-      }, { timeoutMs: 15000 });
-      clearApiGetCache('/game-saves');
+  const { busy, saveRun, loadRun, recordRun } = useStateGamePersistence({
+    gameSlug: GAME_SLUG, slotKey: QUICK_SAVE_SLOT, version: SAVE_VERSION,
+    state, token, showToast, summaryForState, normalizeState, getPlayTimeSec,
+    publish: text => { setMessage(text); setActionResult(text); },
+    onStart: () => setResultImpacts([]),
+    login: {
+      save: '로그인하면 Rail3D Sim 진행 상태를 저장할 수 있습니다.',
+      load: '로그인하면 저장된 Rail3D Sim 진행 상태를 불러올 수 있습니다.',
+      record: '로그인하면 Rail3D Sim 운행 기록을 전적에 남길 수 있습니다.',
+    },
+    empty: '저장된 Rail3D Sim 진행 상태가 없습니다.',
+    saveName: () => `Rail3D ${formatTime(state.nowS)}`,
+    record: {
+      title: `Rail3D Sim - ${formatTime(state.nowS)}`,
+      mode: 'transport-sim',
+      result: completed === rows.length ? 'service-complete' : 'route-snapshot',
+      score,
+    },
+    onSaved() {
       setMessage('Rail3D Sim 진행 상태를 저장했습니다.');
       setActionResult(`Rail3D Sim 진행 상태를 저장했습니다. 현재 시각 ${formatTime(state.nowS)}.`);
       showToast({ tone: 'success', message: 'Rail3D Sim 진행 상태를 저장했습니다.' });
-    } catch (err) {
-      const nextMessage = err?.message || '저장에 실패했습니다.';
-      setMessage(nextMessage);
-      setActionResult(nextMessage);
-      showToast({ tone: 'danger', message: nextMessage });
-    } finally {
-      setBusy('');
-    }
-  };
-
-  const loadRun = async () => {
-    setResultImpacts([]);
-    if (!token || busy) {
-      setMessage('로그인하면 저장된 Rail3D Sim 진행 상태를 불러올 수 있습니다.');
-      setActionResult('로그인하면 저장된 Rail3D Sim 진행 상태를 불러올 수 있습니다.');
-      return;
-    }
-    setBusy('load');
-    try {
-      const list = await apiGet(`/game-saves?gameSlug=${GAME_SLUG}`, { timeoutMs: 12000 });
-      const quickSave = Array.isArray(list?.saves) ? list.saves.find((save) => save.slotKey === QUICK_SAVE_SLOT) : null;
-      if (!quickSave?.id) {
-        setMessage('저장된 Rail3D Sim 진행 상태가 없습니다.');
-        setActionResult('저장된 Rail3D Sim 진행 상태가 없습니다.');
-        return;
-      }
-      const detail = await apiGet(`/game-saves/${quickSave.id}`, { timeoutMs: 12000 });
-      const nextState = normalizeState(detail?.save?.payload?.state);
+    },
+    onLoaded(nextState) {
       setState(nextState);
       feedbackRef.current = rail3dFeedbackSnapshot(nextState);
       setSelectedTrainId(nextState.trains[0]?.id || 'T1');
       setMessage('저장된 Rail3D Sim 진행 상태를 불러왔습니다.');
       setActionResult(actionFeedbackText(state, nextState, '불러오기', '저장된 Rail3D Sim 진행 상태를 불러왔습니다.'));
       showToast({ tone: 'success', message: '저장된 Rail3D Sim 진행 상태를 불러왔습니다.' });
-    } catch (err) {
-      const nextMessage = err?.message || '불러오기에 실패했습니다.';
-      setMessage(nextMessage);
-      setActionResult(nextMessage);
-      showToast({ tone: 'danger', message: nextMessage });
-    } finally {
-      setBusy('');
-    }
-  };
-
-  const recordRun = async () => {
-    setResultImpacts([]);
-    if (!token || busy) {
-      setMessage('로그인하면 Rail3D Sim 운행 기록을 전적에 남길 수 있습니다.');
-      setActionResult('로그인하면 Rail3D Sim 운행 기록을 전적에 남길 수 있습니다.');
-      return;
-    }
-    setBusy('record');
-    try {
-      await apiPost(`/game-records/${GAME_SLUG}`, {
-        title: `Rail3D Sim - ${formatTime(state.nowS)}`,
-        mode: 'transport-sim',
-        result: completed === rows.length ? 'service-complete' : 'route-snapshot',
-        score,
-        playTimeSec: getPlayTimeSec(state),
-        summary: summaryForState(state),
-        payload: { state },
-      }, { timeoutMs: 15000 });
-      clearApiGetCache('/game-records');
+    },
+    onRecorded() {
       setMessage('Rail3D Sim 운행 기록을 전적에 남겼습니다.');
       setActionResult(`Rail3D Sim 운행 기록을 전적에 남겼습니다. 점수 ${score.toLocaleString('ko-KR')}.`);
       showToast({ tone: 'success', message: 'Rail3D Sim 운행 기록을 전적에 남겼습니다.' });
-    } catch (err) {
-      const nextMessage = err?.message || '전적 기록에 실패했습니다.';
-      setMessage(nextMessage);
-      setActionResult(nextMessage);
-      showToast({ tone: 'danger', message: nextMessage });
-    } finally {
-      setBusy('');
-    }
-  };
+    },
+  });
 
   const actions = (
     <>

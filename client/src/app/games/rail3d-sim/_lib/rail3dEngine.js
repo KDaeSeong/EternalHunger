@@ -152,13 +152,13 @@ export function trainRows(state) {
   });
 }
 
-export function trainDebugDetail(state, trainId = '') {
+export function trainDebugDetail(state, trainId = '', rows) {
   const current = normalizeState(state);
   const servicesById = servicesMap();
   const train = current.trains.find((item) => item.id === trainId) || current.trains[0] || null;
   if (!train) return null;
   const service = servicesById[train.serviceId] || { id: train.serviceId, name: train.serviceId, stops: [] };
-  const row = trainRows(current).find((item) => item.id === train.id) || null;
+  const row = (rows ?? trainRows(current)).find((item) => item.id === train.id) || null;
   const occupiedBlockId = blockKey(train.pose.edgeId, train.pose.headS);
   const ownedBlocks = current.blocks
     .filter((block) => block.owner === train.id)
@@ -239,14 +239,14 @@ export function segmentSummary(state) {
   }));
 }
 
-export function mapViewState(state) {
+export function mapViewState(state, sources = {}) {
   const current = normalizeState(state);
   return {
     nodes: TRACK.nodes,
     edges: TRACK.edges,
     stations: TRACK.stations,
     blocks: current.blocks,
-    segments: segmentSummary(current),
+    segments: sources.segments ?? segmentSummary(current),
     trains: current.trains.map((train) => {
       const service = servicesMap()[train.serviceId];
       return {
@@ -259,9 +259,9 @@ export function mapViewState(state) {
   };
 }
 
-export function scoreState(state) {
+export function scoreState(state, sources = {}) {
   const current = normalizeState(state);
-  const rows = trainRows(current);
+  const rows = sources.rows ?? trainRows(current);
   const arrivedStops = current.trains.reduce((sum, train) => sum + Object.keys(train.actualArriveS || {}).length, 0);
   const totalDelay = rows.reduce((sum, row) => sum + Math.max(0, Number(row.lastArrivalDelay || 0)), 0);
   const totalWait = rows.reduce((sum, row) => sum + Number(row.waitSeconds || 0), 0);
@@ -276,11 +276,19 @@ export function getPlayTimeSec(state) {
   return Math.max(0, Math.floor((Date.now() - start) / 1000));
 }
 
+export function buildRailReports(state) {
+  const rows = trainRows(state);
+  const report = scheduleReport(state);
+  const stationRows = stationBoardRows(state, { report });
+  const segments = segmentSummary(state);
+  const bottleneck = bottleneckAnalysisReport(state, { report, stationRows, segments });
+  const porting = portingCompletionReport(state, { report, stationRows, segments, bottleneck });
+  return { rows, report, stationRows, segments, bottleneck, porting, score: scoreState(state, { rows }) };
+}
+
 export function summaryForState(state) {
   const current = normalizeState(state);
-  const rows = trainRows(current);
-  const bottleneck = bottleneckAnalysisReport(current);
-  const porting = portingCompletionReport(current);
+  const { rows, bottleneck, porting, score } = buildRailReports(current);
   return {
     nowS: current.nowS,
     time: formatTime(current.nowS),
@@ -289,7 +297,7 @@ export function summaryForState(state) {
     stopped: rows.filter((row) => row.signalState === 'STOP').length,
     tokenWaits: rows.filter((row) => row.stopReason?.kind === 'TOKEN_WAIT').length,
     waitSeconds: rows.reduce((sum, row) => sum + row.waitSeconds, 0),
-    score: scoreState(current),
+    score,
     bottleneckScore: bottleneck.healthScore,
     bottleneckGrade: bottleneck.grade,
     topBottleneck: bottleneck.topBottleneck,
@@ -379,11 +387,11 @@ export function scheduleReport(state) {
   return { trains, totals, recommendations };
 }
 
-export function bottleneckAnalysisReport(state) {
+export function bottleneckAnalysisReport(state, sources = {}) {
   const current = normalizeState(state);
-  const report = scheduleReport(current);
-  const stationRows = stationBoardRows(current);
-  const segments = segmentSummary(current);
+  const report = sources.report ?? scheduleReport(current);
+  const stationRows = sources.stationRows ?? stationBoardRows(current, { report });
+  const segments = sources.segments ?? segmentSummary(current);
   const currentLookahead = Math.max(0, Math.min(3, Math.round(Number(current.lookaheadBlocks || 0))));
   const waitingTrains = report.trains
     .filter((train) => train.waitSeconds > 0 || train.signalState === 'STOP' || train.stopReason)
@@ -482,12 +490,13 @@ export function bottleneckAnalysisReport(state) {
   };
 }
 
-export function portingCompletionReport(state) {
+export function portingCompletionReport(state, sources = {}) {
   const current = normalizeState(state);
-  const report = scheduleReport(current);
-  const bottleneck = bottleneckAnalysisReport(current);
-  const view = mapViewState(current);
-  const stationRows = stationBoardRows(current);
+  const report = sources.report ?? scheduleReport(current);
+  const stationRows = sources.stationRows ?? stationBoardRows(current, { report });
+  const segments = sources.segments ?? segmentSummary(current);
+  const bottleneck = sources.bottleneck ?? bottleneckAnalysisReport(current, { report, stationRows, segments });
+  const view = mapViewState(current, { segments });
   const routeLengthM = TRACK.edges.reduce((sum, edge) => sum + Number(edge.lengthM || 0), 0);
   const coordsReady = TRACK.nodes.length > 1 && TRACK.nodes.every((node) => (
     Number.isFinite(Number(node.x)) && Number.isFinite(Number(node.z))
@@ -546,9 +555,9 @@ export function portingCompletionReport(state) {
   };
 }
 
-export function stationBoardRows(state) {
+export function stationBoardRows(state, sources = {}) {
   const current = normalizeState(state);
-  const report = scheduleReport(current);
+  const report = sources.report ?? scheduleReport(current);
   return TRACK.stations.map((station) => {
     const calls = report.trains
       .flatMap((train) => train.stops

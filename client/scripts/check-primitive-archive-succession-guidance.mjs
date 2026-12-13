@@ -186,6 +186,7 @@ function declaration(name) {
 function screenMessages(state) {
   const { lineage } = projection(state), navigation = [];
   const source = `const { state, lineage, primitiveArchiveSuccessionGuidance, selectArchiveTab, LINEAGE_RULES } = scope;
+    const useMemo = compute => compute();
     const initialShopPending = false, checkpointProblem = false, checkpoint = {}, shopPerks = {}, busy = false;
     const message = '', archiveVictory = {}, dead = state.ended, annualMode = state.calendar?.mode === 'annual';
     const annual = { observedLifetimeYears: state.calendar?.observedLifetimeYears };

@@ -68,7 +68,8 @@ export default function SiCodingSimPlayPage() {
     tone: '',
   });
   const [resultImpacts, setResultImpacts] = useState([]);
-  const feedbackRef = useRef(siCodingFeedbackSnapshot(state));
+  const feedbackSnapshot = useMemo(() => siCodingFeedbackSnapshot(state), [state]);
+  const feedbackRef = useRef(feedbackSnapshot);
 
   const viewModel = useMemo(() => buildSiCodingSimPlayViewModel({
     selectedFileId,
@@ -153,11 +154,11 @@ export default function SiCodingSimPlayPage() {
 
   useEffect(() => {
     stateRef.current = state;
-    const current = siCodingFeedbackSnapshot(state);
+    const current = feedbackSnapshot;
     const cue = siCodingFeedbackCue(feedbackRef.current, current);
     if (cue) playGameSfx(cue);
     feedbackRef.current = current;
-  }, [playGameSfx, state]);
+  }, [feedbackSnapshot, playGameSfx, state]);
 
   const updateTaskFilter = (key, value) => {
     setTaskFilters((current) => ({ ...current, [key]: value }));

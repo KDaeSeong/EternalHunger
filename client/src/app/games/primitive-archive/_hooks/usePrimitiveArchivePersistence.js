@@ -90,7 +90,7 @@ export default function usePrimitiveArchivePersistence({
         setMessage('저장된 문명 아카이브 런이 없습니다.');
         return;
       }
-      const detail = await apiGet(`/game-saves/${quickSave.id}`, { timeoutMs: 12000 });
+      const detail = await apiGet(`/game-saves/${quickSave.id}`, { timeoutMs: 12000, deferSaveRevision: true });
       if (!requestIsCurrent(request)) return;
       const raw = detail?.save?.payload?.state;
       if (!isValidRunState(raw)
@@ -107,6 +107,7 @@ export default function usePrimitiveArchivePersistence({
       } else {
         setState(nextState);
       }
+      detail.acceptRevision?.();
       setNewRunDifficulty(nextState.difficulty || 'normal');
       setActionResult(nextState.log?.[0] || '');
       setMessage('저장된 런을 불러왔습니다.');

@@ -148,10 +148,13 @@ export default function useAutochessSession({ owner, hydrated, token, speed }) {
         if (!current()) return;
         const slot = list?.saves?.find(s => s.slotKey === QUICK_SAVE_SLOT);
         if (!slot?.id) { setMessage('계정에 저장된 키보토스 오토체스 대전이 없습니다.'); return; }
-        const detail = await apiGet('/game-saves/' + slot.id, { timeoutMs: 12000 });
+        const detail = await apiGet('/game-saves/' + slot.id, { timeoutMs: 12000, deferSaveRevision: true });
         if (!current()) return;
         if (!SUPPORTED_SAVE_VERSIONS.includes(detail?.save?.version) || detail.save.version !== detail.save.payload?.state?.version) throw new Error('저장 버전이 맞지 않습니다.');
-        if (replaceProtected(restoreState(detail.save.payload.state))) setMessage('계정 대전을 불러왔습니다. 직전 진행은 복구본으로 보관했습니다.');
+        if (replaceProtected(restoreState(detail.save.payload.state))) {
+          detail.acceptRevision?.();
+          setMessage('계정 대전을 불러왔습니다. 직전 진행은 복구본으로 보관했습니다.');
+        }
       } else if (kind === 'record') {
         const rank = snapshot.players.find(p => p.id === 'p0').rank;
         await apiPost('/game-records/' + GAME_SLUG, {

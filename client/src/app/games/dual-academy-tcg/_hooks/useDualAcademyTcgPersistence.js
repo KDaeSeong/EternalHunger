@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { apiGet, apiGetCached, apiPost, apiPut, clearApiGetCache } from '../../../../utils/api';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import useGamePersistence from '../../_hooks/useGamePersistence';
+import { apiGet, apiGetCached, apiPost, captureAuthSession, isCurrentAuthSession, clearApiGetCache } from '../../../../utils/api';
 import {
   FALLBACK_DECK_CARD_IDS,
   FALLBACK_TCG_CARDS,
@@ -41,13 +42,13 @@ export default function useDualAcademyTcgPersistence({
   const [deckName, setDeckName] = useState('기본 덱');
   const [loadingDeck, setLoadingDeck] = useState(true);
   const [deckMessage, setDeckMessage] = useState('');
-  const [saveBusy, setSaveBusy] = useState(false);
   const [roomBusy, setRoomBusy] = useState(false);
   const [room, setRoom] = useState(null);
   const [roomLoaded, setRoomLoaded] = useState(false);
   const [localRoomDirty, setLocalRoomDirty] = useState(false);
   const [roomSyncMessage, setRoomSyncMessage] = useState('');
-  const [recordedMatchIds, setRecordedMatchIds] = useState([]);
+  const recordedMatchIds = useRef(new Set());
+  const pendingRecord = useRef(null);
   const [recordMessage, setRecordMessage] = useState('');
 
   const resetTransientSelection = useCallback(() => {
@@ -66,20 +67,15 @@ export default function useDualAcademyTcgPersistence({
     }));
   }, [resetTransientSelection, setState]);
 
+  const turnAdvisor = useMemo(() => turnAdvisorForState(state, 'player'), [state]);
+  const matchReport = useMemo(() => matchReportForState(state), [state]);
+  const replayTimeline = useMemo(() => replayTimelineForState(state), [state]);
+  const replayExport = useMemo(() => replayExportForState(state), [state]);
+  const effectCoverage = useMemo(() => cardEffectCoverageReport(cardCatalog), [cardCatalog]);
+  const concurrencyAudit = useMemo(() => roomConcurrencyAudit({
+    roomId, room, localRoomDirty, roomSyncMessage, roomBusy,
+  }), [localRoomDirty, room, roomBusy, roomId, roomSyncMessage]);
   const buildMatchReportSummary = useCallback(() => {
-    const turnAdvisor = turnAdvisorForState(state, 'player');
-    const matchReport = matchReportForState(state);
-    const replayTimeline = replayTimelineForState(state);
-    const replayExport = replayExportForState(state);
-    const effectCoverage = cardEffectCoverageReport(cardCatalog);
-    const concurrencyAudit = roomConcurrencyAudit({
-      roomId,
-      room,
-      localRoomDirty,
-      roomSyncMessage,
-      roomBusy,
-    });
-
     return {
       headline: matchReport.headline,
       eventCount: matchReport.eventCount,
@@ -120,7 +116,7 @@ export default function useDualAcademyTcgPersistence({
         roomHeadline: concurrencyAudit.headline,
       },
     };
-  }, [cardCatalog, localRoomDirty, room, roomBusy, roomId, roomSyncMessage, state]);
+  }, [concurrencyAudit, effectCoverage, matchReport, replayExport, replayTimeline, turnAdvisor]);
 
   const loadDeck = useCallback(async () => {
     if (!mounted) return;
@@ -280,65 +276,82 @@ export default function useDualAcademyTcgPersistence({
   }, [applyRoomMatch, loadingDeck, localRoomDirty, mounted, room?.revision, roomBusy, roomId, roomLoaded, token]);
 
   useEffect(() => {
-    if (!mounted || !token || !state.winner || recordedMatchIds.includes(state.matchId)) return;
+    if (!mounted || !token || !state.winner) return;
+    const session = captureAuthSession();
+    const key = JSON.stringify([session.scope, roomId, state.matchId]);
+    if (recordedMatchIds.current.has(key)) return;
     let cancelled = false;
-    const saveRecord = async () => {
-      try {
-        setRecordedMatchIds((current) => current.includes(state.matchId) ? current : [...current, state.matchId]);
-        const result = state.winner === 'player' ? 'win' : 'loss';
-        const score = state.winner === 'player' ? 100 + Math.floor(state.players.player.lp / 100) : Math.floor(state.players.enemy.lp / 100);
-        const payload = {
-          title: 'Dual Academy TCG v13 듀얼',
-          mode: 'v13-zone-engine',
+    const postResult = () => {
+      const result = state.winner === 'player' ? 'win' : 'loss';
+      const score = state.winner === 'player' ? 100 + Math.floor(state.players.player.lp / 100) : Math.floor(state.players.enemy.lp / 100);
+      const payload = {
+        title: 'Dual Academy TCG v13 듀얼',
+        mode: 'v13-zone-engine',
+        result,
+        score,
+        playTimeSec: getPlayTimeSec(state.startedAt),
+        summary: {
+          deckName,
+          ...summarizeDuel(state),
           result,
-          score,
-          playTimeSec: getPlayTimeSec(state.startedAt),
-          summary: {
-            deckName,
-            ...summarizeDuel(state),
-            result,
-            matchReport: buildMatchReportSummary(),
-          },
-          payload: {
-            deckName,
-            deckCardIds,
-            engineVersion: ENGINE_VERSION,
-            state: serializeDuelState(state),
-          },
-        };
+          matchReport: buildMatchReportSummary(),
+        },
+        payload: {
+          deckName,
+          deckCardIds,
+          engineVersion: ENGINE_VERSION,
+          state: serializeDuelState(state),
+        },
+      };
+      if (roomId) {
+        const hostUserId = String(room?.hostId || '');
+        return apiPost(`/game-rooms/${roomId}/records`, {
+          ...payload,
+          winnerUserId: state.winner === 'player' ? hostUserId : '',
+          resultByUserId: hostUserId ? { [hostUserId]: result } : {},
+          scoreByUserId: hostUserId ? { [hostUserId]: payload.score } : {},
+        }, { timeoutMs: 12000 });
+      }
+      return apiPost('/game-records/' + TCG_GAME_SLUG, { ...payload, clientRunId: state.matchId }, { timeoutMs: 12000 });
+    };
+    const saveRecord = async () => {
+      // A room update can restart this effect before the first reply arrives.
+      // Attach the new listener to the same write within this session.
+      let pending = pendingRecord.current;
+      try {
+        if (pending?.key !== key || !isCurrentAuthSession(pending.session)) {
+          pending = { key, session, promise: postResult() };
+          pendingRecord.current = pending;
+        }
+        const reply = await pending.promise;
+        if (cancelled || !isCurrentAuthSession(session)) return;
+        recordedMatchIds.current.add(key);
         if (roomId) {
-          const hostUserId = String(room?.hostId || '');
-          const roomRecord = await apiPost(`/game-rooms/${roomId}/records`, {
-            ...payload,
-            winnerUserId: state.winner === 'player' ? hostUserId : '',
-            resultByUserId: hostUserId ? { [hostUserId]: result } : {},
-            scoreByUserId: hostUserId ? { [hostUserId]: payload.score } : {},
-          }, { timeoutMs: 12000 });
           clearApiGetCache('/game-rooms');
-          if (!cancelled && roomRecord?.room) setRoom(roomRecord.room);
-        } else {
-          await apiPost(`/game-records/${TCG_GAME_SLUG}`, { ...payload, clientRunId: state.matchId }, { timeoutMs: 12000 });
+          if (reply?.room) setRoom(reply.room);
         }
         clearApiGetCache('/game-records');
-        if (!cancelled) setRecordMessage('전적을 자동 저장했습니다.');
+        setRecordMessage('전적을 자동 저장했습니다.');
       } catch (err) {
-        if (!cancelled) {
+        if (!cancelled && isCurrentAuthSession(session)) {
           const recordedRoom = err?.response?.data?.room;
           if (roomId && recordedRoom?.recordedAt) {
+            recordedMatchIds.current.add(key);
             setRoom(recordedRoom);
             setRecordMessage('방 결과가 이미 기록되어 있습니다.');
             return;
           }
-          setRecordedMatchIds((current) => current.filter((id) => id !== state.matchId));
           setRecordMessage(err?.message || '전적 자동 저장에 실패했습니다.');
         }
+      } finally {
+        if (pendingRecord.current === pending) pendingRecord.current = null;
       }
     };
     void saveRecord();
     return () => {
       cancelled = true;
     };
-  }, [buildMatchReportSummary, deckCardIds, deckName, mounted, recordedMatchIds, room?.hostId, roomId, state, token]);
+  }, [buildMatchReportSummary, deckCardIds, deckName, mounted, room?.hostId, roomId, state, token]);
 
   const markDirty = useCallback(() => {
     if (roomId) {
@@ -347,69 +360,36 @@ export default function useDualAcademyTcgPersistence({
     }
   }, [roomId]);
 
-  const saveMatch = async () => {
-    if (!token || saveBusy) {
-      setDeckMessage('로그인하면 현재 매치를 저장할 수 있습니다.');
-      return;
-    }
-    setSaveBusy(true);
-    try {
-      const summary = summarizeDuel(state);
-      await apiPut(`/game-saves/${TCG_GAME_SLUG}/${QUICK_SAVE_SLOT}`, {
-        saveName: `${deckName} ${state.turn}턴`,
-        version: ENGINE_VERSION,
-        summary: {
-          deckName,
-          ...summary,
-          matchReport: buildMatchReportSummary(),
-        },
-        payload: {
-          deckName,
-          deckCardIds,
-          cardCatalog,
-          engineVersion: ENGINE_VERSION,
-          state: serializeDuelState(state),
-        },
-        lastPlayedAt: new Date().toISOString(),
-      }, { timeoutMs: 15000 });
-      clearApiGetCache('/game-saves');
+  const { busy, saveRun: saveMatch, loadRun: loadMatch } = useGamePersistence({
+    gameSlug: TCG_GAME_SLUG, slotKey: QUICK_SAVE_SLOT, version: ENGINE_VERSION,
+    state, token, showToast, publish: setDeckMessage,
+    login: {
+      save: '로그인하면 현재 매치를 저장할 수 있습니다.',
+      load: '로그인하면 저장된 매치를 불러올 수 있습니다.',
+    },
+    empty: '저장된 매치가 없습니다.',
+    buildSave: () => ({
+      saveName: deckName + ' ' + state.turn + '턴',
+      summary: { deckName, ...summarizeDuel(state), matchReport: buildMatchReportSummary() },
+      payload: {
+        deckName, deckCardIds, cardCatalog, engineVersion: ENGINE_VERSION,
+        state: serializeDuelState(state),
+      },
+    }),
+    onSaved() {
       setDeckMessage('현재 매치를 저장했습니다.');
       showToast({ tone: 'success', message: '현재 매치를 저장했습니다.' });
-    } catch (err) {
-      const message = err?.message || '매치 저장에 실패했습니다.';
-      setDeckMessage(message);
-      showToast({ tone: 'danger', message });
-    } finally {
-      setSaveBusy(false);
-    }
-  };
-
-  const loadMatch = async () => {
-    if (!token || saveBusy) {
-      setDeckMessage('로그인하면 저장된 매치를 불러올 수 있습니다.');
-      return;
-    }
-    setSaveBusy(true);
-    try {
-      const list = await apiGet(`/game-saves?gameSlug=${TCG_GAME_SLUG}`, { timeoutMs: 12000 });
-      const quickSave = Array.isArray(list?.saves) ? list.saves.find((save) => save.slotKey === QUICK_SAVE_SLOT) : null;
-      if (!quickSave?.id) {
-        setDeckMessage('저장된 매치가 없습니다.');
-        return;
-      }
-
-      const detail = await apiGet(`/game-saves/${quickSave.id}`, { timeoutMs: 12000 });
-      const payload = detail?.save?.payload || {};
+    },
+    applySave(payload, save) {
       const nextCards = normalizeCards(payload.cardCatalog);
       const nextCardIds = Array.isArray(payload.deckCardIds) && payload.deckCardIds.length ? payload.deckCardIds : deckCardIds;
       const restored = normalizeDuelState(payload.state, { deckCardIds: nextCardIds, cardCatalog: nextCards });
       if (!restored) {
-        setDeckMessage('저장된 매치 데이터가 올바르지 않습니다.');
-        return;
+        throw new Error('저장된 매치 데이터가 올바르지 않습니다.');
       }
       setCardCatalog(nextCards);
       setDeckCardIds(nextCardIds);
-      setDeckName(payload.deckName || detail?.save?.summary?.deckName || deckName);
+      setDeckName(payload.deckName || save.summary?.deckName || deckName);
       setRecordMessage('');
       resetTransientSelection();
       setState(restored);
@@ -419,14 +399,8 @@ export default function useDualAcademyTcgPersistence({
       }
       setDeckMessage('저장된 매치를 불러왔습니다.');
       showToast({ tone: 'success', message: '저장된 매치를 불러왔습니다.' });
-    } catch (err) {
-      const message = err?.message || '매치 불러오기에 실패했습니다.';
-      setDeckMessage(message);
-      showToast({ tone: 'danger', message });
-    } finally {
-      setSaveBusy(false);
-    }
-  };
+    },
+  });
 
   const saveRoomMatch = async () => {
     if (!roomId) {
@@ -485,7 +459,7 @@ export default function useDualAcademyTcgPersistence({
   };
 
   return {
-    cardCatalog,
+    cardCatalog, concurrencyAudit, effectCoverage, matchReport, replayExport, replayTimeline, turnAdvisor,
     deckMessage,
     deckName,
     loadingDeck,
@@ -498,7 +472,7 @@ export default function useDualAcademyTcgPersistence({
     room,
     roomBusy,
     roomSyncMessage,
-    saveBusy,
+    saveBusy: Boolean(busy),
     saveMatch,
     saveRoomMatch,
     setDeckMessage,

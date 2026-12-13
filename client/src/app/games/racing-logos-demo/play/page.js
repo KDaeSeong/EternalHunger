@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '../../../../components/ToastProvider';
-import { apiGet, apiPost, apiPut, clearApiGetCache } from '../../../../utils/api';
+import { useStateGamePersistence } from '../../_hooks/useGamePersistence';
 import { useAuthToken, useHydrated } from '../../../../utils/client-auth';
 import GameAdvisorPanel from '../../_components/GameAdvisorPanel';
 import GameActionIcon from '../../_components/GameActionIcon';
@@ -122,7 +122,6 @@ export default function RacingLogosDemoPlayPage() {
   const stateRef = useRef(state);
   const [packText, setPackText] = useState(() => sampleLocalPackText());
   const [activeFeatureTabId, setActiveFeatureTabId] = useState('race');
-  const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [actionResult, setActionResult] = useState('');
   const [actionPresentation, setActionPresentation] = useState(() => racingLogosResultPresentation(state, state));
@@ -132,7 +131,7 @@ export default function RacingLogosDemoPlayPage() {
   const events = useMemo(() => visibleEvents(state), [state]);
   const allTracks = useMemo(() => buildTracks(state), [state]);
   const allEvents = useMemo(() => buildEvents(state), [state]);
-  const audit = latestAudit(state);
+  const audit = useMemo(() => latestAudit(state), [state]);
   const packMatrix = useMemo(() => localPackMatrix(state), [state]);
   const calendar = useMemo(() => seasonCalendarReport(state), [state]);
   const dataPack = useMemo(() => dataPackReleaseReportForState(state), [state]);
@@ -141,7 +140,7 @@ export default function RacingLogosDemoPlayPage() {
     () => buildAssetProductionQueue({ packMatrix, calendar, dataPack }),
     [packMatrix, calendar, dataPack],
   );
-  const score = scoreState(state);
+  const score = useMemo(() => scoreState(state), [state]);
   const latestRaceCard = state.raceCards[0];
   const raceSession = state.raceSession;
   const managedRaceEntry = raceSession?.entries?.find((entry) => entry.id === raceSession.managedEntryId) || null;
@@ -283,88 +282,39 @@ export default function RacingLogosDemoPlayPage() {
     }
   };
 
-  const saveRun = async () => {
-    if (!token || busy) {
-      publishResult('로그인하면 Racing Logos Demo 검수 상태를 저장할 수 있습니다.');
-      return;
-    }
-    setBusy('save');
-    try {
-      await apiPut(`/game-saves/${GAME_SLUG}/${QUICK_SAVE_SLOT}`, {
-        saveName: `Racing Logos ${audit.completeness}%`,
-        version: SAVE_VERSION,
-        summary: summaryForState(state),
-        payload: { state },
-        lastPlayedAt: new Date().toISOString(),
-      }, { timeoutMs: 15000 });
-      clearApiGetCache('/game-saves');
+  const { busy, saveRun, loadRun, recordRun } = useStateGamePersistence({
+    gameSlug: GAME_SLUG, slotKey: QUICK_SAVE_SLOT, version: SAVE_VERSION,
+    state, token, showToast, summaryForState, normalizeState, getPlayTimeSec,
+    publish: publishResult,
+    login: {
+      save: '로그인하면 Racing Logos Demo 검수 상태를 저장할 수 있습니다.',
+      load: '로그인하면 저장된 Racing Logos Demo 상태를 불러올 수 있습니다.',
+      record: '로그인하면 Racing Logos Demo 감사 결과를 전적에 남길 수 있습니다.',
+    },
+    empty: '저장된 Racing Logos Demo 상태가 없습니다.',
+    saveName: () => `Racing Logos ${audit.completeness}%`,
+    record: {
+      title: `Racing Logos - ${raceSession?.raceName || `에셋 ${audit.completeness}%`}`,
+      mode: 'race-and-asset-lab',
+      result: raceSession?.status === 'finished' ? 'race-session' : 'asset-audit',
+      score,
+    },
+    onSaved() {
       publishResult('Racing Logos Demo 검수 상태를 저장했습니다.');
       showToast({ tone: 'success', message: 'Racing Logos Demo 검수 상태를 저장했습니다.' });
-    } catch (err) {
-      const nextMessage = err?.message || '저장에 실패했습니다.';
-      publishResult(nextMessage);
-      showToast({ tone: 'danger', message: nextMessage });
-    } finally {
-      setBusy('');
-    }
-  };
-
-  const loadRun = async () => {
-    if (!token || busy) {
-      publishResult('로그인하면 저장된 Racing Logos Demo 상태를 불러올 수 있습니다.');
-      return;
-    }
-    setBusy('load');
-    try {
-      const list = await apiGet(`/game-saves?gameSlug=${GAME_SLUG}`, { timeoutMs: 12000 });
-      const quickSave = Array.isArray(list?.saves) ? list.saves.find((save) => save.slotKey === QUICK_SAVE_SLOT) : null;
-      if (!quickSave?.id) {
-        publishResult('저장된 Racing Logos Demo 상태가 없습니다.');
-        return;
-      }
-      const detail = await apiGet(`/game-saves/${quickSave.id}`, { timeoutMs: 12000 });
-      const nextState = normalizeState(detail?.save?.payload?.state);
+    },
+    onLoaded(nextState) {
       stateRef.current = nextState;
       setStateInternal(nextState);
       setPackText(JSON.stringify(nextState.localPack, null, 2));
       publishResult('저장된 Racing Logos Demo 상태를 불러왔습니다.');
       showToast({ tone: 'success', message: '저장된 Racing Logos Demo 상태를 불러왔습니다.' });
-    } catch (err) {
-      const nextMessage = err?.message || '불러오기에 실패했습니다.';
-      publishResult(nextMessage);
-      showToast({ tone: 'danger', message: nextMessage });
-    } finally {
-      setBusy('');
-    }
-  };
-
-  const recordRun = async () => {
-    if (!token || busy) {
-      publishResult('로그인하면 Racing Logos Demo 감사 결과를 전적에 남길 수 있습니다.');
-      return;
-    }
-    setBusy('record');
-    try {
-      await apiPost(`/game-records/${GAME_SLUG}`, {
-        title: `Racing Logos - ${raceSession?.raceName || `에셋 ${audit.completeness}%`}`,
-        mode: 'race-and-asset-lab',
-        result: raceSession?.status === 'finished' ? 'race-session' : 'asset-audit',
-        score,
-        playTimeSec: getPlayTimeSec(state),
-        summary: summaryForState(state),
-        payload: { state },
-      }, { timeoutMs: 15000 });
-      clearApiGetCache('/game-records');
+    },
+    onRecorded() {
       publishResult('Racing Logos Demo 감사 결과를 전적에 남겼습니다.');
       showToast({ tone: 'success', message: 'Racing Logos Demo 감사 결과를 전적에 남겼습니다.' });
-    } catch (err) {
-      const nextMessage = err?.message || '전적 기록에 실패했습니다.';
-      publishResult(nextMessage);
-      showToast({ tone: 'danger', message: nextMessage });
-    } finally {
-      setBusy('');
-    }
-  };
+    },
+  });
 
   const actions = (
     <>

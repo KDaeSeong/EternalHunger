@@ -25,7 +25,7 @@ import {
   averageParty,
   assignMonumentLegacyAction,
   archiveCompletionReportForState,
-  archiveVictorySummary,
+  createArchiveOverview,
   autoEquipAction,
   buyPerkAction,
   canSelectActionZone,
@@ -34,7 +34,6 @@ import {
   civicRows,
   civicsInspirationRows,
   civicsPlannerRows,
-  civicsSummary,
   civilizationMilestoneRows,
   clearAllEquipmentAction,
   changeTribeWorkPolicyAction,
@@ -76,7 +75,6 @@ import {
   settlementOperationsSummary,
   researchInspirationRows,
   researchPlannerRows,
-  researchSummary,
   regionalActionChance,
   rivalTribeRows,
   safeGatherActionRows,
@@ -115,7 +113,6 @@ import {
   runResearchAction,
   runRestAction,
   runSafeGatherAction,
-  scoreState,
   selectProjectAction,
   selectCivicAction,
   selectRegionAction,
@@ -278,7 +275,7 @@ export default function PrimitiveArchivePlayContent() {
   const stateRef = useRef(state);
   const actionVersionRef = useRef(0);
   const annualUiGuardRef = useRef(null);
-  const feedbackRef = useRef(primitiveMilestoneSnapshot(state));
+  const feedbackRef = useRef(null);
   const musicSceneTimerRef = useRef(null);
   const replaceState = useCallback((nextValue) => {
     if (typeof nextValue !== 'function') {
@@ -321,11 +318,11 @@ export default function PrimitiveArchivePlayContent() {
   });
 
   const actor = getActor(state, actorId);
-  const rawLineage = lineageSummary(state);
-  const lineage = state.calendar?.mode === 'annual'
+  const rawLineage = useMemo(() => lineageSummary(state), [state]);
+  const lineage = useMemo(() => state.calendar?.mode === 'annual'
     ? { ...rawLineage, rows: rawLineage.rows.map(row => ({ ...row, annual: annualPersonSummary(state, row.actorId) })) }
-    : rawLineage;
-  const successionGuidance = primitiveArchiveSuccessionGuidance({ state, lineage });
+    : rawLineage, [state, rawLineage]);
+  const successionGuidance = useMemo(() => primitiveArchiveSuccessionGuidance({ state, lineage }), [state, lineage]);
   const recipes = useMemo(() => recipeRows(state), [state]);
   const recipe = recipes.find((row) => row.id === recipeId) || recipes.find((row) => row.unlocked) || recipes[0];
   const hp = averageParty(state, 'hp');
@@ -336,7 +333,8 @@ export default function PrimitiveArchivePlayContent() {
     || difficultyRows().find((row) => row.key === 'normal');
   const selectedDifficulty = difficultyRows().find((row) => row.key === newRunDifficulty)
     || difficultyRows().find((row) => row.key === 'normal');
-  const score = scoreState(state);
+  const overview = useMemo(() => createArchiveOverview(state), [state]);
+  const { score, research, civics, victory: archiveVictory } = overview;
   const {
     busy,
     loadRun,
@@ -395,15 +393,12 @@ export default function PrimitiveArchivePlayContent() {
   const selectedRegion = exploration.selected;
   const activeRegionId = zoneSelectionUnlocked ? selectedRegion?.id || zoneId : zoneId;
   const zone = selectedRegion?.zone || ZONES[0];
-  const gatherChance = regionalActionChance(state, actorId, 'gather', activeRegionId);
-  const huntChance = regionalActionChance(state, actorId, 'hunt', activeRegionId);
+  const gatherChance = useMemo(() => regionalActionChance(state, actorId, 'gather', activeRegionId), [state, actorId, activeRegionId]);
+  const huntChance = useMemo(() => regionalActionChance(state, actorId, 'hunt', activeRegionId), [state, actorId, activeRegionId]);
   const safeGatherRows = useMemo(() => safeGatherActionRows(state, actorId), [actorId, state]);
   const craftChance = recipe?.unlocked ? actionChance(state, actorId, 'craft', recipe.baseChance - 0.18) : 0;
-  const research = useMemo(() => researchSummary(state), [state]);
-  const civics = useMemo(() => civicsSummary(state), [state]);
-  const archiveVictory = useMemo(() => archiveVictorySummary(state), [state]);
-  const runProgressReport = useMemo(() => getRunProgressReport(state, actorId), [actorId, state]);
-  const archiveReport = useMemo(() => archiveCompletionReportForState(state), [state]);
+  const runProgressReport = useMemo(() => getRunProgressReport(state, actorId, overview), [actorId, state, overview]);
+  const archiveReport = useMemo(() => archiveCompletionReportForState(state, overview), [state, overview]);
   // The advancement trees and planners are only shown on the growth screen and are
   // the most expensive rows to build, so other screens skip them.
   const growthOpen = activeTabId === 'growth';
@@ -411,8 +406,8 @@ export default function PrimitiveArchivePlayContent() {
   const civicAdvancements = useMemo(() => (growthOpen ? civicRows(state) : NO_ROWS), [growthOpen, state]);
   const inspirationRows = useMemo(() => (growthOpen ? researchInspirationRows(state) : NO_ROWS), [growthOpen, state]);
   const civicInspirationRows = useMemo(() => (growthOpen ? civicsInspirationRows(state) : NO_ROWS), [growthOpen, state]);
-  const plannerRows = useMemo(() => (growthOpen ? researchPlannerRows(state) : NO_ROWS), [growthOpen, state]);
-  const civicPlannerRows = useMemo(() => (growthOpen ? civicsPlannerRows(state) : NO_ROWS), [growthOpen, state]);
+  const plannerRows = useMemo(() => (growthOpen ? researchPlannerRows(state, techs) : NO_ROWS), [growthOpen, state, techs]);
+  const civicPlannerRows = useMemo(() => (growthOpen ? civicsPlannerRows(state, civicAdvancements) : NO_ROWS), [growthOpen, state, civicAdvancements]);
   const selectedPlanner = plannerRows.find((tech) => tech.id === state.research.selectedTechId) || plannerRows[0];
   const selectedCivicPlanner = civicPlannerRows.find((civic) => civic.id === state.civics.selectedCivicId) || civicPlannerRows[0];
   const priorityPlannerRows = plannerRows.filter((tech) => !tech.completed).slice(0, 6);
@@ -560,7 +555,7 @@ export default function PrimitiveArchivePlayContent() {
       setActiveTabId('map');
     }
   };
-  const perks = useMemo(() => perkRows(state), [state]);
+  const perks = useMemo(() => growthOpen ? perkRows(state) : NO_ROWS, [growthOpen, state]);
   const projects = useMemo(() => projectRows(state), [state]);
   const monumentLegacy = useMemo(() => annualMode && activeTabId === 'tribe'
     ? monumentLegacySummary(state) : null, [activeTabId, annualMode, state]);
@@ -589,7 +584,7 @@ export default function PrimitiveArchivePlayContent() {
   }), [state, archiveVictory, campFacilities, recipes, regions, tribe.processing]);
   const supplies = useMemo(() => survivalSupplySummary(state), [state]);
   const operations = useMemo(() => settlementOperationsSummary(state, annual), [state, annual]);
-  const rivals = useMemo(() => rivalTribeRows(state, actorId), [actorId, state]);
+  const rivals = useMemo(() => activeTabId === 'tribe' ? rivalTribeRows(state, actorId) : NO_ROWS, [activeTabId, actorId, state]);
   const selectedProject = projects.find((project) => project.selected && !project.completed)
     || projects.find((project) => project.available && !project.completed)
     || projects[0];
@@ -598,24 +593,26 @@ export default function PrimitiveArchivePlayContent() {
     [actorId, selectedProject?.id, state],
   );
   const milestones = useMemo(() => civilizationMilestoneRows(state), [state]);
-  const currentEquipmentRows = useMemo(() => equipmentRows(state, actorId), [state, actorId]);
-  const equipmentInventory = useMemo(() => equipmentInventoryRows(state), [state]);
+  const inventoryOpen = activeTabId === 'inventory';
+  const currentEquipmentRows = useMemo(() => inventoryOpen ? equipmentRows(state, actorId) : NO_ROWS, [inventoryOpen, state, actorId]);
+  const equipmentInventory = useMemo(() => inventoryOpen ? equipmentInventoryRows(state) : NO_ROWS, [inventoryOpen, state]);
   const partyCap = getPartyCap(state);
   const recruitCandidates = useMemo(() => recruitablePartyRows(state), [state]);
   const selectedRecruit = recruitCandidates.find((candidate) => candidate.id === selectedRecruitId) || recruitCandidates[0];
-  const insulation = partyInsulation(state);
+  const insulation = useMemo(() => partyInsulation(state), [state]);
   const currentLogCapacity = logCapacity(state);
+  const actionsOpen = activeTabId === 'actions';
   const actionForecasts = useMemo(
-    () => actionForecastRows(state, actorId, activeRegionId, recipeId),
-    [activeRegionId, actorId, recipeId, state],
+    () => actionsOpen || activeTabId === 'developer' ? actionForecastRows(state, actorId, activeRegionId, recipeId) : NO_ROWS,
+    [actionsOpen, activeTabId, activeRegionId, actorId, recipeId, state],
   );
   const specializedActions = useMemo(
-    () => specializedActionRows(state, actorId, activeRegionId),
-    [activeRegionId, actorId, state],
+    () => actionsOpen ? specializedActionRows(state, actorId, activeRegionId) : NO_ROWS,
+    [actionsOpen, activeRegionId, actorId, state],
   );
   const utilityActions = useMemo(
-    () => utilityActionRows(state, actorId),
-    [actorId, state],
+    () => actionsOpen || activeTabId === 'tribe' ? utilityActionRows(state, actorId) : NO_ROWS,
+    [actionsOpen, activeTabId, actorId, state],
   );
   // Success-rate overrides are for testing. Production players only see them with
   // an admin account; a run that used them is excluded from perks and records.
@@ -638,8 +635,8 @@ export default function PrimitiveArchivePlayContent() {
   }, [baseMusicScene, setMusicScene]);
 
   useEffect(() => {
-    const previous = feedbackRef.current;
     const current = primitiveMilestoneSnapshot(state, milestones.season.id, milestones.eraId);
+    const previous = feedbackRef.current || current;
     const cue = primitiveMilestoneCue(previous, current);
     if (cue) playGameSfx(cue);
     const musicTransition = primitiveArchiveMilestoneMusic(cue);

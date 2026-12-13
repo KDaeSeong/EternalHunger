@@ -250,7 +250,9 @@ assert.match(styleSource, /\.tonkatsu-selector-label/, '선택기 의미 아이�
 assert.match(pageSource, /setState=\{applyTonkatsuState\}/, '모든 기능 탭의 상태 변경을 결과 분류 래퍼로 보내야 합니다.');
 assert.match(pageSource, /action=\{resultPresentation\.action\}/, '고정 결과 패널에 분류된 아이콘을 전달해야 합니다.');
 assert.match(pageSource, /tone=\{resultPresentation\.tone\}/, '고정 결과 패널에 분류된 결과 톤을 전달해야 합니다.');
-assert.match(pageSource, /publishMessage\('로그인하면/, '비로그인 저장 안내도 고정 결과 패널로 보내야 합니다.');
+assert.match(pageSource, /publish: publishMessage,\s+login: \{\s+save: '로그인하면/, '비로그인 저장 안내도 고정 결과 패널로 보내야 합니다.');
+const persistenceSource = await readFile(new URL('../_hooks/useGamePersistence.js', rootUrl), 'utf8');
+assert.match(persistenceSource, /if \(!token\) return publish\(login\[kind\]\)/, '공통 훅은 비로그인 안내를 게임의 결과 패널에 전달해야 합니다.');
 
 const visualComponentsSource = [
   advancedSource,

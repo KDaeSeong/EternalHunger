@@ -97,7 +97,8 @@ export default function BaVanguardPlayContent() {
   const [actionResult, setActionResult] = useState('');
   const [actionPresentation, setActionPresentation] = useState(() => baVanguardResultPresentation(duel, duel));
   const [activeTabId, setActiveTabId] = useState('duel');
-  const feedbackRef = useRef(baVanguardFeedbackSnapshot(duel));
+  const feedbackSnapshot = useMemo(() => baVanguardFeedbackSnapshot(duel), [duel]);
+  const feedbackRef = useRef(feedbackSnapshot);
   const musicSceneTimerRef = useRef(null);
   const replaceDuel = useCallback((nextDuel) => {
     feedbackRef.current = baVanguardFeedbackSnapshot(nextDuel);
@@ -116,8 +117,8 @@ export default function BaVanguardPlayContent() {
   const matchupReport = useMemo(() => playtestMatchupReport(deck, opponentDeck, seed, rules, 20), [deck, opponentDeck, seed, rules]);
   const openingStats = deckReport.opening;
   const compositionRows = deckReport.composition;
-  const score = scoreDeck(deck, rules);
-  const duelSummary = summarizeDuel(duel);
+  const score = useMemo(() => scoreDeck(deck, rules), [deck, rules]);
+  const duelSummary = useMemo(() => summarizeDuel(duel), [duel]);
   const tacticalReport = useMemo(() => duelTacticalReport(duel, 'me'), [duel]);
   const replayReport = useMemo(() => vanguardReplayReport(duel), [duel]);
   const replayExport = useMemo(() => vanguardReplayExportForState({
@@ -204,7 +205,7 @@ export default function BaVanguardPlayContent() {
     score,
     tacticalReport,
   }), [autoGuardMe, concurrencyAudit, deck, duelSummary, opponentDeck, opponentPresetId, portingCoverage, presetId, replayExport, replayReport, rules, score, tacticalReport]);
-  const visibleCards = CARDS.filter((card) => card.clan === deck.clan);
+  const visibleCards = useMemo(() => CARDS.filter((card) => card.clan === deck.clan), [deck.clan]);
   const valid = validation.errors.length === 0 && opponentValidation.errors.length === 0;
   const me = duel.players.me;
   const opp = duel.players.opp;
@@ -225,7 +226,7 @@ export default function BaVanguardPlayContent() {
   }, [baseMusicScene, setMusicScene]);
 
   useEffect(() => {
-    const current = baVanguardFeedbackSnapshot(duel);
+    const current = feedbackSnapshot;
     const presentation = baVanguardResultPresentation(feedbackRef.current, current);
     const cue = baVanguardFeedbackCue(feedbackRef.current, current);
     if (presentation.key !== 'idle') {
@@ -244,7 +245,7 @@ export default function BaVanguardPlayContent() {
       }, musicTransition.durationMs);
     }
     feedbackRef.current = current;
-  }, [baseMusicScene, duel, playGameSfx, setMessage, setMusicScene]);
+  }, [feedbackSnapshot, baseMusicScene, duel, playGameSfx, setMessage, setMusicScene]);
 
   useEffect(() => () => {
     if (musicSceneTimerRef.current) window.clearTimeout(musicSceneTimerRef.current);

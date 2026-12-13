@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '../../../../components/ToastProvider';
-import { apiGet, apiPost, apiPut, clearApiGetCache } from '../../../../utils/api';
+import { useStateGamePersistence } from '../../_hooks/useGamePersistence';
 import { useAuthToken, useHydrated } from '../../../../utils/client-auth';
 import GameActionIcon from '../../_components/GameActionIcon';
 import GameAdvisorPanel from '../../_components/GameAdvisorPanel';
@@ -175,7 +175,8 @@ export default function TonkatsuTeacherPlayPage() {
   const playGameSfx = useGameSfx({ theme: 'kitchen' });
   const [state, setState] = useState(() => createNewState());
   const stateRef = useRef(state);
-  const feedbackRef = useRef(tonkatsuFeedbackSnapshot(state));
+  const feedbackSnapshot = useMemo(() => tonkatsuFeedbackSnapshot(state), [state]);
+  const feedbackRef = useRef(feedbackSnapshot);
   const pendingMusicPresentationRef = useRef(null);
   const musicSceneTimerRef = useRef(null);
   const [activeTabId, setActiveTabId] = useState('kitchen');
@@ -190,7 +191,6 @@ export default function TonkatsuTeacherPlayPage() {
   const [judgeBatchMode, setJudgeBatchMode] = useState('random');
   const [recentAutoOnly, setRecentAutoOnly] = useState(false);
   const [judgeHistoryMode, setJudgeHistoryMode] = useState('all');
-  const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [actionResult, setActionResult] = useState('');
   const [actionPresentation, setActionPresentation] = useState(() => tonkatsuResultPresentation(state, state));
@@ -212,34 +212,34 @@ export default function TonkatsuTeacherPlayPage() {
     setActionResult(nextMessage);
   };
 
-  const recipes = recipeRows(state);
+  const recipes = useMemo(() => recipeRows(state), [state]);
   const recipe = RECIPES.find((item) => item.id === recipeId) || RECIPES[0];
   const recipeStatus = recipes.find((item) => item.id === recipe.id) || { unlocked: true, reason: '' };
   const ingredient = INGREDIENTS.find((item) => item.id === ingredientId) || INGREDIENTS[0];
   const student = getStudent(state, studentId);
-  const facilities = facilityRows(state);
-  const researches = researchRows(state);
-  const facilityContext = buildFacilityContext(state);
-  const cosmetics = cosmeticRows(state);
-  const ownedCosmetics = cosmetics.filter((item) => item.owned);
-  const equippedCosmetics = Object.entries(COSMETIC_SLOT_LABELS).map(([slot, label]) => ({
+  const facilities = useMemo(() => facilityRows(state), [state]);
+  const researches = useMemo(() => researchRows(state), [state]);
+  const facilityContext = useMemo(() => buildFacilityContext(state), [state]);
+  const cosmetics = useMemo(() => cosmeticRows(state), [state]);
+  const ownedCosmetics = useMemo(() => cosmetics.filter((item) => item.owned), [cosmetics]);
+  const equippedCosmetics = useMemo(() => Object.entries(COSMETIC_SLOT_LABELS).map(([slot, label]) => ({
     slot,
     label,
     item: cosmetics.find((cosmetic) => cosmetic.slot === slot && cosmetic.equipped),
-  }));
-  const tournament = tournamentPreview(state, recipeId, tournamentTierId);
-  const judge = judgeSummary(state);
-  const judgeRecent = judgeRecentSummary(state, {
+  })), [cosmetics]);
+  const tournament = useMemo(() => tournamentPreview(state, recipeId, tournamentTierId), [state, recipeId, tournamentTierId]);
+  const judge = useMemo(() => judgeSummary(state), [state]);
+  const judgeRecent = useMemo(() => judgeRecentSummary(state, {
     limit: judgeBatchCount,
     autoOnly: recentAutoOnly,
     mode: judgeHistoryMode,
-  });
+  }), [state, judgeBatchCount, recentAutoOnly, judgeHistoryMode]);
   const judgeMatch = judge.match;
-  const score = scoreState(state);
+  const score = useMemo(() => scoreState(state), [state]);
   const ended = Boolean(state.ended);
   const canAct = !ended;
-  const operationsReport = operationsReportForState(state);
-  const productionReport = productionReportForState(state);
+  const operationsReport = useMemo(() => operationsReportForState(state), [state]);
+  const productionReport = useMemo(() => productionReportForState(state), [state]);
   const baseMusicScene = useMemo(() => resolveTonkatsuTeacherBgmScene({
     activeTabId,
     state,
@@ -255,7 +255,7 @@ export default function TonkatsuTeacherPlayPage() {
 
   useEffect(() => {
     stateRef.current = state;
-    const current = tonkatsuFeedbackSnapshot(state);
+    const current = feedbackSnapshot;
     const presentation = pendingMusicPresentationRef.current
       || tonkatsuResultPresentation(feedbackRef.current, current);
     pendingMusicPresentationRef.current = null;
@@ -272,7 +272,7 @@ export default function TonkatsuTeacherPlayPage() {
       }, musicTransition.durationMs);
     }
     feedbackRef.current = current;
-  }, [baseMusicScene, playGameSfx, setMusicScene, state]);
+  }, [feedbackSnapshot, baseMusicScene, playGameSfx, setMusicScene, state]);
 
   useEffect(() => () => {
     if (musicSceneTimerRef.current) window.clearTimeout(musicSceneTimerRef.current);
@@ -280,16 +280,16 @@ export default function TonkatsuTeacherPlayPage() {
   }, [setMusicScene]);
 
   const tokenCount = Number(state.mealTokens[recipe.id] || 0);
-  const cookingMethodRows = methodRows(state, recipeId);
-  const methodProfile = recipeMethodProfile(state, recipe);
-  const feedBattlePreview = battleForecast(state, studentId, recipeId, { afterFeed: true });
+  const cookingMethodRows = useMemo(() => methodRows(state, recipeId), [state, recipeId]);
+  const methodProfile = useMemo(() => recipeMethodProfile(state, recipe), [state, recipe]);
+  const feedBattlePreview = useMemo(() => battleForecast(state, studentId, recipeId, { afterFeed: true }), [state, studentId, recipeId]);
   const winRatePreview = feedBattlePreview.chancePct;
-  const inventoryRows = Object.entries(state.inventory)
+  const inventoryRows = useMemo(() => Object.entries(state.inventory)
     .filter(([, qty]) => Number(qty || 0) > 0)
-    .sort(([a], [b]) => ingredientName(a).localeCompare(ingredientName(b), 'ko-KR'));
-  const tokenRows = Object.entries(state.mealTokens)
+    .sort(([a], [b]) => ingredientName(a).localeCompare(ingredientName(b), 'ko-KR')), [state.inventory]);
+  const tokenRows = useMemo(() => Object.entries(state.mealTokens)
     .filter(([, qty]) => Number(qty || 0) > 0)
-    .sort(([a], [b]) => recipeName(a).localeCompare(recipeName(b), 'ko-KR'));
+    .sort(([a], [b]) => recipeName(a).localeCompare(recipeName(b), 'ko-KR')), [state.mealTokens]);
   const recentActionText = actionResult || state.log?.[0] || '아직 실행한 운영 액션이 없습니다.';
   const resultPresentation = tonkatsuTextPresentation(recentActionText, actionPresentation);
   const selectedRecipePlan = buildSelectedRecipePlan({
@@ -304,47 +304,28 @@ export default function TonkatsuTeacherPlayPage() {
     tokenCount,
   });
 
-  const saveRun = async () => {
-    if (!token || busy) {
-      publishMessage('로그인하면 운영 데이터를 서버 저장 슬롯에 저장할 수 있습니다.');
-      return;
-    }
-    setBusy('save');
-    try {
-      await apiPut(`/game-saves/${GAME_SLUG}/${QUICK_SAVE_SLOT}`, {
-        saveName: `Tonkatsu Teacher Day ${state.day}`,
-        version: SAVE_VERSION,
-        summary: summaryForState(state),
-        payload: { state },
-        lastPlayedAt: new Date().toISOString(),
-      }, { timeoutMs: 15000 });
-      clearApiGetCache('/game-saves');
+  const { busy, saveRun, loadRun, recordRun } = useStateGamePersistence({
+    gameSlug: GAME_SLUG, slotKey: QUICK_SAVE_SLOT, version: SAVE_VERSION,
+    state, token, showToast, summaryForState, normalizeState, getPlayTimeSec,
+    publish: publishMessage,
+    login: {
+      save: '로그인하면 운영 데이터를 서버 저장 슬롯에 저장할 수 있습니다.',
+      load: '로그인하면 저장된 운영 데이터를 불러올 수 있습니다.',
+      record: '로그인하면 운영 결과를 전적에 남길 수 있습니다.',
+    },
+    empty: '저장된 돈카츠 선생 데이터가 없습니다.',
+    saveName: () => `Tonkatsu Teacher Day ${state.day}`,
+    record: {
+      title: `Tonkatsu Teacher Day ${state.day}`,
+      mode: 'management-loop',
+      result: state.floor >= 10 ? 'clear' : 'score',
+      score,
+    },
+    onSaved() {
       publishMessage('운영 데이터를 저장했습니다.');
       showToast({ tone: 'success', message: '돈카츠 선생 운영 데이터를 저장했습니다.' });
-    } catch (err) {
-      const nextMessage = err?.message || '저장에 실패했습니다.';
-      publishMessage(nextMessage);
-      showToast({ tone: 'danger', message: nextMessage });
-    } finally {
-      setBusy('');
-    }
-  };
-
-  const loadRun = async () => {
-    if (!token || busy) {
-      publishMessage('로그인하면 저장된 운영 데이터를 불러올 수 있습니다.');
-      return;
-    }
-    setBusy('load');
-    try {
-      const list = await apiGet(`/game-saves?gameSlug=${GAME_SLUG}`, { timeoutMs: 12000 });
-      const quickSave = Array.isArray(list?.saves) ? list.saves.find((save) => save.slotKey === QUICK_SAVE_SLOT) : null;
-      if (!quickSave?.id) {
-        publishMessage('저장된 돈카츠 선생 데이터가 없습니다.');
-        return;
-      }
-      const detail = await apiGet(`/game-saves/${quickSave.id}`, { timeoutMs: 12000 });
-      const nextState = normalizeState(detail?.save?.payload?.state);
+    },
+    onLoaded(nextState) {
       stateRef.current = nextState;
       feedbackRef.current = tonkatsuFeedbackSnapshot(nextState);
       pendingMusicPresentationRef.current = null;
@@ -352,43 +333,13 @@ export default function TonkatsuTeacherPlayPage() {
       setActionPresentation(tonkatsuResultPresentation(nextState, nextState));
       publishMessage('저장된 운영 데이터를 불러왔습니다.');
       showToast({ tone: 'success', message: '저장된 돈카츠 선생 데이터를 불러왔습니다.' });
-    } catch (err) {
-      const nextMessage = err?.message || '불러오기에 실패했습니다.';
-      publishMessage(nextMessage);
-      showToast({ tone: 'danger', message: nextMessage });
-    } finally {
-      setBusy('');
-    }
-  };
-
-  const recordRun = async () => {
-    if (!token || busy) {
-      publishMessage('로그인하면 운영 결과를 전적에 남길 수 있습니다.');
-      return;
-    }
-    setBusy('record');
-    try {
-      await apiPost(`/game-records/${GAME_SLUG}`, {
-        title: `Tonkatsu Teacher Day ${state.day}`,
-        mode: 'management-loop',
-        result: state.floor >= 10 ? 'clear' : 'score',
-        score,
-        playTimeSec: getPlayTimeSec(state),
-        summary: summaryForState(state),
-        payload: { state },
-      }, { timeoutMs: 15000 });
-      clearApiGetCache('/game-records');
+    },
+    onRecorded() {
       applyTonkatsuState((current) => ({ ...current, ended: true }));
       publishMessage('운영 결과를 전적에 기록했습니다.');
       showToast({ tone: 'success', message: '돈카츠 선생 결과를 전적에 기록했습니다.' });
-    } catch (err) {
-      const nextMessage = err?.message || '전적 기록에 실패했습니다.';
-      publishMessage(nextMessage);
-      showToast({ tone: 'danger', message: nextMessage });
-    } finally {
-      setBusy('');
-    }
-  };
+    },
+  });
 
   const startNewRun = () => {
     applyTonkatsuState(() => createNewState());

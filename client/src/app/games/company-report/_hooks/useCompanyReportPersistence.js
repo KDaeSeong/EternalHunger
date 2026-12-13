@@ -126,7 +126,7 @@ export default function useCompanyReportPersistence({ guidanceLevel, onLoaded,
       if (!quickSave?.id) { publish('저장된 Company Report 원장 상태가 없습니다.'); return; }
       if (!versionAllowed(quickSave.version)) throw new Error('지원하지 않는 저장 원장 버전이므로 불러올 수 없습니다.');
       if (!owns(request)) return;
-      const detail = await apiGet(`/game-saves/${quickSave.id}`, { timeoutMs: 12000 });
+      const detail = await apiGet(`/game-saves/${quickSave.id}`, { timeoutMs: 12000, deferSaveRevision: true });
       if (changedLoad(request)) return;
       const save = detail?.save;
       const payload = save?.payload;
@@ -146,6 +146,7 @@ export default function useCompanyReportPersistence({ guidanceLevel, onLoaded,
       const nextState = normalizeState(payload.state);
       if (changedLoad(request)) return;
       stateRef.current = nextState;
+      detail.acceptRevision?.();
       setState(nextState);
       setGuidanceLevel(normalizeCompanyReportGuidanceLevel(payload.guidanceLevel));
       onLoaded?.(nextState);

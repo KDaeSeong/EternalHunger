@@ -23,14 +23,9 @@ import {
   PLAYER_LABELS,
   activateFromHand,
   autoPlayEnemy,
-  cardEffectCoverageReport,
   createDuelState,
-  matchReportForState,
   normalSummon,
-  replayExportForState,
-  replayTimelineForState,
   setSpellTrap,
-  turnAdvisorForState,
 } from '../_lib/tcgDuelEngine';
 import useDualAcademyTcgPersistence from '../_hooks/useDualAcademyTcgPersistence';
 import {
@@ -49,7 +44,6 @@ import {
   PromptPanel,
   cardKind,
   firstEmptySlot,
-  roomConcurrencyAudit,
 } from '../_components/TcgPlayBoard';
 
 export default function DualAcademyTcgPlayPage() {
@@ -83,7 +77,8 @@ function DualAcademyTcgPlayContent() {
   const [activeTcgTab, setActiveTcgTab] = useState('board');
   const [state, setState] = useState(() => createDuelState());
   const [duelPulse, setDuelPulse] = useState(() => dualAcademyTcgPulse(state));
-  const feedbackRef = useRef(dualAcademyTcgFeedbackSnapshot(state));
+  const feedbackSnapshot = useMemo(() => dualAcademyTcgFeedbackSnapshot(state), [state]);
+  const feedbackRef = useRef(feedbackSnapshot);
   const musicSceneTimerRef = useRef(null);
   const { setMusicScene } = useGameBgm();
   const {
@@ -93,7 +88,7 @@ function DualAcademyTcgPlayContent() {
   } = useGameSfxEventHandlers();
 
   const {
-    cardCatalog,
+    concurrencyAudit, effectCoverage, matchReport, replayExport, replayTimeline, turnAdvisor,
     deckMessage,
     deckName,
     loadingDeck,
@@ -121,7 +116,6 @@ function DualAcademyTcgPlayContent() {
     token,
   });
 
-  const turnAdvisor = useMemo(() => turnAdvisorForState(state, 'player'), [state]);
   const advisorTone = turnAdvisor.riskLabel === '위험'
     ? 'red'
     : turnAdvisor.riskLabel === '주의'
@@ -129,23 +123,11 @@ function DualAcademyTcgPlayContent() {
       : turnAdvisor.riskLabel === '종료'
         ? 'green'
         : 'violet';
-  const matchReport = useMemo(() => matchReportForState(state), [state]);
-  const replayTimeline = useMemo(() => replayTimelineForState(state), [state]);
-  const replayExport = useMemo(() => replayExportForState(state), [state]);
-
   const baseMusicScene = useMemo(
     () => resolveDualAcademyBgmScene({ activeTabId: activeTcgTab, state }),
     [activeTcgTab, state],
   );
-  const effectCoverage = useMemo(() => cardEffectCoverageReport(cardCatalog), [cardCatalog]);
   const zoneInspection = useMemo(() => buildZoneInspection(state, turnAdvisor), [state, turnAdvisor]);
-  const concurrencyAudit = useMemo(() => roomConcurrencyAudit({
-    roomId,
-    room,
-    localRoomDirty,
-    roomSyncMessage,
-    roomBusy,
-  }), [localRoomDirty, room, roomBusy, roomId, roomSyncMessage]);
   useEffect(() => {
     if (state.turnPlayer !== 'enemy') return;
     if (state.prompt.kind === 'RESPOND' && state.prompt.player !== 'enemy') return;
@@ -163,7 +145,7 @@ function DualAcademyTcgPlayContent() {
 
   useEffect(() => {
     const previous = feedbackRef.current;
-    const current = dualAcademyTcgFeedbackSnapshot(state);
+    const current = feedbackSnapshot;
     const cue = dualAcademyTcgFeedbackCue(previous, current);
     setDuelPulse(dualAcademyTcgPulse(state, previous));
     if (cue) playGameSfx(cue);
@@ -178,7 +160,7 @@ function DualAcademyTcgPlayContent() {
         musicSceneTimerRef.current = null;
       }, musicTransition.durationMs);
     }
-  }, [baseMusicScene, playGameSfx, setMusicScene, state]);
+  }, [baseMusicScene, feedbackSnapshot, playGameSfx, setMusicScene, state]);
 
   useEffect(() => () => {
     if (musicSceneTimerRef.current) window.clearTimeout(musicSceneTimerRef.current);

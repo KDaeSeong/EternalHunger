@@ -6,15 +6,12 @@ const componentRootUrl = new URL('../src/app/games/schale-idle-rpg/_components/'
 const sharedComponentRootUrl = new URL('../src/app/games/_components/', import.meta.url);
 const sharedLibRootUrl = new URL('../src/app/games/_lib/', import.meta.url);
 
-const dataSource = await readFile(new URL('schaleIdleData.js', libRootUrl), 'utf8');
-const dataUrl = `data:text/javascript;base64,${Buffer.from(dataSource).toString('base64')}`;
-const engineSource = (await readFile(new URL('schaleIdleEngine.js', libRootUrl), 'utf8'))
-  .replaceAll("} from './schaleIdleData';", `} from '${dataUrl}';`);
-const engineUrl = `data:text/javascript;base64,${Buffer.from(engineSource).toString('base64')}`;
-const engine = await import(engineUrl);
+const engineSource = (await Promise.all(['schaleIdleEngine.js', 'schaleIdleState.js'].map(
+  name => readFile(new URL(name, libRootUrl), 'utf8'),
+))).join('\n');
+const engine = await import(new URL('schaleIdleEngine.js', libRootUrl));
 const feedbackSource = await readFile(new URL('schaleIdleFeedback.js', libRootUrl), 'utf8');
-const feedbackUrl = `data:text/javascript;base64,${Buffer.from(feedbackSource).toString('base64')}`;
-const feedback = await import(feedbackUrl);
+const feedback = await import(new URL('schaleIdleFeedback.js', libRootUrl));
 
 const gearSource = await readFile(new URL('SchaleIdleGearTab.js', componentRootUrl), 'utf8');
 const dutySource = await readFile(new URL('SchaleIdleDutyTab.js', componentRootUrl), 'utf8');
