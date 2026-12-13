@@ -92,3 +92,32 @@
         white-space: nowrap;
     }
 }
+
+/* ===== Site look (2026-12) =====
+   Same width, card radius and type scale as the other site pages; the rule preset
+   spans the row and the save button is a normal site button. */
+.modifiers-page-shell .modifiers-container {
+    max-width: 1200px;
+    padding: 24px 0 0;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 14px;
+}
+
+.modifiers-page-shell .modifier-item {
+    padding: 16px 18px;
+    border-color: var(--ui-line, #d9e0e7);
+    border-radius: 8px;
+    box-shadow: none;
+    gap: 8px;
+}
+
+.modifiers-page-shell .modifier-item--preset { grid-column: 1 / -1; }
+.modifiers-page-shell .mod-label { gap: 12px; font-size: 1rem; color: var(--ui-ink, #17202a); }
+.modifiers-page-shell .mod-value { font-size: 1.1rem; text-align: right; }
+.modifiers-page-shell .mod-desc { font-size: 0.8rem; color: var(--ui-muted, #5a6775); }
+
+.modifiers-save {
+    display: flex;
+    justify-content: center;
+    margin: 28px 0 48px;
+}

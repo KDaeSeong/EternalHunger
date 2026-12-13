@@ -31,7 +31,7 @@ export default function PrivacyPage() {
       <section className="policy-hero">
         <div>
           <span>PRIVACY</span>
-          <h1>개인정보 처리방침</h1>
+          <h1 className="ui-page-title">개인정보 처리방침</h1>
           <p>시행일: 2026년 7월 4일</p>
         </div>
         <Link href="/terms">이용약관</Link>

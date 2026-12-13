@@ -1,10 +1,6 @@
 import Link from 'next/link';
 import AdminDataHealthPanel from './_components/AdminDataHealthPanel';
 
-export const metadata = {
-  title: 'Admin | 케이의 게임개발소',
-};
-
 const sections = [
   {
     title: '게임 허브',

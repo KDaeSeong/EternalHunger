@@ -179,7 +179,7 @@ export default function NotificationsPage() {
         <div className="notifications-head">
           <div>
             <p className="notifications-kicker">Notifications</p>
-            <h1>알림</h1>
+            <h1 className="ui-page-title">알림</h1>
           </div>
           {token ? (
             <button type="button" onClick={markAllRead} disabled={!hasUnread || saving === 'all'}>

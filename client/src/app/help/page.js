@@ -86,7 +86,7 @@ export default function HelpPage() {
       <section className="help-page">
         <section className="help-hero">
           <p className="help-kicker">BEGINNER GUIDE</p>
-          <h1>처음 보는 사람도 따라갈 수 있는 도움말</h1>
+          <h1 className="ui-page-title">처음 보는 사람도 따라갈 수 있는 도움말</h1>
           <p>
             Eternal Hunger에서 자주 나오는 목표, 전술, 장비, 숙련도, 오브젝트 용어를
             실제 플레이 흐름에 맞춰 정리했습니다.
@@ -174,7 +174,7 @@ export default function HelpPage() {
           </ol>
           <div className="help-actions">
             <Link href="/characters">캐릭터 설정</Link>
-            <Link href="/eternalhunger">시뮬레이션 보기</Link>
+            <Link prefetch={false} href="/eternalhunger">시뮬레이션 보기</Link>
           </div>
         </section>
       </section>

@@ -613,6 +613,10 @@ router.post('/save', async (req, res) => {
       return res.status(400).json({ error: '같은 캐릭터를 저장과 삭제에 함께 지정할 수 없습니다.' });
     }
     // replaceAll은 관리자 이식(덮어쓰기)처럼 "목록 전체 교체"를 명시한 경우에만 허용합니다.
+    // 오래된 탭이나 잘못된 클라이언트가 보낸 replaceAll로 목록이 지워지지 않도록 관리자만 허용합니다.
+    if (replaceAll && !req.user?.isAdmin) {
+      return res.status(403).json({ error: '목록 전체 교체는 관리자만 사용할 수 있습니다.', code: 'REPLACE_ALL_ADMIN_ONLY' });
+    }
     const deleteFilter = replaceAll
       ? { userId, _id: { $nin: incomingIds } }
       : { userId, _id: { $in: deletedIds.map((id) => new mongoose.Types.ObjectId(id)) } };

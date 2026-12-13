@@ -8,6 +8,7 @@ const mongoose = require('mongoose');
 const USER_A = '64b000000000000000000001';
 const USER_B = '64b000000000000000000002';
 const GAME = 'primitive-archive';
+const allowRate = async () => ({ allowed: true, remaining: 1, retryAfterSec: 1 });
 
 function clone(value) {
   return structuredClone(value);
@@ -38,6 +39,9 @@ function makeFixture() {
 
   const GamePlayRecord = {
     db: { async transaction(callback) { return callback({ transaction: true }); } },
+    async countDocuments(filter) {
+      return rows.filter((row) => String(row.userId) === String(filter.userId) && row.gameSlug === filter.gameSlug).length;
+    },
     async ensureRunIdentityIndex() {
       events.push('ensure-index');
       if (failNextIndex) {
@@ -143,12 +147,13 @@ function makeFixture() {
     ...overrides,
   });
   const postHandler = routes.get('POST /:gameSlug');
-  routeModule.exports.testing.configureDependencies({ GamePlayRecord, PrimitiveArchiveReward: rewardModel, PrimitiveArchiveDailyReward: dailyModel, User: userModel });
+  routeModule.exports.testing.configureDependencies({ GamePlayRecord, PrimitiveArchiveReward: rewardModel, PrimitiveArchiveDailyReward: dailyModel, User: userModel, consumeRateLimit: allowRate });
   assert.equal(typeof postHandler, 'function', 'The actual route source must register POST /:gameSlug.');
   return {
     rows,
     events,
     bodyFor,
+    configure(overrides) { routeModule.exports.testing.configureDependencies(overrides); },
     failCreate() { failNextCreate = true; },
     failIndex() { failNextIndex = true; },
     makeLookupRace(expectedLookups) {
@@ -258,8 +263,8 @@ test('the dedupe key is isolated by user and game, while other game submissions 
   const a = await api.post(api.bodyFor('shared-run-id'));
   const aRetry = await api.post(api.bodyFor('shared-run-id'));
   const b = await api.post(api.bodyFor('shared-run-id'), { userId: USER_B });
-  const otherGameOne = await api.post(api.bodyFor('shared-run-id'), { gameSlug: 'another-game' });
-  const otherGameTwo = await api.post(api.bodyFor('shared-run-id'), { gameSlug: 'another-game' });
+  const otherGameOne = await api.post(api.bodyFor('shared-run-id'), { gameSlug: 'kivotos-autochess' });
+  const otherGameTwo = await api.post(api.bodyFor('shared-run-id'), { gameSlug: 'kivotos-autochess' });
 
   assert.equal(a.statusCode, 201);
   assert.equal(aRetry.statusCode, 200);
@@ -382,4 +387,30 @@ test('trimmed opaque identity accepts 160 characters and retains punctuation', a
   assert.equal(retry.body.replayed, true);
   assert.equal(api.rows[0].clientRunId, runId.trim());
   assert.equal(api.rows.length, 1);
+});
+
+test('records are accepted only for known games, under a per-hour rate limit and a per-game count cap', async () => {
+  const api = makeFixture();
+  const { isAllowedGameSlug } = require('../utils/gameStoragePolicy');
+  const noCandidates = { exists: async () => null };
+  api.configure({ isAllowedGameSlug: (slug) => isAllowedGameSlug(slug, { GameCatalogEntry: noCandidates }) });
+  const unknown = await api.post({ title: 'spam', payload: {} }, { gameSlug: 'made-up-slug' });
+  assert.equal(unknown.statusCode, 400);
+  assert.equal(unknown.body.code, 'UNKNOWN_GAME');
+  assert.equal(api.rows.length, 0);
+
+  api.configure({ consumeRateLimit: async () => ({ allowed: false, remaining: 0, retryAfterSec: 42 }) });
+  const limited = await api.post({ title: 'fast', payload: {} }, { gameSlug: 'kivotos-autochess' });
+  assert.equal(limited.statusCode, 429);
+  assert.equal(limited.body.code, 'RATE_LIMITED');
+  assert.equal(api.rows.length, 0);
+
+  api.configure({ consumeRateLimit: allowRate });
+  for (let index = 0; index < 1000; index += 1) {
+    api.seed({ _id: `seed-${index}`, userId: USER_A, gameSlug: 'kivotos-autochess', payload: {}, createdAt: new Date(index) });
+  }
+  const capped = await api.post({ title: 'one more', payload: {} }, { gameSlug: 'kivotos-autochess' });
+  assert.equal(capped.statusCode, 409);
+  assert.equal(capped.body.code, 'RECORD_LIMIT');
+  assert.equal(api.rows.length, 1000);
 });

@@ -402,7 +402,7 @@ const GAME_INTEGRATIONS = {
 
 export const GAME_CATALOG = [
   {
-    slug: 'hunger-games', title: '헝거게임 시뮬레이터', subtitle: 'Narrative Survival', tone: 'battle',
+    slug: 'hunger-games', title: '헝거게임 시뮬레이터', subtitle: '서사 생존', tone: 'battle',
     summary: '좋아하는 캐릭터를 넣고 낮·밤의 사건과 동맹·배신을 읽으며 최후의 생존자를 지켜봅니다.',
     detail: '특성에 맞는 결과를 판정하는 별도 헝거게임 모드입니다. 참가자·이벤트를 편집하고 시험 판정, 시드 재실행, JSON과 계정 저장을 지원합니다.',
     primaryHref: GAME_ENTRY_ROUTES['hunger-games'], primaryLabel: '경기 시작',
@@ -417,7 +417,7 @@ export const GAME_CATALOG = [
   {
     slug: 'eternal-hunger',
     title: 'Eternal Hunger',
-    subtitle: 'Battle Simulation',
+    subtitle: '전투 시뮬레이션',
     tone: 'battle',
     summary: '캐릭터, 장비, 전술 스킬, 금지구역 흐름을 한 경기 안에서 굴리는 메인 게임입니다.',
     detail: '시뮬레이션 플레이, 캐릭터 설정, 전적 저장, 랭킹 흐름이 직접 연결된 현재 사이트의 중심 게임입니다.',
@@ -440,7 +440,7 @@ export const GAME_CATALOG = [
   {
     slug: 'twenty-questions',
     title: '스무고개',
-    subtitle: 'Community Game',
+    subtitle: '커뮤니티 게임',
     tone: 'twenty',
     summary: '방장이 정답과 힌트를 잡고, 참가자가 질문과 정답 도전으로 맞히는 커뮤니티 게임입니다.',
     detail: '질문과 정답 도전을 같은 횟수로 관리하고, 방장만 힌트를 남기는 가벼운 모임형 게임입니다.',
@@ -463,13 +463,13 @@ export const GAME_CATALOG = [
 
 export const GAME_ROADMAP = [
   {
-    slug: 'kivotos-autochess', title: '키보토스 오토체스', subtitle: 'Auto Battler', priority: '신규 제작',
+    slug: 'kivotos-autochess', title: '키보토스 오토체스', subtitle: '오토 배틀러', priority: '신규 제작',
     scope: '캐릭터 32명(블루 아카이브 20·이환 6·원신 6), 공식 일러스트 아이콘, AI 7명, 공용 상점, 3명 합성, 세력/역할 시너지, 지능/행운 성장, 정찰, 자동 전투, 순위, 다시보기, 기기/계정 저장',
     summary: '세 작품의 캐릭터를 구매하고 세력 시너지와 배치를 조합해 AI 7팀 중 마지막 생존팀에 도전합니다. 지능은 이자와 리롤 환급, 행운은 고등급 모집 확률에 반영됩니다.',
     nextStep: '실시간 다인 대전과 추가 학생은 후속 확장 범위입니다.',
   },
   {
-    slug: 'infinite-defense', title: '무한 디펜스', subtitle: 'Mining Defense', priority: '신규 제작',
+    slug: 'infinite-defense', title: '무한 디펜스', subtitle: '채굴 디펜스', priority: '신규 제작',
     scope: '고정 경로 맵, 캐릭터 18명(작품별 6명), 채굴, 배치, 스탯 훈련, 일반 적 4종, 20웨이브 보스, 무한 모드, 기기/계정 저장, JSON 교환, 전적',
     summary: '채굴 수익을 학생 훈련과 화력에 투자해 20웨이브를 방어하고 무한 모드에 도전하는 2D 디펜스입니다.',
     nextStep: '추가 맵과 학생, 장기 무한 모드 밸런스는 후속 확장 범위입니다.',
@@ -477,7 +477,7 @@ export const GAME_ROADMAP = [
   {
     slug: 'dual-academy-tcg',
     title: '듀얼 아카데미 TCG',
-    subtitle: 'Card Battle',
+    subtitle: '카드 배틀',
     priority: '1차 이식',
     scope: '카드 DB, 덱 빌더, 듀얼 샌드박스, 방 저장, 전적, 자동 플레이 보조, 턴 어드바이저, 매치 리포트, 리플레이 타임라인, 체인 감사, JSON 리플레이 내보내기, 카드 효과 이식 감사, 게임방 동시성 감사, 기능별 탭 UI',
     summary: '턴, 페이즈, 소환, 세트, 전투, 체인, 덱 저장, 게임방 상태 저장, 전적 기록, 보드/턴 판단/패/로그 탭, 매치 리포트, 턴별 리플레이 타임라인, 감사 결과가 포함된 JSON 리플레이 내보내기, 카드 효과 커버리지와 방 revision 충돌 감사까지 붙은 카드 배틀 playable slice입니다.',
@@ -486,7 +486,7 @@ export const GAME_ROADMAP = [
   {
     slug: 'ba-vanguard',
     title: 'BA Vanguard',
-    subtitle: 'Deck Builder',
+    subtitle: '덱 빌딩',
     priority: '1차 후보',
     scope: '카드 라이브러리, 덱 검사, 플레이테스트, 라이브 전술 리포트, 리플레이 흐름 분석, 매치업 자동 실험, JSON 리플레이 내보내기, 카드 타입/태그 이식 감사, 게임방 동시성 감사, 저장/전적, 게임방 상태 저장, 기능별 탭 UI',
     summary: '덱 구성 규칙, 라이드/콜/스트라이드/배틀 샌드박스, 간단 AI 진행, 전술 리포트, 가드 감사가 포함된 리플레이 흐름 분석, 매치업 자동 실험 리포트, 감사 결과가 포함된 JSON 리플레이 내보내기, 카드 타입/태그 커버리지와 방 revision 충돌 감사까지 붙은 카드 배틀 playable slice입니다.',
@@ -495,7 +495,7 @@ export const GAME_ROADMAP = [
   {
     slug: 'primitive-archive',
     title: '문명 아카이브',
-    subtitle: 'Civilization Archive',
+    subtitle: '문명 생존 시뮬레이션',
     priority: '1차 완료권',
     scope: '채집, 사냥, 제작, 캠프, 연구, 장비, 자동 운영, 런 정산, 런 리포트, 최종 아카이브 기록서',
     summary: '부족 생존에서 후기 근대 문명 발전까지 이어지는 학생 파티 시뮬레이션을 사이트 플레이 화면으로 이식했고, 저장/전적/아카이브 목표/하루 자동 운영/위험 리포트/최종 기록서까지 연결했습니다.',
@@ -504,7 +504,7 @@ export const GAME_ROADMAP = [
   {
     slug: 'tonkatsu-teacher',
     title: '돈까스 사장 선생님',
-    subtitle: 'Management Loop',
+    subtitle: '가게 경영',
     priority: '이식 완료',
     scope: '주방, 영업, 배식, 전투, 시설, 연구, 대회, 심사위원, 운영 리포트, 초반 튜토리얼, 밸런스 점검, 영업/전투 연출, 사운드 큐, 장기 이벤트 변형, 저장/전적, 기능별 빠른 탭 UI, 상세 관리 탭',
     summary: '재료 매입, 메뉴 제작, 영업 판매, 학생 배식/전투, 시설/연구 성장, 대회와 심사위원 모드, 초반 체크리스트와 경제/전투/대회 밸런스 점검, 연출/이벤트 플랜을 기능별 탭과 상세 관리 탭 안에서 다루는 경영형 playable slice입니다.',
@@ -513,7 +513,7 @@ export const GAME_ROADMAP = [
   {
     slug: 'schale-idle-rpg',
     title: 'Schale Idle RPG',
-    subtitle: 'Idle RPG',
+    subtitle: '방치형 RPG',
     priority: '장기 성장형',
     scope: '방치 정산, 장비, 타워, 미션, 강화, 분해, 상점, 일일 운영 플랜, 성장 리포트, 성장 로드맵, 시즌/장기 밸런스 리포트, 시즌 보상 테이블/수령, 계정 동기화 리포트, 저장/전적, 기능별 탭 UI',
     summary: '방치 정산과 반복 성장, 장비 프리셋, 자동 분해, 탑 상점, 일일 운영 플랜, 오늘/주간/장기 로드맵, 시즌 트랙/장기 밸런스 점검, 시즌 보상, 계정 동기화 payload 리포트까지 연결된 장기 성장형 playable slice입니다.',
@@ -522,7 +522,7 @@ export const GAME_ROADMAP = [
   {
     slug: 'ba-srpg',
     title: 'BA SRPG',
-    subtitle: 'Tactical SRPG',
+    subtitle: '전술 SRPG',
     priority: '장기 주력',
     scope: '그리드 전투, 캠페인 별 진행, CH.3 확장 임무, Hard/VeryHard 미션, 작전 브리핑, 전투 예측, AI 위협 리포트, 전투 연출 감사, 스킬 컷인 상태, 캠페인 확장/밸런스 리포트, 타운 경제, 제작/상점, 의뢰, 저장/전적, 기능별 탭 UI',
     summary: '격자 이동, AP, 사거리, 엄폐, 적 턴, 자동 전투, Hard/VeryHard 및 CH.3 확장 임무, 작전 브리핑, 전투 중 예측, 행동 결과 고정형 전투 연출 감사, 스킬 컷인 상태, 캠페인 확장/적 패턴/밸런스 리포트까지 연결한 전술 SRPG playable slice입니다.',
@@ -531,7 +531,7 @@ export const GAME_ROADMAP = [
   {
     slug: 'school-simulator',
     title: '학교 운영 시뮬레이터',
-    subtitle: 'School Sim',
+    subtitle: '학교 경영',
     priority: '이식 완료',
     scope: '주간 운영, 장기 비전, 정책, 사건 대응, 학생/진로, 교사/시설, 동아리/행사, 학기 리포트, 초반 튜토리얼, 학기 밸런스 점검, 학년별 이벤트 변형, 학교별 시나리오, 연출/사운드 큐, 저장/전적, 기능별 빠른 탭 UI, 상세 운영 탭',
     summary: '주간 AP 운영과 사건 대응, 학생/교사/시설 관리, 진로 상담, 동아리/축제, 학기 리포트, 장기 비전 평가, 초반 운영 체크리스트, 학기 밸런스, 시나리오/연출 리포트를 기능별 탭과 상세 운영 탭 안에서 다루는 학교 경영 playable slice입니다.',
@@ -540,7 +540,7 @@ export const GAME_ROADMAP = [
   {
     slug: 'si-coding-sim',
     title: 'SI 코딩 시뮬레이터',
-    subtitle: 'Coding Sim',
+    subtitle: '코딩 시뮬레이션',
     priority: '이식 완료',
     scope: '과제팩, 다중 파일 수정, 문서 체크포인트, 실행/정적 판정, 힌트/자원, 회사 지원, 커리어 성장, 후속 현장, 과제팩 난이도 감사, 제출 기준선 비교, 브라우저 샌드박스 판정 감사, 커뮤니티 챌린지 기준, 원본 현장팩 장기 밸런스 감사, 저장/전적, 기능별 빠른 탭 UI, 상세 현장 탭',
     summary: '업로드된 Step 과제팩을 기반으로 문서 확인, 코드 수정, 보고서 작성, 문자열 기반 검수, 힌트 비용, 프로젝트 종료 판정, 회사 지원, 커리어 성장, 과제팩 난이도 감사, 제출 비교, 브라우저 샌드박스 판정/커뮤니티 기준/장기 밸런스 이식 감사가 연결된 challenge sim playable slice입니다.',
@@ -549,7 +549,7 @@ export const GAME_ROADMAP = [
   {
     slug: 'rail3d-sim',
     title: 'Rail 3D Sim',
-    subtitle: 'Transport Sim',
+    subtitle: '철도 운송',
     priority: '실험 후보',
     scope: '샘플 노선, 서비스 시간표, 운행 스텝, 블록 점유, 세그먼트 토큰, STOP/GO 신호, 역별 운행판, 병목 자동 분석, 다이아 간격 제안, 디버그 미니맵, 3D 카메라 데이터 준비도, 장거리 노선 스키마, 다이아 편집 준비도 감사, 상세 운행 탭, 저장/전적, 기능별 빠른 탭 UI',
     summary: '샘플 노선과 시간표를 실제 스텝으로 진행하고, 블록/토큰 대기와 열차별 지연을 미니맵, 역별 운행판, 병목/다이아 탭에서 확인하며 3D 카메라 데이터, 장거리 노선 스키마, 다이아 편집 준비도까지 감사하는 transport sim playable slice입니다.',
@@ -558,7 +558,7 @@ export const GAME_ROADMAP = [
   {
     slug: 'company-report',
     title: '회사 리포트 시뮬레이터',
-    subtitle: 'Business Ledger',
+    subtitle: '회사 경영',
     priority: '이식 완료',
     scope: '거래, 재고, 매출채권, VAT, 월말 결산, 글로벌 수출입, 자본시장, 원장 스냅샷/복원, 리포트 북마크/내보내기, 장기 리포트 추세, JSON/CSV 다운로드, 복원 로그 비교, 저장/전적, 기능별 빠른 탭 UI',
     summary: '주문 생성, 생산 입고, 출고와 채권 회수, VAT 납부, 월말 결산, 수출입/환헤지, 상장 공시와 자금조달, 원장 스냅샷 diff/복원, 장기 리포트 추세, 진행 보고서 JSON/CSV 다운로드와 테이블별 복원 비교까지 연결된 business ledger playable slice입니다.',
@@ -567,7 +567,7 @@ export const GAME_ROADMAP = [
   {
     slug: 'racing-logos-demo',
     title: 'Racing Logos',
-    subtitle: 'Horse Racing Sim',
+    subtitle: '경마 시뮬레이션',
     priority: '플레이 루프 확장 중',
     scope: '이벤트·출전마 선택, 선행/선입/추입 작전, 6구간 경주, 체력·순위·진로 방해·추월, 자동 완주, 결과 카드, 시즌 캘린더, 로컬팩 JSON, 로고 fallback, 검수 매트릭스, 저장/전적, 단계별 사운드·아이콘',
     summary: '출발부터 결승까지 관리 출전마의 작전과 체력, 실시간 순위를 운영하고 완주 결과를 카드로 누적하며 트랙·이벤트 데이터팩도 함께 관리하는 경주 시뮬레이션 playable slice입니다.',
@@ -669,7 +669,7 @@ export function dynamicGameCandidateToGame(candidate) {
   return withGameIntegration({
     slug,
     title: candidate.title || slug,
-    subtitle: candidate.subtitle || 'Candidate',
+    subtitle: candidate.subtitle || '이식 후보',
     priority: candidate.priority || '후보',
     scope: candidate.scope || '',
     summary: candidate.summary || candidate.nextStep || '관리자 후보 저장소에 등록된 게임입니다.',

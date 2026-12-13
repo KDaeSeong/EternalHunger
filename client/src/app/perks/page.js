@@ -355,7 +355,7 @@ export default function PerkShopPage() {
       <section className="perk-shop-hero">
         <div>
           <p className="perk-shop-eyebrow">LP Perk Shop</p>
-          <h1>특전 상점</h1>
+          <h1 className="ui-page-title">특전 상점</h1>
           <p>치장은 프로필과 관전 초상화, 이터널 헝거 로그와 우승 결과에 표시됩니다. 배지는 보유만으로 프로필에 나오며, 나머지는 종류별 한 개씩 장착할 수 있습니다. 플레이 특전은 게임별로 장착해 다음 새 런 또는 경기부터 적용됩니다.</p>
         </div>
         <div className="perk-wallet">

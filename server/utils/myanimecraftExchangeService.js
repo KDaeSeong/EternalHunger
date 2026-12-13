@@ -9,16 +9,16 @@ class ExchangeError extends Error {
 function fail(status, code, message) { throw new ExchangeError(status, code, message); }
 function plain(value) { return value && typeof value === 'object' && !Array.isArray(value); }
 function text(value, max, label) {
-  if (typeof value !== 'string' || !value.trim() || value.length > max || /[\u0000-\u001f]/.test(value)) fail(400, 'INVALID_SNAPSHOT', `${label} 형식이 올바르지 않사와요.`);
+  if (typeof value !== 'string' || !value.trim() || value.length > max || /[\u0000-\u001f]/.test(value)) fail(400, 'INVALID_SNAPSHOT', `${label} 형식이 올바르지 않습니다.`);
   return value.trim();
 }
 function entityId(value) {
   const id = text(value, 100, 'ID');
-  if (!/^[A-Za-z0-9_-]+$/.test(id) || (/^\d+$/.test(id) && (!/^[1-9]\d*$/.test(id) || BigInt(id) > 18446744073709551615n))) fail(400, 'INVALID_ID', '선수·팀 ID는 정확한 문자열이어야 한답니다.');
+  if (!/^[A-Za-z0-9_-]+$/.test(id) || (/^\d+$/.test(id) && (!/^[1-9]\d*$/.test(id) || BigInt(id) > 18446744073709551615n))) fail(400, 'INVALID_ID', '선수·팀 ID는 정확한 문자열이어야 합니다.');
   return id;
 }
 function bounded(value, low, high, label) {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < low || value > high) fail(400, 'INVALID_SNAPSHOT', `${label} 허용 범위를 확인하시와요.`);
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < low || value > high) fail(400, 'INVALID_SNAPSHOT', `${label} 허용 범위를 확인해주세요.`);
   return value;
 }
 function canonical(value) {
@@ -28,20 +28,20 @@ function canonical(value) {
 }
 function hash(value) { return crypto.createHash('sha256').update(typeof value === 'string' ? value : canonical(value)).digest('hex'); }
 function normalizeSnapshot(value) {
-  if (!plain(value) || Buffer.byteLength(JSON.stringify(value)) > 96 * 1024 || !plain(value.team)) fail(400, 'INVALID_SNAPSHOT', '구단 자료 형식이나 크기를 확인하시와요.');
-  if (!Number.isSafeInteger(value.sourceSeasonNo)) fail(400, 'INVALID_SNAPSHOT', '시즌 번호는 정수여야 한답니다.');
+  if (!plain(value) || Buffer.byteLength(JSON.stringify(value)) > 96 * 1024 || !plain(value.team)) fail(400, 'INVALID_SNAPSHOT', '구단 자료 형식이나 크기를 확인해주세요.');
+  if (!Number.isSafeInteger(value.sourceSeasonNo)) fail(400, 'INVALID_SNAPSHOT', '시즌 번호는 정수여야 합니다.');
   const team = value.team;
   if (!Array.isArray(team.roster) || team.roster.length < 1 || team.roster.length > 80) fail(400, 'INVALID_SNAPSHOT', '교류전 등록 선수는 1~80명이랍니다.');
   const ids = new Set();
   const roster = team.roster.map(p => {
-    if (!plain(p) || !plain(p.stats)) fail(400, 'INVALID_SNAPSHOT', '선수 능력치가 필요하답니다.');
+    if (!plain(p) || !plain(p.stats)) fail(400, 'INVALID_SNAPSHOT', '선수 능력치가 필요합니다.');
     const id = entityId(p.id);
-    if (ids.has(id)) fail(400, 'DUPLICATE_PLAYER', '한 구단에 같은 선수 ID를 두 번 등록할 수 없사와요.');
+    if (ids.has(id)) fail(400, 'DUPLICATE_PLAYER', '한 구단에 같은 선수 ID를 두 번 등록할 수 없습니다.');
     ids.add(id);
-    if (!['T', 'Z', 'P'].includes(p.race)) fail(400, 'INVALID_SNAPSHOT', '선수 종족을 확인하시와요.');
+    if (!['T', 'Z', 'P'].includes(p.race)) fail(400, 'INVALID_SNAPSHOT', '선수 종족을 확인해주세요.');
     let offset = 0;
     if (p.statEncoding !== undefined) {
-      if (!plain(p.statEncoding) || p.statEncoding.type !== 'legacy-additive-offset' || p.statEncoding.offset !== 816) fail(400, 'INVALID_SNAPSHOT', '원본 능력치 보정 표지가 올바르지 않사와요.');
+      if (!plain(p.statEncoding) || p.statEncoding.type !== 'legacy-additive-offset' || p.statEncoding.offset !== 816) fail(400, 'INVALID_SNAPSHOT', '원본 능력치 보정 표지가 올바르지 않습니다.');
       offset = 816;
     }
     const stats = Object.fromEntries(STATS.map(key => [key, bounded(p.stats[key], offset, 65535 + offset, key) - offset]));
@@ -54,19 +54,19 @@ function normalizeSnapshot(value) {
     verificationLevel: 'personal-save-unverified',
     team: { id: entityId(team.id), name: text(team.name, 80, '구단 이름'), coach: '교류전 감독', coachStyle: 'balanced', money: '0', roster } };
 }
-function commandId(value) { const id = text(value, 100, '요청 ID'); if (!/^[A-Za-z0-9_-]+$/.test(id)) fail(400, 'INVALID_COMMAND', '요청 ID를 확인하시와요.'); return id; }
+function commandId(value) { const id = text(value, 100, '요청 ID'); if (!/^[A-Za-z0-9_-]+$/.test(id)) fail(400, 'INVALID_COMMAND', '요청 ID를 확인해주세요.'); return id; }
 function member(room, userId) { return room.members.find(m => m.userId === userId); }
 
 function createExchangeService({ repository, engine, inviteSecret, clock = () => Date.now(), leaseMs = 30000 }) {
   if (!repository || !inviteSecret) throw new Error('Exchange repository and stable invite secret are required');
   function engineInfo() {
-    if (!engine || typeof engine.simulate !== 'function' || !engine.engineVersion || !engine.buildHash) fail(503, 'ENGINE_UNAVAILABLE', '교류전 서버의 경기 엔진이 아직 준비되지 않았사와요.');
+    if (!engine || typeof engine.simulate !== 'function' || !engine.engineVersion || !engine.buildHash) fail(503, 'ENGINE_UNAVAILABLE', '교류전 서버의 경기 엔진이 아직 준비되지 않았습니다.');
     return { engineVersion: engine.engineVersion, engineBuildHash: engine.buildHash };
   }
   const invite = id => crypto.createHmac('sha256', inviteSecret).update(`myanimecraft-exchange-v1:${id}`).digest('hex').slice(0, 32).toUpperCase();
   async function requireRoom(id, userId) {
     const room = await repository.get(id);
-    if (!room || !member(room, userId)) fail(404, 'ROOM_NOT_FOUND', '참가 중인 교류전을 찾을 수 없사와요.');
+    if (!room || !member(room, userId)) fail(404, 'ROOM_NOT_FOUND', '참가 중인 교류전을 찾을 수 없습니다.');
     return room;
   }
   function view(room, userId, includeReplay = true) {
@@ -83,18 +83,18 @@ function createExchangeService({ repository, engine, inviteSecret, clock = () =>
   }
   async function save(old, next) {
     next.updatedAt = clock(); next.revision = old.revision + 1;
-    if (!await repository.compareAndSwap(old.id, old.revision, next)) fail(409, 'REVISION_CONFLICT', '상태가 갱신되었사와요. 새 상태를 확인한 뒤 다시 확정하시와요.');
+    if (!await repository.compareAndSwap(old.id, old.revision, next)) fail(409, 'REVISION_CONFLICT', '상태가 갱신되었습니다. 새 상태를 확인한 뒤 다시 확정해주세요.');
     return next;
   }
   function prior(room, userId, id, fingerprint) {
     const item = room.commands.find(c => c.userId === userId && c.id === id);
     if (!item) return false;
-    if (item.fingerprint !== fingerprint) fail(409, 'COMMAND_REUSE', '동일한 요청 ID에 다른 내용을 보낼 수 없사와요.');
+    if (item.fingerprint !== fingerprint) fail(409, 'COMMAND_REUSE', '동일한 요청 ID에 다른 내용을 보낼 수 없습니다.');
     return true;
   }
   function assertEngine(room) {
     const info = engineInfo();
-    if (room.engine.engineVersion !== info.engineVersion || room.engine.engineBuildHash !== info.engineBuildHash) fail(409, 'ENGINE_VERSION_MISMATCH', '등록 당시 엔진과 서버 버전이 달라졌사와요. 기존 버전 서버에서 재개하거나 새 교류전을 만들어야 한답니다.');
+    if (room.engine.engineVersion !== info.engineVersion || room.engine.engineBuildHash !== info.engineBuildHash) fail(409, 'ENGINE_VERSION_MISMATCH', '등록 당시 엔진과 서버 버전이 달라졌습니다. 기존 버전 서버에서 재개하거나 새 교류전을 만들어야 합니다.');
   }
   return {
     async sessionInfo() { return { ready: true, ...engineInfo(), rules: 'personal-save-friendly-v1', noRewards: true }; },
@@ -115,10 +115,10 @@ function createExchangeService({ repository, engine, inviteSecret, clock = () =>
       const id = commandId(body.commandId), snapshot = normalizeSnapshot(body.snapshot), fingerprint = hash(snapshot);
       const code = text(body.inviteCode, 64, '초대 코드').replace(/\s/g, '').toUpperCase();
       const room = /^[A-F0-9]{32}$/.test(code) ? await repository.byInviteHash(hash(code)) : null;
-      if (!room) fail(404, 'INVITE_NOT_FOUND', '초대 코드를 확인하시와요.');
+      if (!room) fail(404, 'INVITE_NOT_FOUND', '초대 코드를 확인해주세요.');
       if (prior(room, userId, id, fingerprint)) return view(room, userId);
       if (member(room, userId)) {
-        if (member(room, userId).snapshotHash !== fingerprint) fail(409, 'SNAPSHOT_LOCKED', '등록한 구단은 교류전 도중 바꿀 수 없사와요.');
+        if (member(room, userId).snapshotHash !== fingerprint) fail(409, 'SNAPSHOT_LOCKED', '등록한 구단은 교류전 도중 바꿀 수 없습니다.');
         return view(room, userId);
       }
       if (room.status !== 'waiting' || room.members.length >= 2) fail(409, 'ROOM_FULL', '이미 두 구단이 참가한 교류전이랍니다.');
@@ -134,11 +134,11 @@ function createExchangeService({ repository, engine, inviteSecret, clock = () =>
       const id = commandId(body.commandId), playerId = entityId(body.playerId), fingerprint = hash({ action: 'confirm', playerId });
       const room = await requireRoom(roomId, userId);
       if (prior(room, userId, id, fingerprint)) return view(room, userId);
-      if (room.status !== 'waiting' || room.members.length !== 2) fail(409, 'NOT_READY', '두 구단 참가 후 엔트리를 확정할 수 있사와요.');
-      if (!Number.isSafeInteger(body.revision) || room.revision !== body.revision) fail(409, 'REVISION_CONFLICT', '새 상태를 확인한 뒤 다시 확정하시와요.');
+      if (room.status !== 'waiting' || room.members.length !== 2) fail(409, 'NOT_READY', '두 구단 참가 후 엔트리를 확정할 수 있습니다.');
+      if (!Number.isSafeInteger(body.revision) || room.revision !== body.revision) fail(409, 'REVISION_CONFLICT', '새 상태를 확인한 뒤 다시 확정해주세요.');
       const me = member(room, userId);
       if (me.confirmed) fail(409, 'ENTRY_LOCKED', '이미 확정한 엔트리랍니다.');
-      if (!me.snapshot.team.roster.some(p => p.id === playerId)) fail(400, 'NOT_YOUR_PLAYER', '등록한 자기 구단의 선수만 선택할 수 있사와요.');
+      if (!me.snapshot.team.roster.some(p => p.id === playerId)) fail(400, 'NOT_YOUR_PLAYER', '등록한 자기 구단의 선수만 선택할 수 있습니다.');
       assertEngine(room);
       const next = structuredClone(room), nextMe = member(next, userId);
       nextMe.playerId = playerId; nextMe.confirmed = true;
@@ -150,7 +150,7 @@ function createExchangeService({ repository, engine, inviteSecret, clock = () =>
       const room = await requireRoom(id, userId);
       if (room.status === 'finished') return view(room, userId);
       if (room.status === 'running' && room.leaseUntil > clock()) return view(room, userId);
-      if (!['ready', 'running', 'failed'].includes(room.status)) fail(409, 'NOT_READY', '양측 엔트리 확정 후 경기를 시작할 수 있사와요.');
+      if (!['ready', 'running', 'failed'].includes(room.status)) fail(409, 'NOT_READY', '양측 엔트리 확정 후 경기를 시작할 수 있습니다.');
       assertEngine(room);
       const next = structuredClone(room);
       next.status = 'running'; next.error = null; next.leaseUntil = clock() + leaseMs;
@@ -166,7 +166,7 @@ function createExchangeService({ repository, engine, inviteSecret, clock = () =>
         try { return view(await save(claimed, finished), userId); }
         catch (error) { if (error.code !== 'REVISION_CONFLICT') throw error; return view(await requireRoom(id, userId), userId); }
       } catch (error) {
-        const failed = { ...claimed, status: 'failed', leaseUntil: 0, error: '경기 계산을 완료하지 못했사와요. 같은 입력으로 다시 시도할 수 있답니다.' };
+        const failed = { ...claimed, status: 'failed', leaseUntil: 0, error: '경기 계산을 완료하지 못했습니다. 같은 입력으로 다시 시도할 수 있습니다.' };
         try { await save(claimed, failed); } catch (conflict) { if (conflict.code !== 'REVISION_CONFLICT') throw conflict; }
         return view(await requireRoom(id, userId), userId);
       }

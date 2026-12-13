@@ -56,7 +56,7 @@ export default function MyAnimeHubPage() {
         <section className="games-hero">
           <div>
             <p className="games-kicker">MyAnime</p>
-            <h1>마이애니메 게임 허브</h1>
+            <h1 className="ui-page-title">마이애니메 게임 허브</h1>
             <p>업로드된 myanime 프로토타입을 한 곳에서 고르고, 플레이 화면과 상세 이식 현황으로 이동합니다.</p>
           </div>
           <div className="games-hero-actions">

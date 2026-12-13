@@ -98,7 +98,7 @@ export default function ReportsPage() {
         <section className="reports-hero">
           <div>
             <p className="reports-kicker">Reports</p>
-            <h1>내 신고 내역</h1>
+            <h1 className="ui-page-title">내 신고 내역</h1>
             <p>게시글과 댓글 신고 접수 상태, 관리자 처리 결과를 확인합니다.</p>
           </div>
           <div className="reports-hero-actions">

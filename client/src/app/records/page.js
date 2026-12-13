@@ -354,7 +354,7 @@ export default function RecordsPage() {
         <PageHeader
           title="기록소"
           description="내 캐릭터와 팀이 이터널 헝거에서 쌓은 전적입니다. 경기를 끝까지 마치면 자동으로 저장됩니다."
-          actions={<Link href="/eternalhunger" className="ui-button ui-button--primary">경기 시작</Link>}
+          actions={<Link prefetch={false} href="/eternalhunger" className="ui-button ui-button--primary">경기 시작</Link>}
         />
 
         <div className="ui-tabs rc-tabs" role="tablist" aria-label="기록 종류">

@@ -229,7 +229,7 @@ function GameRoomsContent() {
         <section className="games-hero">
           <div>
             <p className="games-kicker">Game Rooms</p>
-            <h1>게임방</h1>
+            <h1 className="ui-page-title">게임방</h1>
             <p>이식할 게임들이 공통으로 사용할 방 목록입니다. 모집, 참가, 준비, 시작 상태를 여기에서 관리합니다.</p>
           </div>
           <div className="games-hero-actions">

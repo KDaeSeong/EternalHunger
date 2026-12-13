@@ -4,6 +4,7 @@ const { verifyToken } = require('../middleware/authMiddleware');
 const GameRoom = require('../models/GameRoom');
 const { generateJoinCode, hashJoinCode, verifyJoinCode } = require('../utils/gameRoomAccess');
 const { publicDisplayName } = require('../utils/publicIdentity');
+const { guardRoomCreate } = require('../utils/gameStoragePolicy');
 
 const router = express.Router();
 const MAX_ROOM_STATE_BYTES = positiveInt(process.env.GAME_ROOM_STATE_MAX_BYTES, 256 * 1024);
@@ -142,6 +143,7 @@ router.post('/', verifyToken, async (req, res, next) => {
     const state = normalizeObject(req.body?.state);
     const bytes = stateBytes(res, state);
     if (bytes == null) return undefined;
+    if (!(await guardRoomCreate(res, { userId: req.user.id, gameSlug, GameRoom }))) return undefined;
     const joinCode = generateJoinCode();
     const now = new Date();
     const room = await GameRoom.create({

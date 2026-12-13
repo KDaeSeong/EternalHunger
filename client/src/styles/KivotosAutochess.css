@@ -218,3 +218,29 @@ button.ac-cell:not(:disabled):hover { background:#3f747a; outline:2px solid #72c
 
 .ac-effect-preview { margin:auto; inset:0; height:fit-content; }
 .ac-collection-card .ac-effect-preview-button { grid-column:1 / -1; }
+
+/* ===== Shop on the first screen (2026-12) =====
+   At 1440x900 the shop sat below the board and bench (y≈1460), so every round
+   needed a scroll. On wide screens the shop moves to the top of the right column
+   as a compact list; the board keeps the left column. */
+@media(min-width:1101px) {
+  .ac-layout { grid-template-columns:minmax(0,1fr) 320px; grid-template-areas:"battle shop" "battle side" "bench side" "synergy side"; }
+  .ac-play-column { display:contents; }
+  .ac-battle-card { grid-area:battle; }
+  .ac-bench-panel { grid-area:bench; }
+  .ac-synergy-panel { grid-area:synergy; }
+  .ac-shop-panel { grid-area:shop; padding:14px 14px 12px; }
+  .ac-sidebar { grid-area:side; }
+  .ac-shop-heading { margin-bottom:10px; }
+  .ac-shop { grid-template-columns:minmax(0,1fr); gap:6px; }
+  .ac-offer { display:grid; grid-template-columns:44px minmax(0,1fr) auto; grid-template-areas:"avatar name top" "avatar small copy"; align-items:center; column-gap:9px; row-gap:1px; padding:6px 9px; text-align:left; border-top-width:1px; border-left:3px solid #adc2ce; }
+  .ac-offer.is-cost-2 { border-left-color:#68b9ac; }.ac-offer.is-cost-3 { border-left-color:#81a8dc; }.ac-offer.is-cost-4 { border-left-color:#ad8dd2; }.ac-offer.is-cost-5 { border-left-color:#d5ad62; }
+  .ac-offer:hover:not(:disabled) { transform:translateX(2px); }
+  .ac-offer-top { grid-area:top; justify-content:flex-end; gap:6px; }
+  .ac-offer-avatar { grid-area:avatar; width:44px; margin:0; border-radius:10px; }
+  .ac-offer>strong { grid-area:name; font-size:.84rem; }
+  .ac-offer>small { grid-area:small; margin-top:0; }
+  .ac-copy-count { grid-area:copy; min-height:0; margin-top:0; text-align:right; }
+  .ac-offer.is-empty { min-height:58px; }
+  .ac-odds { gap:6px; font-size:.6rem; }
+}

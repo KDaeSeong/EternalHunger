@@ -198,7 +198,7 @@ function GameRecordsContent() {
         <section className="games-hero">
           <div>
             <p className="games-kicker">Records</p>
-            <h1>게임 기록</h1>
+            <h1 className="ui-page-title">게임 기록</h1>
             <p>이식 게임들이 공통으로 남길 플레이 결과입니다.</p>
           </div>
           <div className="games-hero-actions">

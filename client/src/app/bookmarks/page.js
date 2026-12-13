@@ -130,7 +130,7 @@ export default function BookmarksPage() {
         <div className="bookmarks-hero">
           <div>
             <p className="bookmarks-kicker">Saved Posts</p>
-            <h1>저장글</h1>
+            <h1 className="ui-page-title">저장글</h1>
             <p>다시 볼 게시글과 공략을 모아둡니다.</p>
           </div>
           <div className="bookmarks-actions">

@@ -33,7 +33,7 @@ export function GameTile({ game, withActions = false, sizes = '(max-width: 720px
 
   if (!withActions) {
     return (
-      <Link href={detailHref} className="game-tile">
+      <Link prefetch={false} href={detailHref} className="game-tile">
         <TileArt game={game} title={title} sizes={sizes} />
         <span className="game-tile__body">
           <strong>{title}</strong>
@@ -45,16 +45,16 @@ export function GameTile({ game, withActions = false, sizes = '(max-width: 720px
 
   return (
     <article className="game-tile">
-      <Link href={detailHref} className="game-tile__link" tabIndex={-1} aria-hidden="true">
+      <Link prefetch={false} href={detailHref} className="game-tile__link" tabIndex={-1} aria-hidden="true">
         <TileArt game={game} title={title} sizes={sizes} />
       </Link>
       <div className="game-tile__body">
-        <h3><Link href={detailHref}>{title}</Link></h3>
+        <h3><Link prefetch={false} href={detailHref}>{title}</Link></h3>
         <span>{gameTagline(game)}</span>
       </div>
       <div className="game-tile__actions">
-        {playHref ? <Link href={playHref} className="ui-button ui-button--primary ui-button--small">플레이</Link> : null}
-        <Link href={detailHref} className="ui-button ui-button--quiet ui-button--small">소개</Link>
+        {playHref ? <Link prefetch={false} href={playHref} className="ui-button ui-button--primary ui-button--small">플레이</Link> : null}
+        <Link prefetch={false} href={detailHref} className="ui-button ui-button--quiet ui-button--small">소개</Link>
       </div>
     </article>
   );

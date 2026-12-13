@@ -278,7 +278,8 @@
     "check:primitive-archive:auto-goals": "node ./scripts/check-primitive-archive-auto-goals.mjs && node ./scripts/check-primitive-archive-auto-goals-ui.mjs",
     "check:primitive-archive:worker-allocation": "node ./scripts/check-primitive-archive-worker-allocation.mjs && node ./scripts/check-primitive-archive-worker-allocation-ui.mjs",
     "check:primitive-archive:identity": "node ./scripts/check-primitive-archive-identity.mjs && node ./scripts/check-primitive-archive-identity-ui.mjs",
-    "check:site-achievements": "node ./scripts/check-site-achievements.mjs"
+    "check:site-achievements": "node ./scripts/check-site-achievements.mjs",
+    "check:game-slug-allowlist": "node ./scripts/check-game-slug-allowlist.mjs"
   },
   "dependencies": {
     "axios": "^1.13.2",
@@ -292,7 +293,10 @@
     "@tailwindcss/postcss": "^4",
     "eslint": "^9",
     "eslint-config-next": "16.1.4",
-    "tailwindcss": "^4"
+    "postcss": "^8.5.6",
+    "sharp": "^0.34.5",
+    "tailwindcss": "^4",
+    "typescript": "^5.9.3"
   },
   "type": "module"
 }

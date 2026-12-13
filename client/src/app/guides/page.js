@@ -204,7 +204,7 @@ export default function GuidesPage() {
         <section className="guides-hero">
           <div>
             <p className="guides-kicker">Guides</p>
-            <h1>가이드 허브</h1>
+            <h1 className="ui-page-title">가이드 허브</h1>
             <p>처음 시작, 빌드, 전적 분석, 커뮤니티 플레이로 이어지는 핵심 정보를 모았습니다.</p>
           </div>
           <Link href="/board?category=guide">공략 글 보기</Link>
@@ -230,7 +230,7 @@ export default function GuidesPage() {
               <h2>{section.title}</h2>
               <p>{section.summary}</p>
               <div>
-                {section.links.map((link) => <Link href={link.href} key={link.href}>{link.label}</Link>)}
+                {section.links.map((link) => <Link prefetch={false} href={link.href} key={link.href}>{link.label}</Link>)}
               </div>
             </article>
           ))}
@@ -247,7 +247,7 @@ export default function GuidesPage() {
                 {section.items.map((item) => <li key={item}>{item}</li>)}
               </ul>
               <div>
-                {section.links.map((link) => <Link href={link.href} key={link.href}>{link.label}</Link>)}
+                {section.links.map((link) => <Link prefetch={false} href={link.href} key={link.href}>{link.label}</Link>)}
               </div>
             </article>
           ))}

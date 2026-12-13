@@ -152,7 +152,7 @@ export default function DetailsPage() {
       <div className="page-header">
         <div className="page-header-row">
           <div className="page-header-copy">
-            <h1>캐릭터 상세 설정</h1>
+            <h1 className="ui-page-title">캐릭터 상세 설정</h1>
             <p>AI가 분석한 스탯을 내 마음대로 수정해보세요.</p>
           </div>
           <div className="page-header-actions">

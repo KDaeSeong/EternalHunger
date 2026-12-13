@@ -50,7 +50,7 @@ function AchievementCard({ row, authenticated, busy, onClaim }) {
             {busy ? '처리 중' : '보상 받기'}
           </button>
         ) : row.claimed ? <span className="achievement-v2-claimed">보상을 받았습니다</span> : null}
-        <Link href={row.href}>{row.completed || row.trackingPaused ? '관련 화면' : '도전하러 가기'} <span aria-hidden="true">↗</span></Link>
+        <Link prefetch={false} href={row.href}>{row.completed || row.trackingPaused ? '관련 화면' : '도전하러 가기'} <span aria-hidden="true">↗</span></Link>
       </div>
     </article>
   );
@@ -67,6 +67,7 @@ export default function AchievementsPage() {
   const [section, setSection] = useState('all');
   const [status, setStatus] = useState('all');
   const [search, setSearch] = useState('');
+  const [groupDisclosure, setGroupDisclosure] = useState(null);
   const controller = useMemo(() => createAchievementRequests({ preview: PREVIEW, catalogVersion: CATALOG_VERSION,
     getSession: () => ({ auth: captureAuthSession(), userSnapshot: captureStoredUserSnapshot() }),
     isCurrentSession: (session) => isCurrentAuthSession(session.auth),
@@ -105,6 +106,14 @@ export default function AchievementsPage() {
   const visible = useMemo(() => filterAchievements(rows, { section, status, search }), [rows, section, status, search]);
   const groups = useMemo(() => SECTIONS.map((group) => ({ ...group, rows: visible.filter((row) => row.section === group.id) }))
     .filter((group) => group.rows.length > 0), [visible]);
+  const searchTerm = search.trim();
+  const groupFilterKey = JSON.stringify([section, status, searchTerm]);
+  const narrowed = section !== 'all' || status !== 'all' || searchTerm !== '' || groups.length === 1;
+  const openGroups = groupDisclosure?.filterKey === groupFilterKey ? groupDisclosure.groups : null;
+  const setGroupOpen = (changes) => setGroupDisclosure((current) => ({
+    filterKey: groupFilterKey,
+    groups: { ...(current?.filterKey === groupFilterKey ? current.groups : null), ...changes },
+  }));
   const season = payload.season;
   const rewards = payload.unclaimedRewards;
   const sectionCounts = useMemo(() => Object.fromEntries(SECTIONS.map((group) => [group.id, {
@@ -117,7 +126,7 @@ export default function AchievementsPage() {
       <SiteHeader />
       <div className="achievement-v2-page">
         <header className="achievement-v2-hero">
-          <div><p className="achievement-v2-kicker">플레이가 쌓이는 곳</p><h1>업적</h1>
+          <div><p className="achievement-v2-kicker">플레이가 쌓이는 곳</p><h1 className="ui-page-title">업적</h1>
             <p>새로운 게임에 도전하고, 쌓인 기록으로 보상을 받으세요.</p>
             <small>달성은 영구 보존 · 보상은 계정당 업적별 한 번</small>
           </div>
@@ -147,7 +156,7 @@ export default function AchievementsPage() {
 
         {authenticated && payload.next?.length > 0 && <section className="achievement-v2-recommendations" aria-label="다음 도전">
           <div><h2>다음 도전</h2><p>지금 기록에서 가까운 목표입니다.</p></div>
-          <div className="achievement-v2-next-list">{payload.next.map((row) => <Link key={row.id} href={row.href}>
+          <div className="achievement-v2-next-list">{payload.next.map((row) => <Link prefetch={false} key={row.id} href={row.href}>
             <span>{row.sectionLabel}</span><strong>{row.title}</strong><small>{number(row.value)} / {number(row.target)} · {number(row.reward?.lp)} LP</small>
           </Link>)}</div>
         </section>}
@@ -166,12 +175,26 @@ export default function AchievementsPage() {
               <button type="button" key={id} aria-pressed={status === id} onClick={() => setStatus(id)}>{label}</button>
             ))}
           </div>
+          {groups.length > 1 && <div className="achievement-v2-group-tools">
+            <button type="button" onClick={() => setGroupOpen(Object.fromEntries(groups.map((group) => [group.id, true])))}>모두 펼치기</button>
+            <button type="button" onClick={() => setGroupOpen(Object.fromEntries(groups.map((group) => [group.id, false])))}>모두 접기</button>
+          </div>}
           <div className="achievement-v2-groups" aria-busy={loading || claiming}>
-            {groups.map((group) => <section key={group.id} className="achievement-v2-group">
-              <h3>{group.label} <small>{number(group.rows.length)}개</small></h3>
-              <div className="achievement-v2-card-grid">{group.rows.map((row) => <AchievementCard key={row.id} row={row}
-                authenticated={authenticated} busy={loading || claiming} onClaim={(selection) => void controller.claim(selection)} />)}</div>
-            </section>)}
+            {groups.map((group, index) => {
+              const open = openGroups?.[group.id] ?? (narrowed || index === 0);
+              const earned = group.rows.filter((row) => row.completed).length;
+              const claimable = group.rows.filter((row) => row.claimable).length;
+              return <details key={group.id} className="achievement-v2-group" open={open}
+                onToggle={(event) => {
+                  const next = event.currentTarget.open;
+                  if (next !== open) setGroupOpen({ [group.id]: next });
+                }}>
+                <summary><h3>{group.label} <small>{authenticated ? number(earned) + ' / ' : ''}{number(group.rows.length)}개</small>
+                  {claimable > 0 && <span className="achievement-v2-group-ready">보상 {number(claimable)}개</span>}</h3></summary>
+                <div className="achievement-v2-card-grid">{group.rows.map((row) => <AchievementCard key={row.id} row={row}
+                  authenticated={authenticated} busy={loading || claiming} onClaim={(selection) => void controller.claim(selection)} />)}</div>
+              </details>;
+            })}
             {groups.length === 0 && <div className="achievement-v2-empty"><h3>{status === 'claimable' ? '지금 받을 보상이 없습니다' : '조건에 맞는 업적이 없습니다'}</h3>
               <p>다른 분야나 상태를 선택하거나 검색어를 바꿔보세요.</p>
               <button type="button" onClick={() => { setSection('all'); setStatus('all'); setSearch(''); }}>전체 업적 보기</button></div>}

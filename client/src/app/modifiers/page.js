@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import '../../styles/ERModifiers.css';
 import { DEFAULT_RULESET_ID, RULESETS, normalizeRulesetId } from '../../utils/rulesets';
 import { apiGet, apiPut, getToken, getUser } from '../../utils/api';
@@ -105,19 +106,19 @@ export default function ModifiersPage() {
       <SiteHeader className="modifiers-site-header" />
 
       <div className="page-header">
-        <h1>게임 밸런스 / 보정치 설정</h1>
+        <h1 className="ui-page-title">게임 밸런스 / 보정치 설정</h1>
         <p>각 스탯이 생존과 전투에 미치는 <b>영향력(가중치)</b>을 조절합니다.</p>
         <p style={{fontSize: '0.9rem', color: '#888'}}>
-            {user ? "설정을 저장하면 계정에 기록되며 다음 게임부터 적용됩니다." : "⚠️ 로그인이 필요합니다."}
+            {user ? "설정을 저장하면 계정에 기록되며 다음 게임부터 적용됩니다." : "로그인하면 설정을 바꾸고 저장할 수 있습니다."}
         </p>
       </div>
 
       <div className="modifiers-container">
         {loading ? <p style={{textAlign:'center', padding:'50px'}}>설정 불러오는 중...</p> : (
         <>
-          <div className="modifier-item">
+          <div className="modifier-item modifier-item--preset">
             <div className="mod-label">
-              <span>🎮 룰 프리셋 (시뮬레이터 규칙)</span>
+              <span>룰 프리셋 (시뮬레이터 규칙)</span>
               <span className="mod-value">{RULESETS[normalizeRulesetId(rulesetId)]?.label || normalizeRulesetId(rulesetId)}</span>
             </div>
 
@@ -140,8 +141,8 @@ export default function ModifiersPage() {
 
             <div className="mod-desc">
               {normalizeRulesetId(rulesetId) === DEFAULT_RULESET_ID
-                ? '⏱ 페이즈 버튼으로 진행하지만, 페이즈 내부는 틱(초) 기반으로 폭발 타이머/가젯/포그를 처리합니다.'
-                : '🧪 기존 단순화 규칙입니다(틱 기반 처리 없음).'}
+                ? '페이즈 버튼으로 진행하지만, 페이즈 내부는 틱(초) 기반으로 폭발 타이머/가젯/포그를 처리합니다.'
+                : '기존 단순화 규칙입니다(틱 기반 처리 없음).'}
             </div>
           </div>
 
@@ -162,8 +163,8 @@ export default function ModifiersPage() {
             />
             
             <div className="mod-desc">
-              {weights[key] > 1.5 ? "🔥 영향력 매우 높음" : 
-               weights[key] < 0.5 ? "💨 영향력 미미함" : "✨ 적절함"}
+              {weights[key] > 1.5 ? "영향력 매우 높음" :
+               weights[key] < 0.5 ? "영향력 미미함" : "적절함"}
             </div>
           </div>
         ))}
@@ -171,15 +172,11 @@ export default function ModifiersPage() {
         )}
       </div>
         
-        <div className="main-save-container">
+        <div className="modifiers-save">
             {user ? (
-                <div className="main-save-btn" onClick={saveSettings}>
-                    <h1>💾 밸런스 저장</h1>
-                </div>
+                <button type="button" className="ui-button ui-button--primary" onClick={saveSettings}>밸런스 저장</button>
             ) : (
-                <div className="main-save-btn" style={{background:'#ccc', cursor:'not-allowed'}}>
-                    <h1>🔒 로그인 필요</h1>
-                </div>
+                <Link href="/login" className="ui-button">로그인하고 저장하기</Link>
             )}
         </div>
     </main>

@@ -254,6 +254,7 @@ function EternalHungerSubnav({ pathname }) {
               <Link
                 key={link.href}
                 href={link.href}
+                prefetch={link.href === '/eternalhunger' ? false : undefined}
                 className={`${active ? 'is-active' : ''} ${link.href === '/eternalhunger' ? 'is-play' : ''}`.trim()}
                 aria-current={active ? 'page' : undefined}
               >

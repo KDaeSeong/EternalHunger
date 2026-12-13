@@ -218,11 +218,11 @@ export default function GameDetailPageContent() {
             {routeFamily && !isEternalHunger ? (
               <Link href={routeFamily.baseHref} className="ui-hero__family">{routeFamily.label}</Link>
             ) : null}
-            <h1 id="gd-title">{title}</h1>
+            <h1 className="ui-page-title" id="gd-title">{title}</h1>
             <p>{gameTagline(game) || game.detail}</p>
             <div className="ui-hero__actions">
               {playHref ? (
-                <Link href={playHref} className="ui-button ui-hero__play">{isEternalHunger ? '이터널 헝거 플레이' : '플레이'}</Link>
+                <Link prefetch={false} href={playHref} className="ui-button ui-hero__play">{isEternalHunger ? '이터널 헝거 플레이' : '플레이'}</Link>
               ) : null}
               {isEternalHunger ? (
                 <Link href="/characters" className="ui-button ui-hero__secondary">캐릭터 설정</Link>

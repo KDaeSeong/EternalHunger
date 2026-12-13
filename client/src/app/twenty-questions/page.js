@@ -473,7 +473,7 @@ export default function TwentyQuestionsPage() {
         <div className="twenty-head">
           <div>
             <p className="twenty-eyebrow">Community Game</p>
-            <h1>스무고개</h1>
+            <h1 className="ui-page-title">스무고개</h1>
           </div>
           <div className="twenty-head-actions">
             {mounted && token ? (

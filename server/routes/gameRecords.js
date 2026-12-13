@@ -7,6 +7,8 @@ const PrimitiveArchiveDailyReward = require('../models/PrimitiveArchiveDailyRewa
 const User = require('../models/User');
 const ARCHIVE_REWARD_CONTRACT = require('../generated/primitiveArchiveRewardContract.json');
 const { completedArchiveDays } = require('../../shared/primitiveArchiveRewardTime.cjs');
+const { LIMITS, applyRateLimit, isAllowedGameSlug, sendUnknownGame } = require('../utils/gameStoragePolicy');
+const { consumeRateLimit } = require('../utils/rateLimit');
 
 const router = express.Router();
 
@@ -28,6 +30,8 @@ const dependencies = {
   PrimitiveArchiveDailyReward,
   User,
   now: () => new Date(),
+  consumeRateLimit,
+  isAllowedGameSlug,
 };
 
 function toPositiveInt(value, fallback) {
@@ -403,6 +407,7 @@ router.post('/:gameSlug', async (req, res) => {
 
     gameSlug = normalizeKey(req.params?.gameSlug);
     if (!gameSlug) return res.status(400).json({ error: '게임 키가 올바르지 않습니다.' });
+    if (!(await dependencies.isAllowedGameSlug(gameSlug))) return sendUnknownGame(res);
 
     const payload = req.body?.payload ?? {};
     const summary = normalizeObject(req.body?.summary);
@@ -428,6 +433,25 @@ router.post('/:gameSlug', async (req, res) => {
       } catch (error) {
         console.error(error);
         return res.status(503).json({ error: '전적 저장을 안전하게 준비하지 못했습니다. 잠시 후 다시 시도해주세요.' });
+      }
+    }
+
+    const allowed = await applyRateLimit(res, {
+      scope: 'game-records:create',
+      userId,
+      limit: LIMITS.recordsPerHour,
+      label: '기록 저장이',
+      consume: dependencies.consumeRateLimit,
+    });
+    if (!allowed) return;
+
+    if (!isPrimitiveArchiveRun) {
+      const stored = await dependencies.GamePlayRecord.countDocuments({ userId, gameSlug });
+      if (stored >= LIMITS.recordsPerGame) {
+        return res.status(409).json({
+          error: `이 게임의 기록은 ${LIMITS.recordsPerGame.toLocaleString('ko-KR')}개까지 보관할 수 있습니다. 오래된 기록을 지운 뒤 다시 시도해주세요.`,
+          code: 'RECORD_LIMIT',
+        });
       }
     }
 
@@ -529,6 +553,8 @@ router.testing = {
       PrimitiveArchiveDailyReward,
       User,
       now: () => new Date(),
+      consumeRateLimit,
+      isAllowedGameSlug,
     });
   },
   archiveRewardTier,

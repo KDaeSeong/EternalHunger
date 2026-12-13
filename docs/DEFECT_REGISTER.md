@@ -391,7 +391,7 @@ DEF-001(보상 위조)과 DEF-007(rate limit)은 "잔여 위험 없음"으로 �
 
 | 항목 | 상태 | 비고 |
 |---|---|---|
-| 헤더 `position: sticky`가 body `overflow-x: hidden` 때문에 동작하지 않음 | Open | 게임 화면 action dock 등 다른 sticky도 같은 원인. UI 개선 단계에서 `overflow-x: clip` 전환과 함께 검토 |
+| 헤더 `position: sticky`가 body `overflow-x: hidden` 때문에 동작하지 않음 | Fixed | `SiteShell.css`에서 `overflow-x: clip`으로 전환(10월 UI 개선). 2026-12-06 1440·1366·390px 렌더링에서 상단 고정 헤더 동작 확인 |
 | 공통 레이아웃·메뉴 구조·폰트/디자인 토큰·카드 3중 프레임 | Open | UI 개선 단계 |
 | Content-Security-Policy | Open | 게임별 외부 리소스 목록 확정 후 |
 | `client/src/proxy.js`(실제 호출 경로와 맞지 않는 미들웨어) | 수동 삭제 대상 | |

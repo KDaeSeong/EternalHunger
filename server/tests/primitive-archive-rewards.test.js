@@ -210,7 +210,7 @@ function makeFixture({ mongooseRewardDocuments = false, mongooseGamePlayRecordDo
     },
   }, { filename: ROUTE_PATH });
   const router = routeModule.exports;
-  router.testing.configureDependencies({ ...models, now: () => new Date('2026-10-26T03:00:00.000Z') });
+  router.testing.configureDependencies({ ...models, consumeRateLimit: async () => ({ allowed: true, remaining: 1, retryAfterSec: 1 }), now: () => new Date('2026-10-26T03:00:00.000Z') });
   const postHandler = routes.get('POST /:gameSlug');
 
   const bodyFor = (runId, tier = 'basic', overrides = {}) => ({

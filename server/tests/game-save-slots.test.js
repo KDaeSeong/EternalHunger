@@ -190,7 +190,7 @@ function fixture({ rows = [] } = {}) {
       const gate = new Promise((resolve) => { release = resolve; });
       countBarrier = { async wait() { arrivals += 1; if (arrivals === 2) release(); await gate; } };
     },
-    async put({ userId = USER_A, gameSlug = 'archive', slotKey = 'slot', payload = { value: 1 } } = {}) {
+    async put({ userId = USER_A, gameSlug = 'primitive-archive', slotKey = 'slot', payload = { value: 1 } } = {}) {
       const res = response();
       await routes.get('PUT /:gameSlug/:slotKey')({
         user: { id: userId }, params: { gameSlug, slotKey },
@@ -211,7 +211,7 @@ function fixture({ rows = [] } = {}) {
   };
 }
 
-function seededRows(count, { userId = USER_A, gameSlug = 'archive' } = {}) {
+function seededRows(count, { userId = USER_A, gameSlug = 'primitive-archive' } = {}) {
   return Array.from({ length: count }, (_, index) => ({
     _id: String(index + 1).padStart(24, '0'), userId, gameSlug,
     slotKey: `slot-${index}`, payload: { value: index }, payloadBytes: 11,
@@ -251,14 +251,14 @@ test('deleting a slot frees capacity for a later save', async () => {
 test('capacity is scoped by account and game, and another account cannot delete a slot', async () => {
   const rows = [
     ...seededRows(20),
-    ...seededRows(19, { gameSlug: 'other-game' }).map((row, index) => ({ ...row, _id: String(100 + index).padStart(24, '0') })),
+    ...seededRows(19, { gameSlug: 'kivotos-autochess' }).map((row, index) => ({ ...row, _id: String(100 + index).padStart(24, '0') })),
     ...seededRows(19, { userId: USER_B }).map((row, index) => ({ ...row, _id: String(200 + index).padStart(24, '0') })),
   ];
   const api = fixture({ rows });
-  assert.equal((await api.put({ userId: USER_A, gameSlug: 'other-game', slotKey: 'new-a' })).statusCode, 200);
-  assert.equal((await api.put({ userId: USER_B, gameSlug: 'archive', slotKey: 'new-b' })).statusCode, 200);
-  assert.equal((await api.put({ userId: USER_B, gameSlug: 'archive', slotKey: 'new-b-2' })).statusCode, 400);
-  assert.equal((await api.put({ userId: USER_A, gameSlug: 'archive', slotKey: 'overflow' })).statusCode, 400);
+  assert.equal((await api.put({ userId: USER_A, gameSlug: 'kivotos-autochess', slotKey: 'new-a' })).statusCode, 200);
+  assert.equal((await api.put({ userId: USER_B, gameSlug: 'primitive-archive', slotKey: 'new-b' })).statusCode, 200);
+  assert.equal((await api.put({ userId: USER_B, gameSlug: 'primitive-archive', slotKey: 'new-b-2' })).statusCode, 400);
+  assert.equal((await api.put({ userId: USER_A, gameSlug: 'primitive-archive', slotKey: 'overflow' })).statusCode, 400);
   assert.equal((await api.remove({ userId: USER_B, id: rows[0]._id })).statusCode, 404);
   assert.ok(api.slots().some((row) => row._id === rows[0]._id));
 });

@@ -31,7 +31,7 @@ export default function TermsPage() {
       <section className="policy-hero">
         <div>
           <span>POLICY</span>
-          <h1>이용약관</h1>
+          <h1 className="ui-page-title">이용약관</h1>
           <p>시행일: 2026년 7월 4일</p>
         </div>
         <Link href="/privacy">개인정보 처리방침</Link>

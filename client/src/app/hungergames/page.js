@@ -210,8 +210,8 @@ export default function HungerGamesPage() {
       <SiteHeader />
       <div className={styles.page}>
         <header className={styles.hero}>
-          <div><p className={styles.kicker}>HUNGER GAMES</p><h1>헝거게임 시뮬레이터</h1><p>좋아하는 캐릭터를 모으고, 뜻밖의 사건 속에서 누가 살아남는지 지켜보세요.</p></div>
-          <div className={styles.actions}><Link href="/eternalhunger">이터널 헝거</Link><Link href="/games">게임 허브</Link></div>
+          <div><p className={styles.kicker}>HUNGER GAMES</p><h1 className="ui-page-title">헝거게임 시뮬레이터</h1><p>좋아하는 캐릭터를 모으고, 뜻밖의 사건 속에서 누가 살아남는지 지켜보세요.</p></div>
+          <div className={styles.actions}><Link prefetch={false} href="/eternalhunger">이터널 헝거</Link><Link href="/games">게임 허브</Link></div>
         </header>
         <div className={styles.storage}>
           <span role="status">{saveStatus}</span>

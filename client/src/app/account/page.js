@@ -278,7 +278,7 @@ export default function AccountPage() {
         <div className="account-head">
           <div>
             <p className="account-kicker">Account</p>
-            <h1>계정 설정</h1>
+            <h1 className="ui-page-title">계정 설정</h1>
           </div>
           {hydrated && publicProfileHref ? <Link href={publicProfileHref}>내 공개 프로필</Link> : null}
         </div>

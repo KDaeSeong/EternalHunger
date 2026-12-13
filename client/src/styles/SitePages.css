@@ -2106,3 +2106,16 @@ body .auth-shell .btn-primary:hover {
   filter: none;
   transform: none;
 }
+
+/* ===== One page-title size (2026-12) =====
+   Page titles had ten sizes (12.5–51px). Every site page's main title now uses the
+   PageHeader scale; pages that build their own hero mark the h1 with .ui-page-title.
+   The extra :root/.ui-page-title weight beats page-level hero rules loaded later. */
+:root h1.ui-page-title.ui-page-title {
+  margin: 0;
+  font-family: var(--ui-font, inherit);
+  font-size: clamp(26px, 3vw, 32px);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}

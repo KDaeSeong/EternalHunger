@@ -481,7 +481,7 @@ if (process.argv.includes('--worker')) {
 
   acceptance('19 existing slots raced through two independent HTTP servers allow exactly one creation', async () => {
     const userId = fixtureUsers.primary._id;
-    const gameSlug = 'nineteen-race';
+    const gameSlug = 'ba-srpg';
     await seedSlots(userId, gameSlug, 19, 'at-cap');
     const beforeVersion = await readMutationVersion(userId);
     const responses = await Promise.all([
@@ -495,7 +495,7 @@ if (process.argv.includes('--worker')) {
 
   acceptance('18 existing slots plus many simultaneous distinct creates finish at exactly 20', async () => {
     const userId = fixtureUsers.race18._id;
-    const gameSlug = 'eighteen-race';
+    const gameSlug = 'ba-vanguard';
     await seedSlots(userId, gameSlug, 18, 'at-cap');
     const token = tokens.race18;
     const concurrency = 24;
@@ -516,7 +516,7 @@ if (process.argv.includes('--worker')) {
 
   acceptance('same-key concurrent updates all succeed and converge on one stable slot identity', async () => {
     const userId = fixtureUsers.samekey._id;
-    const gameSlug = 'same-key-race';
+    const gameSlug = 'company-report';
     const concurrency = 20;
     const responses = await Promise.all(Array.from({ length: concurrency }, (_, index) => {
       const worker = workerServers[index % workerServers.length];
@@ -538,7 +538,7 @@ if (process.argv.includes('--worker')) {
 
   acceptance('a full game still permits an existing-slot update, then delete frees one slot for retry', async () => {
     const userId = fixtureUsers.primary._id;
-    const gameSlug = 'nineteen-race';
+    const gameSlug = 'dual-academy-tcg';
     const existing = await GameSaveSlot.findOne({ userId, gameSlug, slotKey: 'at-cap-00' }).lean();
     assert.ok(existing);
     const update = await requestMain(savePath(gameSlug, existing.slotKey), {
@@ -563,7 +563,7 @@ if (process.argv.includes('--worker')) {
   acceptance('21 legacy slots remain readable, allow update/delete, block new slots, and initialize a missing marker once', async () => {
     const user = fixtureUsers.legacy;
     const userId = user._id;
-    const gameSlug = 'legacy-over-cap';
+    const gameSlug = 'school-simulator';
     await seedSlots(userId, gameSlug, 21, 'legacy');
     await User.collection.updateOne({ _id: userId }, { $unset: { gameSaveMutationVersion: '' } });
     assert.equal(Object.hasOwn(await User.collection.findOne({ _id: userId }), 'gameSaveMutationVersion'), false);
@@ -597,7 +597,7 @@ if (process.argv.includes('--worker')) {
 
   acceptance('a concurrent create and delete stays within the quota and allows either serial order', async () => {
     const userId = fixtureUsers.createDelete._id;
-    const gameSlug = 'create-delete-race';
+    const gameSlug = 'schale-idle-rpg';
     await seedSlots(userId, gameSlug, 20, 'full');
     const victim = await GameSaveSlot.findOne({ userId, gameSlug, slotKey: 'full-00' }).lean();
     const [create, deletion] = await Promise.all([
@@ -621,11 +621,11 @@ if (process.argv.includes('--worker')) {
   acceptance('quota and slot visibility are isolated by account and game, with owner-scoped detail reads', async () => {
     const ownerId = fixtureUsers.primary._id;
     const otherId = fixtureUsers.isolation._id;
-    const gameSlug = 'isolation-game';
+    const gameSlug = 'rail3d-sim';
     await seedSlots(ownerId, gameSlug, 20, 'owner');
-    const otherGame = await requestMain(savePath('different-game', 'one'), {
+    const otherGame = await requestMain(savePath('tonkatsu-teacher', 'one'), {
       method: 'PUT',
-      body: makeSaveBody('different-game'),
+      body: makeSaveBody('tonkatsu-teacher'),
     });
     assert.equal(otherGame.status, 200, 'A different game receives its own 20-slot allowance.');
     const otherAccount = await requestMain(savePath(gameSlug, 'other-account'), {
@@ -635,7 +635,7 @@ if (process.argv.includes('--worker')) {
     });
     assert.equal(otherAccount.status, 200, 'A different account receives an independent allowance.');
     assert.equal(await slotCount(ownerId, gameSlug), 20);
-    assert.equal(await slotCount(ownerId, 'different-game'), 1);
+    assert.equal(await slotCount(ownerId, 'tonkatsu-teacher'), 1);
     assert.equal(await slotCount(otherId, gameSlug), 1);
     const ownerCannotReadOther = await requestMain(`/game-saves/${otherAccount.body.save.id}`);
     assert.equal(ownerCannotReadOther.status, 404);
@@ -647,7 +647,7 @@ if (process.argv.includes('--worker')) {
 
   acceptance('a non-transient MongoDB write error rolls back slot and marker, and a retry commits once', async () => {
     const userId = fixtureUsers.rollback._id;
-    const gameSlug = 'rollback-error';
+    const gameSlug = 'si-coding-sim';
     const beforeCount = await slotCount(userId, gameSlug);
     const beforeVersion = await readMutationVersion(userId);
     const response = await setFailCommand({ errorCode: 121 }, () => requestMain(savePath(gameSlug, 'retryable'), {
@@ -670,12 +670,12 @@ if (process.argv.includes('--worker')) {
 
   acceptance('a transient transaction error is retried to one committed slot and one marker increment', async () => {
     const userId = fixtureUsers.transient._id;
-    const gameSlug = 'transient-retry';
+    const gameSlug = 'racing-logos-demo';
     const beforeVersion = await readMutationVersion(userId);
     const response = await setFailCommand({ errorCode: 112, errorLabels: ['TransientTransactionError'] }, () => requestMain(savePath(gameSlug, 'retryable'), {
       token: tokens.transient,
       method: 'PUT',
-      body: makeSaveBody('transient-retry'),
+      body: makeSaveBody('racing-logos-demo'),
     }));
     assert.equal(response.status, 200);
     assert.equal(await slotCount(userId, gameSlug), 1);

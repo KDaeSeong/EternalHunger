@@ -273,7 +273,7 @@ export default function BalancePage() {
         <section className="balance-hero">
           <div>
             <p>Balance Lab</p>
-            <h1>밸런스 분석실</h1>
+            <h1 className="ui-page-title">밸런스 분석실</h1>
             <span>캐릭터, 팀, 행동 병목을 기록 기반으로 비교합니다.</span>
           </div>
           <div className="balance-actions">
@@ -281,7 +281,7 @@ export default function BalancePage() {
               {loading ? '갱신 중' : '새로고침'}
             </button>
             <Link href="/records">기록소</Link>
-            <Link href="/eternalhunger">시뮬레이션</Link>
+            <Link prefetch={false} href="/eternalhunger">시뮬레이션</Link>
           </div>
         </section>
 

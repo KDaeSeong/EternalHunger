@@ -161,7 +161,7 @@ export default function GamesPage() {
             <ul className="ui-list">
               {upcomingGames.map((game) => (
                 <li key={game.slug}>
-                  <Link href={gameDetailHref(game)} className="ui-list-row">
+                  <Link prefetch={false} href={gameDetailHref(game)} className="ui-list-row">
                     <span className="ui-list-row__main">
                       <strong>{safeText(game.title, game.slug)}</strong>
                       <span>{safeText(game.stageLabel || game.subtitle, '준비 중')}</span>

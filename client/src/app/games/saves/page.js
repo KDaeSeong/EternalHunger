@@ -297,7 +297,7 @@ function GameSavesContent() {
         <section className="games-hero game-saves-hero">
           <div>
             <p className="games-kicker">Saves</p>
-            <h1>게임 저장 슬롯</h1>
+            <h1 className="ui-page-title">게임 저장 슬롯</h1>
             <p>이식 게임들이 공통으로 사용할 계정 저장 슬롯입니다.</p>
           </div>
           <div className="games-hero-actions">

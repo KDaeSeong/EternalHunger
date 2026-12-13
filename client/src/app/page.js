@@ -196,7 +196,7 @@ export default function Home() {
             <h2 id="ui-hero-title">이터널 헝거</h2>
             <p>{gameTagline('eternal-hunger')}</p>
             <div className="ui-hero__actions">
-              <Link href="/eternalhunger" className="ui-button ui-hero__play">이터널 헝거 플레이</Link>
+              <Link prefetch={false} href="/eternalhunger" className="ui-button ui-hero__play">이터널 헝거 플레이</Link>
               {loggedIn ? (
                 <Link href="/characters" className="ui-button ui-hero__secondary">캐릭터 설정</Link>
               ) : (

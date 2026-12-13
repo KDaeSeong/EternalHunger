@@ -6,6 +6,7 @@ const { TextDecoder } = require('node:util');
 const GameSaveSlot = require('../models/GameSaveSlot');
 const HungerWorkspaceUpload = require('../models/HungerWorkspaceUpload');
 const User = require('../models/User');
+const { isAllowedGameSlug, sendUnknownGame } = require('../utils/gameStoragePolicy');
 
 const router = express.Router();
 
@@ -342,6 +343,8 @@ router.put('/:gameSlug/:slotKey', async (req, res) => {
     if (!gameSlug || !slotKey) {
       return res.status(400).json({ error: '게임과 슬롯 키가 올바르지 않습니다.' });
     }
+    // The per-game slot cap only bounds storage when the slug is a real game.
+    if (!(await isAllowedGameSlug(gameSlug))) return sendUnknownGame(res);
 
     const payload = req.body?.payload ?? {};
     const payloadBytes = getJsonBytes(payload);

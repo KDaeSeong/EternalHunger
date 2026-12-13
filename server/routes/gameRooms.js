@@ -5,6 +5,7 @@ const { verifyToken } = require('../middleware/authMiddleware');
 const GamePlayRecord = require('../models/GamePlayRecord');
 const GameRoom = require('../models/GameRoom');
 const { publicDisplayName } = require('../utils/publicIdentity');
+const { guardRoomCreate } = require('../utils/gameStoragePolicy');
 
 const router = express.Router();
 
@@ -247,6 +248,7 @@ router.post('/', verifyToken, async (req, res) => {
     const state = normalizeObject(req.body?.state);
     const stateBytes = assertStateSize(res, state);
     if (stateBytes == null) return;
+    if (!(await guardRoomCreate(res, { userId, gameSlug, GameRoom }))) return;
 
     const maxPlayers = Math.min(64, Math.max(1, toPositiveInt(req.body?.maxPlayers, 4)));
     const now = new Date();
@@ -502,22 +504,43 @@ router.post('/:id/records', verifyToken, async (req, res) => {
       };
     });
 
-    const created = await GamePlayRecord.insertMany(records);
-    room.status = room.status === 'closed' ? room.status : 'finished';
-    if (!room.endedAt) room.endedAt = now;
-    room.result = {
-      ...baseSummary,
-      recordIds: created.map((row) => normalizeId(row)),
-      recordedAt: now.toISOString(),
-    };
-    room.recordedAt = now;
-    room.recordedBy = userId;
-    room.recordCount = created.length;
-    room.lastActivityAt = now;
-    await room.save();
+    // The claim, player records, and final room state commit together.
+    const recordsCreated = await GameRoom.db.transaction(async (session) => {
+      const claimed = await GameRoom.findOneAndUpdate(
+        { _id: room._id, hostId: userId, recordedAt: null, ...(room.updatedAt ? { updatedAt: room.updatedAt } : {}) },
+        { $set: { recordedAt: now, recordedBy: userId } },
+        { new: true, session },
+      );
+      if (!claimed) return null;
+
+      const created = await GamePlayRecord.insertMany(records, { session });
+      const updated = await GameRoom.updateOne(
+        { _id: claimed._id, recordedAt: now },
+        { $set: {
+          status: claimed.status === 'closed' ? 'closed' : 'finished',
+          endedAt: claimed.endedAt || now,
+          result: {
+            ...baseSummary,
+            recordIds: created.map((row) => normalizeId(row)),
+            recordedAt: now.toISOString(),
+          },
+          recordCount: created.length,
+          lastActivityAt: now,
+        } },
+        { session },
+      );
+      if (updated.matchedCount !== 1) throw new Error('Game room record claim was lost before finalization');
+      return created.length;
+    });
 
     const mapped = await serializeFreshRoom(room._id, req, { includeState: true });
-    res.status(201).json({ message: '방 결과를 기록했습니다.', recordsCreated: created.length, room: mapped });
+    if (recordsCreated === null) {
+      const error = mapped?.recordedAt
+        ? '이미 결과가 기록된 방입니다.'
+        : '방 상태가 바뀌었습니다. 변경 사항을 확인하고 다시 시도해주세요.';
+      return res.status(409).json({ error, room: mapped });
+    }
+    res.status(201).json({ message: '방 결과를 기록했습니다.', recordsCreated, room: mapped });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: '방 결과 기록에 실패했습니다.' });

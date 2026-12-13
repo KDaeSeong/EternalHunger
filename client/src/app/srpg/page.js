@@ -56,7 +56,7 @@ export default function SrpgHubPage() {
         <section className="games-hero">
           <div>
             <p className="games-kicker">SRPG</p>
-            <h1>SRPG 허브</h1>
+            <h1 className="ui-page-title">SRPG 허브</h1>
             <p>그리드 전투, 미션, 상점, 성장 루프를 별도 전술 게임 영역으로 분리합니다.</p>
           </div>
           <div className="games-hero-actions">

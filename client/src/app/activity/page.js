@@ -210,7 +210,7 @@ export default function ActivityPage() {
         <section className="activity-hero">
           <div>
             <p className="activity-kicker">Community Feed</p>
-            <h1>활동 피드</h1>
+            <h1 className="ui-page-title">활동 피드</h1>
             <p>게시글, 댓글, 스무고개 진행 상황을 시간순으로 모아 봅니다.</p>
           </div>
           <div className="activity-actions">
