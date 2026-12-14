@@ -1,9 +1,10 @@
-import { areEquipmentWeaponTypesCompatible, normalizeWeaponType } from '../../../utils/equipmentCatalog.js';
+import { areEquipmentWeaponTypesCompatible, getEquipmentWeaponFamily, normalizeWeaponType } from '../../../utils/equipmentCatalog.js';
 import { getInvItemId, inferEquipSlot, inferItemCategory } from './inventoryRules.js';
 import { getCraftRecipeTerms } from './gearRecipeGuardRuntime.js';
 import { getActorEquipmentTier } from './growthEquipmentRuntime.js';
 
 const slots = ['weapon', 'head', 'clothes', 'arm', 'shoes'];
+const lateTiers = [['legend', 5], ['transcend', 6]];
 const keyOf = (item) => String(item?.itemKey || item?.externalId || item?._id || '').trim();
 const lockedCatalogs = new WeakMap();
 
@@ -47,7 +48,20 @@ function lockedCatalogFacts(items) {
   // ID is the final tie-breaker. Order each immutable group once so stable
   // scoring can preserve the same slot / ID order without repeating collation.
   for (const rows of bySlotTier.values()) rows.sort(compareTargetId);
-  const facts = { termsByItem, byKey, bySlotTier };
+  // Only catalogue rows are shared. Index each weapon family once so
+  // matching a loadout never has to normalize every weapon on every action.
+  const byFamily = new Map();
+  for (const [, tier] of lateTiers) {
+    const groups = new Map();
+    const weapons = bySlotTier.get('weapon:' + tier) || [];
+    const families = weapons.map(item => getEquipmentWeaponFamily(item.weaponType));
+    for (const family of new Set(families)) {
+      if (family) groups.set(family, weapons.filter((_, i) => !families[i] || families[i] === family));
+    }
+    groups.set('', weapons.filter((_, i) => !families[i]));
+    byFamily.set(tier, groups);
+  }
+  const facts = { termsByItem, byKey, bySlotTier, byFamily };
   lockedCatalogs.set(items, facts);
   return facts;
 }
@@ -107,16 +121,21 @@ export function getLateGrowthDecision(actor, items, { authoredOnly = false, incl
   const { quantities, tiers } = providedInventoryFacts || inventoryFacts(actor, inventory);
   // Planning's quantity index also retains invalid/zero rows with quantity 0.
   // Such an entry is not ownership and cannot fulfill an authored target.
-  const owned = new Set([...quantities].filter(([, qty]) => qty > 0).map(([id]) => id));
+  const owns = id => quantities.get(String(id)) > 0;
   const weapon = normalizeWeaponType(actor.weaponType || '');
-  const requestedKeys = new Set(), automaticGroups = new Set();
-  for (const slot of slots) for (const [group, tier] of [['legend', 5], ['transcend', 6]]) {
-    const requested = String(actor.goalLoadouts?.[group]?.[`${slot}Key`] || '').trim();
-    if (requested) requestedKeys.add(requested);
-    else if (!authoredOnly && tiers[slot] < tier) automaticGroups.add(`${slot}:${tier}`);
-  }
-  if (!requestedKeys.size && !automaticGroups.size) return { targets: [], issues: [], authoredTargets: [] };
   const preparedCatalog = lockedCatalogFacts(items);
+  const family = preparedCatalog && getEquipmentWeaponFamily(weapon);
+  // Mutable catalogues still need the full alias scan, including collisions.
+  const requestedKeys = preparedCatalog ? null : new Set();
+  const automaticGroups = preparedCatalog ? null : new Set();
+  if (!preparedCatalog) {
+    for (const slot of slots) for (const [group, tier] of lateTiers) {
+      const requested = String(actor.goalLoadouts?.[group]?.[slot + 'Key'] || '').trim();
+      if (requested) requestedKeys.add(requested);
+      else if (!authoredOnly && tiers[slot] < tier) automaticGroups.add(slot + ':' + tier);
+    }
+    if (!requestedKeys.size && !automaticGroups.size) return { targets: [], issues: [], authoredTargets: [] };
+  }
   const { termsByItem, byKey, bySlotTier } = preparedCatalog
     || { termsByItem: new Map(), byKey: new Map(), bySlotTier: new Map() };
   const catalogLength = items.length;
@@ -158,7 +177,7 @@ export function getLateGrowthDecision(actor, items, { authoredOnly = false, incl
   }
   for (const slot of slots) {
     const currentTier = tiers[slot];
-    for (const [group, tier] of [['legend', 5], ['transcend', 6]]) {
+    for (const [group, tier] of lateTiers) {
       const requested = String(actor.goalLoadouts?.[group]?.[`${slot}Key`] || '').trim();
       if (requested) {
         const row = byKey.get(requested);
@@ -167,16 +186,17 @@ export function getLateGrowthDecision(actor, items, { authoredOnly = false, incl
           issues.push({ slot, tier, key: requested, reason: 'invalid_target' });
         } else {
           const acquired = actor._lateAcquiredItemIds?.[group]?.[slot] === String(target._id);
-          if (includeAcquired || (!owned.has(String(target._id)) && !acquired)) {
+          if (includeAcquired || (!owns(target._id) && !acquired)) {
             addTarget(target, true, tier, termsByItem.get(target).ingredients);
           }
         }
       } else if (!authoredOnly && currentTier < tier) {
-        const choices = bySlotTier.get(`${slot}:${tier}`);
+        const families = slot === 'weapon' && family && preparedCatalog.byFamily.get(tier);
+        const choices = families ? families.get(family) || families.get('') : bySlotTier.get(slot + ':' + tier);
         if (!choices) continue;
         if (!preparedCatalog) choices.sort(compareTargetId);
         for (const target of choices) {
-          if (!compatibleWeapon(target, slot) || owned.has(String(target._id))) continue;
+          if (owns(target._id) || (!preparedCatalog && !compatibleWeapon(target, slot))) continue;
           // Custom recipes may legitimately skip a tier. An under-equipped
           // actor only attempts such an upgrade when its real inputs are owned.
           if (currentTier >= 4 || termsByItem.get(target).ingredients

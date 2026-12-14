@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderToReadableStream, renderToStaticMarkup } from 'react-dom/server';
 import nextImageModule from 'next/image.js';
 import postcss from 'postcss';
 import ts from 'typescript';
@@ -143,7 +143,9 @@ const tabProps = {
   research: { unlocked: true, completed: 1, total: 2 }, civics: { completed: 1, total: 2 },
   tribe: { population: 6 }, currentDifficulty: { label: '보통' }, showDeveloperTools: false,
 };
-const tabsHtml = renderToStaticMarkup(React.createElement(FeatureTabs, tabProps));
+const tabsStream = await renderToReadableStream(React.createElement(FeatureTabs, tabProps));
+await tabsStream.allReady;
+const tabsHtml = await new Response(tabsStream).text();
 check('secondary founder tab renders the actual panel while primary order and developer gate remain intact', () => {
   const primary = tabsHtml.match(/class="primitive-primary-tabs"[\s\S]*?<\/div>/)?.[0] || '';
   assert.deepEqual([...primary.matchAll(/id="primitive-archive-tab-([^\"]+)"/g)].map((match) => match[1]),

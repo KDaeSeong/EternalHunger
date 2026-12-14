@@ -333,8 +333,22 @@ export function normalizeStatusEffectList(effects) {
 // Effects without a duration are persistent. An explicitly expired effect
 // must never confer stats, immunities, shields or action restrictions.
 export function getStoredActiveStatusEffects(character) {
-  return normalizeStatusEffectList(character?.activeEffects)
-    .filter((effect) => effect.remainingDuration == null || Number(effect.remainingDuration) > 0);
+  const input = character?.activeEffects;
+  if (!input || (Array.isArray(input) && input.length === 0)) return [];
+  return normalizeStatusEffectList(input).filter(isUnexpired);
+}
+
+function isUnexpired(effect) {
+  return effect.remainingDuration == null || Number(effect.remainingDuration) > 0;
+}
+
+// updateEffects already normalized this list. Only the current time segment
+// shares protections. A control effect may resume in the next segment.
+export function resolveTickProtections(character, normalizedEffects) {
+  const stored = normalizedEffects.filter(isUnexpired);
+  const protections = protectionNames(character, stored);
+  const suppressed = effect => protections.size > 0 && !!protectionReason(effect, protections);
+  return { active: protections.size ? stored.filter(effect => !suppressed(effect)) : stored, suppressed };
 }
 
 // Classification follows the user's supplied categories. Classifying a name
@@ -382,6 +396,7 @@ export function getStatusProtectionReason(character, effect, stored = getStoredA
 
 export function getActiveStatusEffects(character) {
   const stored = getStoredActiveStatusEffects(character);
+  if (!stored.length) return stored;
   const protections = protectionNames(character, stored);
   if (!protections.size) return stored;
   // Ignoring is not cleansing: retained effects keep ticking and can resume
@@ -472,9 +487,9 @@ export function makeCooldownRateEffect(name, amount = 0.25, duration = 2, source
 
 export function normalizeStatusEffect(effect) {
   if (!effect || typeof effect !== 'object') return null;
-  const meta = effectMetaByName(effect?.name);
   const next = { ...effect };
   next.name = canonicalizeEffectName(next.name);
+  const meta = EFFECT_META[next.name];
   next.category = String(next.category || meta?.category || '').trim();
   next.tags = Array.from(
     new Set([

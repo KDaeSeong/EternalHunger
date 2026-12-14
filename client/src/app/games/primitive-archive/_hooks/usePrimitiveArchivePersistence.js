@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { isValidRunState } from '../_lib/primitiveArchiveCheckpoint';
+import { decodeStoredRun, encodeStoredRun, isValidRunState } from '../_lib/primitiveArchiveCheckpoint';
 import {
   apiGet, apiPost, apiPut, captureAuthSession, clearApiGetCache, isCurrentAuthSession, updateStoredUser,
 } from '../../../../utils/api';
@@ -54,7 +54,7 @@ export default function usePrimitiveArchivePersistence({
         saveName: `Civilization Archive Day ${request.state.day}`,
         version: SAVE_VERSION,
         summary: summaryForState(request.state),
-        payload: { state: request.state },
+        payload: { state: encodeStoredRun(request.state) },
         lastPlayedAt: new Date().toISOString(),
       }, { timeoutMs: 15000 });
       if (!requestIsCurrent(request)) return;
@@ -92,7 +92,7 @@ export default function usePrimitiveArchivePersistence({
       }
       const detail = await apiGet(`/game-saves/${quickSave.id}`, { timeoutMs: 12000, deferSaveRevision: true });
       if (!requestIsCurrent(request)) return;
-      const raw = detail?.save?.payload?.state;
+      const raw = decodeStoredRun(detail?.save?.payload?.state);
       if (!isValidRunState(raw)
         || (detail.save.version && detail.save.version !== SAVE_VERSION)) {
         throw new Error('저장된 런의 형식이나 버전을 확인할 수 없습니다. 현재 진행은 유지됩니다.');
@@ -147,7 +147,7 @@ export default function usePrimitiveArchivePersistence({
         score: scoreState(snapshot),
         playTimeSec: getPlayTimeSec(snapshot),
         summary: summaryForState(snapshot),
-        payload: { state: snapshot },
+        payload: { state: encodeStoredRun(snapshot) },
       }, { timeoutMs: 15000 });
       if (!requestIsCurrent(request)) return;
       clearApiGetCache('/game-records');

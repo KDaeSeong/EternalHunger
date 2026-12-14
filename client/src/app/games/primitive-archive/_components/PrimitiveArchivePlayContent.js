@@ -662,18 +662,6 @@ export default function PrimitiveArchivePlayContent() {
     if (eraArrivalTimerRef.current) window.clearTimeout(eraArrivalTimerRef.current);
   }, []);
 
-  useEffect(() => {
-    if (!guidanceFocus) return;
-    const element = document.getElementById(guidanceFocus.elementId);
-    const featurePanel = document.getElementById('primitive-archive-feature-panel');
-    if (!element || !featurePanel?.contains(element)) return;
-    for (let parent = element; parent && parent !== featurePanel; parent = parent.parentElement) {
-      if (parent.tagName === 'DETAILS') parent.open = true;
-    }
-    element.focus({ preventScroll: true });
-    element.scrollIntoView({ block: 'nearest' });
-  }, [guidanceFocus]);
-
   // The save menu and the other-screens menu are native <details>; close them on an
   // outside press or Escape so an open menu never sits over the play area.
   useEffect(() => {
@@ -1653,6 +1641,7 @@ export default function PrimitiveArchivePlayContent() {
         adjustNationalTribeJob={adjustNationalTribeJob}
         changeNationalTribeWorkPolicy={changeNationalTribeWorkPolicy}
         activeTabId={activeTabId}
+        guidanceFocus={guidanceFocus}
         actor={actor}
         actorId={actorId}
         actionFeedback={resultPresentation}

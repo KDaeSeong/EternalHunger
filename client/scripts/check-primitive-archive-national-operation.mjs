@@ -25,8 +25,24 @@ const nextImage = require('next/image');
 const imageKey = '__nationalOperationImage';
 const previousImage = globalThis[imageKey];
 globalThis[imageKey] = nextImage.default || nextImage;
+// Resolve lazy component identities for direct JSX traversal without using React internals.
+const reactUrl = pathToFileURL(require.resolve('react')).href;
+const tabReact = `data:text/javascript,${encodeURIComponent(`
+  import { lazy as reactLazy } from '${reactUrl}';
+  export * from '${reactUrl}';
+  export const panels = new Map();
+  export const pending = [];
+  export function lazy(load) {
+    const panel = reactLazy(load);
+    pending.push(load().then(module => panels.set(panel, module.default)));
+    return panel;
+  }
+`)}`;
 const loader = registerHooks({
   resolve(specifier, context, next) {
+    if (specifier === 'react' && context.parentURL?.endsWith('/PrimitiveArchiveFeatureTabs.js')) {
+      return { url: tabReact, shortCircuit: true };
+    }
     if (specifier === 'next/image') return { url: `data:text/javascript,export default globalThis.${imageKey};`, shortCircuit: true };
     if (specifier.startsWith('next/')) return { url: pathToFileURL(require.resolve(specifier)).href, shortCircuit: true };
     return next(specifier, context);
@@ -48,6 +64,8 @@ const { default: Tribe } = await import(new URL('_components/PrimitiveArchiveTri
 const { default: Tabs } = await import(new URL('_components/PrimitiveArchiveFeatureTabs.js', base));
 const { default: WorldMap } = await import(new URL('_components/PrimitiveArchiveWorldMap.js', base));
 const { GameControlButton } = await import('../src/app/games/_components/GamePlayPrimitives.js');
+const { panels, pending } = await import(tabReact);
+await Promise.all(pending);
 const playSource = componentSource(new URL('_components/PrimitiveArchivePlayContent.js', base));
 const checkpointSource = readFileSync(new URL('_hooks/usePrimitiveArchiveCheckpoint.js', base), 'utf8');
 const clone = value => structuredClone(value);
@@ -279,7 +297,7 @@ try {
     assert.ok(target);
     const tabs = Tabs({ ...props, activeTabId: 'tribe', archiveReport: { grade: '' },
       research: { unlocked: false }, civics: {}, inventoryRows: [], currentDifficulty: { label: '' }, setActiveTabId() {} });
-    const routed = nodes(tabs, node => node.type === Tribe)[0];
+    const routed = nodes(tabs, node => (panels.get(node.type) || node.type) === Tribe)[0];
     assert.ok(routed, 'Actual feature routing exposes the real Tribe component.');
     assert.equal(routed.props.selectNationalProject, view.selectNationalProject);
     const tree = Tribe(routed.props);
@@ -314,7 +332,7 @@ try {
     const tabs = Tabs({ ...tribeProps(view), activeTabId: 'map', archiveReport: { grade: '' },
       research: { unlocked: false }, civics: {}, inventoryRows: [], currentDifficulty: { label: '' },
       outpost, onConfigureOutpost: view.configureAnnualOutpost });
-    const map = nodes(tabs, node => node.type === WorldMap)[0];
+    const map = nodes(tabs, node => (panels.get(node.type) || node.type) === WorldMap)[0];
     assert.equal(map.props.annualMode, true);
     assert.equal(map.props.outpost, outpost);
     map.props.onConfigureOutpost(request);

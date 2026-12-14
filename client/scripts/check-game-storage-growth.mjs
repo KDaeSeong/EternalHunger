@@ -82,10 +82,15 @@ async function scenario(slug, engine) {
       engineVersion: engine.ENGINE_VERSION, state: engine.serializeDuelState(s) });
     return { initial: engine.createDuelState(), save: s => ({ ...record(s), cardCatalog: FALLBACK_TCG_CARDS }), record };
   }
+  if (slug === 'primitive-archive') {
+    const { encodeStoredRun } = await game('primitive-archive/_lib/primitiveArchiveCheckpoint.js');
+    const save = state => ({ state: encodeStoredRun(state) });
+    return { initial: engine.createNewState(opts), save, record: state => save(engine.normalizeState(state)) };
+  }
   const serialize = slug === 'kivotos-autochess' ? (await game('kivotos-autochess/_lib/autochessSave.js')).serializeState
     : engine.serializeState || (state => state);
   const save = s => ({ state: serialize(s), ...(slug === 'company-report' ? { guidanceLevel: 'outsider' } : {}) });
-  return { initial: engine.createNewState(opts), save, record: slug === 'primitive-archive' ? s => ({ state: engine.normalizeState(s) }) : save };
+  return { initial: engine.createNewState(opts), save, record: save };
 }
 
 function objectCount(root) {

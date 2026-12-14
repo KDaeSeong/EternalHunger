@@ -16,7 +16,11 @@ export function getEquipmentHealthBonus(actor) {
 }
 
 export function getEquipmentMaxHpAtBase(actor, baseMax) {
-  const total = Number(baseMax) + getEquipmentHealthBonus(actor);
+  return maxHpWithBonus(baseMax, getEquipmentHealthBonus(actor));
+}
+
+function maxHpWithBonus(baseMax, bonus) {
+  const total = Number(baseMax) + bonus;
   return Number.isFinite(total) ? Math.max(1, round(total)) : NaN;
 }
 
@@ -27,7 +31,7 @@ export function synchronizeEquipmentHealth(actor) {
   const bonus = getEquipmentHealthBonus(actor);
   if (!bonus && !previousBonus) return actor;
   const baseMax = Math.max(1, previousMax - previousBonus);
-  const nextMax = getEquipmentMaxHpAtBase(actor, baseMax);
+  const nextMax = maxHpWithBonus(baseMax, bonus);
   if (!Number.isFinite(nextMax)) return actor;
   const delta = nextMax - previousMax;
   actor.maxHp = nextMax;

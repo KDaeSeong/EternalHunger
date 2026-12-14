@@ -93,12 +93,14 @@ function polygonPoints(points) {
     .join(' ');
 }
 
-// Coverage is render-only and built once. The simulation's area geometry and
-// marker-placement polygons remain separate from this native-image stencil.
-const LUMIA_REFERENCE_ALERT_POINTS = Object.freeze(Object.fromEntries(
-  Object.entries(LUMIA_REFERENCE_ALERT_COVERAGE_POLYGONS)
-    .map(([id, polygon]) => [id, polygonPoints(polygon)])
-));
+// Resolve only zones actually shown as forbidden, sharing the SVG text between
+// the inline map, the expanded map and replays. No network request while playing.
+const referenceAlertPoints = Object.create(null);
+function getReferenceAlertPoints(zoneId) {
+  const id = referenceGeometryId(zoneId);
+  if (!Object.hasOwn(LUMIA_REFERENCE_ALERT_COVERAGE_POLYGONS, id)) return null;
+  return referenceAlertPoints[id] ??= polygonPoints(LUMIA_REFERENCE_ALERT_COVERAGE_POLYGONS[id]);
+}
 
 function shrinkPolygon(points, center, ratio = 0.6) {
   const cx = Number(center?.x);
@@ -237,8 +239,7 @@ export default function SimulationMinimapCanvas({
   const forbiddenZonePolygonRows = useMemo(() => Object.entries(displayedZonePolygons).map(([id, polygon]) => ({
     id,
     zoneName: String(getZoneName?.(id) || id),
-    points: (!customGeometry && LUMIA_REFERENCE_ALERT_POINTS[referenceGeometryId(id)])
-      || polygonPoints(customGeometry ? shrinkPolygon(polygon, positions?.[id], 0.82) : polygon),
+    points: polygonPoints(customGeometry ? shrinkPolygon(polygon, positions?.[id], 0.82) : polygon),
   })), [customGeometry, displayedZonePolygons, getZoneName, positions]);
   const renderedPassages = useMemo(() => [
     ...passageSegments.map((segment) => ({
@@ -407,7 +408,7 @@ export default function SimulationMinimapCanvas({
           )) : activeForbiddenPolygons.length ? <>
             <defs><clipPath id={restrictedClipId}>
               {activeForbiddenPolygons.map(row => <polygon key={`area-${row.id}`} data-zone-id={row.id}
-                points={row.points} className="minimap-zone-area forbidden"><title>{row.zoneName}</title></polygon>)}
+                points={getReferenceAlertPoints(row.id) ?? row.points} className="minimap-zone-area forbidden"><title>{row.zoneName}</title></polygon>)}
             </clipPath></defs>
             <image className="minimap-reference-map minimap-restricted-map" data-native-forbidden-image="true"
               href={LUMIA_MINIMAP_REFERENCE_IMAGE.src}

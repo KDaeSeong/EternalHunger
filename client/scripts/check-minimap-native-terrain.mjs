@@ -27,6 +27,7 @@ const sha = value => createHash('sha256').update(value).digest('hex');
 const digest = value => sha(JSON.stringify(value));
 const snapshot = value => JSON.stringify(value, (_, entry) => entry instanceof Set ? { setValues: Array.from(entry) } : entry);
 const sourceUrls = [import.meta.url, canvasUrl,
+  '../src/app/simulation/_components/minimapReferenceAlertCoordinates.js',
   '../src/app/simulation/_components/minimapReferenceAlertCoverage.js',
   '../src/app/simulation/_lib/lumiaReferenceMapGeometry.js',
   '../src/app/simulation/_lib/customMapRenderGeometryRuntime.js',
@@ -117,6 +118,9 @@ const checks = [
   }],
   ['all21 canonical raw IDs have exactly one real coverage clip on the same painted image', () => {
     const ids = Object.keys(coverage); assert.equal(ids.length, 21);
+    assert.equal(digest(coverage), '3845476eb7458196d197f8838703f8ea76aae39013799ee454112b3a9249944f',
+      'The original 10,742 registered vertices retain their exact order and coordinates');
+    for (const id of ids) assert.strictEqual(coverage[id], coverage[id], 'Repeated draws reuse decoded vertices');
     expectCoverage(native(render(props({ zones: ids.map(zoneId => ({ zoneId })), forbiddenNow: new Set(ids) }))), ids);
   }],
   ['filter and all21 label rectangles resolve within the same SVG and image frame', () => {

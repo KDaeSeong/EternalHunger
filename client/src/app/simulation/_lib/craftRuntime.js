@@ -9,6 +9,7 @@ import {
   canReceiveItem,
   inferEquipSlot,
   inferItemCategory,
+  indexInventoryQuantities,
   invQty,
 } from './inventoryRules';
 import {
@@ -17,7 +18,7 @@ import {
 } from './perkRuntime';
 import { getInvItemId, hasSpecialInventoryTag } from './inventoryItemRules.js';
 import { markGrowthComponent } from './growthPlanRuntime';
-import { getCraftRecipeTerms } from './gearRecipeGuardRuntime.js';
+import { getCraftRecipeTerms, getPreparedIngredients } from './gearRecipeGuardRuntime.js';
 import { prepareCraftTransaction } from './craftTransactionRuntime.js';
 import { canCraftAlongsideGrowth } from './growthEquipmentRuntime.js';
 
@@ -135,13 +136,16 @@ export function buildCraftGoal(inventory, craftables, itemNameById, opts) {
   const goalWeightBonus = Math.max(0, perkNumber(perkFx.goalWeightPlus || 0));
   const craftBias = Math.max(0, perkNumber(perkFx.craftChancePlus || 0));
 
+  const quantities = indexInventoryQuantities(inventory);
   let best = null;
 
   for (const it of list) {
     const tier = Number(it?.tier || 1);
     if (tier > goalTier) continue;
 
-    const ings = compactIO(it?.recipe?.ingredients || []);
+    // A prepared recipe has the same compact ingredient totals. Preserve
+    // legacy partial rows for the preview when strict crafting rejects them.
+    const ings = getPreparedIngredients(it) ?? compactIO(it?.recipe?.ingredients || []);
     if (!ings.length) continue;
 
     let haveSlots = 0;
@@ -152,17 +156,11 @@ export function buildCraftGoal(inventory, craftables, itemNameById, opts) {
       const need = Math.max(1, Number(ing?.qty || 1));
       if (!id) continue;
 
-      const haveQty = invQty(inventory, id);
+      const haveQty = quantities.get(id) || 0;
       if (haveQty >= need) haveSlots += 1;
       else {
-        const nm = itemNameById?.[id] || '';
-        missing.push({
-          itemId: id,
-          need,
-          have: haveQty,
-          name: nm,
-          special: classifySpecialByName(nm),
-        });
+        missing.push({ itemId: id, need, have: haveQty });
+        if (missing.length > 3) break;
       }
     }
 
@@ -172,6 +170,10 @@ export function buildCraftGoal(inventory, craftables, itemNameById, opts) {
     if (haveSlots <= 0 && !isGoal) continue;
     if (missing.length > 3) continue;
 
+    for (const row of missing) {
+      row.name = itemNameById?.[row.itemId] || '';
+      row.special = classifySpecialByName(row.name);
+    }
     const ratio = haveSlots / Math.max(1, ings.length);
     let score = tier * 100 + ratio * (25 + craftBias * 6) - missing.length * 8;
 

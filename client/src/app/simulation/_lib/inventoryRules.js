@@ -371,6 +371,17 @@ export function addItemToInventory(inventory, item, itemId, qty, day, ruleset) {
   return list;
 }
 
+// Build once per synchronous decision. Keep explicit zero entries for the
+// planner without treating an invalid quantity as ownership.
+export function indexInventoryQuantities(inventory) {
+  const quantities = new Map();
+  for (const entry of Array.isArray(inventory) ? inventory : []) {
+    const id = getInvItemId(entry);
+    quantities.set(id, id ? (quantities.get(id) || 0) + ownedItemQuantity(entry) : 0);
+  }
+  return quantities;
+}
+
 export function invQty(inventory, itemId) {
   const id = String(itemId || '');
   if (!id) return 0;

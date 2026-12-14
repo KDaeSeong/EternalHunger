@@ -268,7 +268,7 @@ function EternalHungerSubnav({ pathname }) {
   );
 }
 
-export default function SiteHeader({ className = '' }) {
+export default function SiteHeader({ className = '', prefetch }) {
   const pathname = usePathname() || '/';
   const router = useRouter();
   const hydrated = useHydrated();
@@ -298,7 +298,7 @@ export default function SiteHeader({ className = '' }) {
     <>
       <header className={`site-header ${withSubnav ? 'site-header--with-subnav' : ''} ${className}`.trim()}>
         <div className="site-header__inner sh-bar" ref={drawerRootRef}>
-          <Link href="/" className="sh-logo" aria-label="케이의 게임개발소 홈">
+          <Link prefetch={prefetch} href="/" className="sh-logo" aria-label="케이의 게임개발소 홈">
             <span className="sh-logo-owner">케이의</span>
             <span className="sh-logo-name">게임개발소</span>
           </Link>
@@ -312,6 +312,7 @@ export default function SiteHeader({ className = '' }) {
               return (
                 <Link
                   key={section.key}
+                  prefetch={prefetch}
                   href={section.href}
                   className={`sh-nav-link ${active ? 'is-active' : ''}`}
                   aria-current={pathname === section.href ? 'page' : undefined}
@@ -323,7 +324,7 @@ export default function SiteHeader({ className = '' }) {
           </nav>
 
           <div className="sh-actions">
-            <Link href="/search" className="sh-icon-button" aria-label="검색" title="검색">
+            <Link prefetch={prefetch} href="/search" className="sh-icon-button" aria-label="검색" title="검색">
               <Search aria-hidden="true" size={19} strokeWidth={2.1} />
             </Link>
             {!hydrated ? (
@@ -331,6 +332,7 @@ export default function SiteHeader({ className = '' }) {
             ) : loggedIn ? (
               <>
                 <Link
+                  prefetch={prefetch}
                   href="/notifications"
                   className={`sh-icon-button ${unreadCount > 0 ? 'has-unread' : ''}`}
                   aria-label={unreadCount > 0 ? `알림 ${unreadCount}개 안 읽음` : '알림'}
@@ -343,8 +345,8 @@ export default function SiteHeader({ className = '' }) {
               </>
             ) : (
               <div className="sh-auth-links">
-                <Link href="/login" className="sh-button sh-button--quiet">로그인</Link>
-                <Link href="/signup" className="sh-button sh-button--primary">회원가입</Link>
+                <Link prefetch={prefetch} href="/login" className="sh-button sh-button--quiet">로그인</Link>
+                <Link prefetch={prefetch} href="/signup" className="sh-button sh-button--primary">회원가입</Link>
               </div>
             )}
             <button

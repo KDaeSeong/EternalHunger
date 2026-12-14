@@ -125,7 +125,7 @@ export default function GamePlayShell({
       onChangeCapture={handleGameSfxChangeCapture}
       onPointerDownCapture={handleGameSfxPointerDownCapture}
     >
-      <SiteHeader />
+      <SiteHeader prefetch={false} />
       <section className="games-page">
         <div className="games-play-chrome">
           <section className={

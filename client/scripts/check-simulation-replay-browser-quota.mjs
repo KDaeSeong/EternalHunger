@@ -43,8 +43,20 @@ async function createPage(url) {
   return page;
 }
 async function waitFor(page, predicate, label) { while (true) { remaining(label); if (await page.evaluate(predicate)) return; await sleep(500); } }
-async function clickText(page, text, label = text) { const clicked = await page.evaluate(`(() => { const nodes=[...document.querySelectorAll('button,[role="button"]')]; const node=nodes.find((n)=>!n.disabled && n.innerText.trim()==='${text.replaceAll("'", "\\'")}'); if(!node)return false; node.click(); return true; })()`); if (!clicked) throw new Error(`${label} 버튼을 찾지 못했거나 비활성입니다.`); }
-async function clickContains(page, text, label = text) { const clicked = await page.evaluate(`(() => { const nodes=[...document.querySelectorAll('button,[role="button"]')]; const node=nodes.find((n)=>!n.disabled && n.innerText.includes('${text.replaceAll("'", "\\'")}')); if(!node)return false; node.click(); return true; })()`); if (!clicked) throw new Error(`${label} 버튼을 찾지 못했거나 비활성입니다.`); }
+async function clickText(page, text, label = text) {
+  // SVG map controls can also have role="button" without HTMLElement.innerText.
+  const clicked = await page.evaluate(`(() => {
+    const expected = ${JSON.stringify(text)};
+    const target = [...document.querySelectorAll('button,[role="button"]')].find(node => {
+      if (!(node instanceof HTMLElement) || node.disabled || !node.getClientRects().length) return false;
+      return node.innerText.trim() === expected;
+    });
+    if (!target) return false;
+    target.click();
+    return true;
+  })()`);
+  if (!clicked) throw new Error(`${label} 버튼을 찾지 못했거나 비활성입니다.`);
+}
 async function waitText(page, text, label = text) { await waitFor(page, `Boolean(document.body?.innerText.includes('${text.replaceAll("'", "\\'")}'))`, label); }
 async function waitAnyText(page, texts, label) {
   await waitFor(page, `Boolean(document.body&&(${JSON.stringify(texts)}).some((text)=>document.body.innerText.includes(text)))`, label);
@@ -120,10 +132,15 @@ async function finishActualGame(page, label) {
 }
 async function changeOneDraftCondition(page) {
   const changed = await page.evaluate(`(()=>{
+    const settings = document.querySelector('details.simulation-match-settings');
+    const toggle = settings?.querySelector(':scope > summary');
+    const expand = settings && !settings.open;
+    if (expand) toggle?.click();
     const target=[...document.querySelectorAll('input[type="checkbox"]')].find((node)=>!node.disabled&&node.offsetParent!==null&&(node.closest('label')?.innerText||node.parentElement?.innerText||'').includes('캐릭터 스킬'));
     if(!target)throw Error('복사된 시작 조건에서 캐릭터 스킬 선택을 찾지 못했습니다.');
     const before=target.checked;
     target.click();
+    if (expand && settings.open) toggle?.click();
     return {kind:'characterSkills',before,after:target.checked};
   })()`);
   if (!changed || changed.before === changed.after) throw new Error(`조건 변경이 반영되지 않았습니다: ${JSON.stringify(changed)}`);

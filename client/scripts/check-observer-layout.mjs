@@ -15,7 +15,7 @@ const components = new Set([
 ].map((path) => new URL(path, import.meta.url).href));
 const cosmeticStylesUrl = new URL('../src/styles/PerkCosmetics.css', import.meta.url).href;
 registerHooks({ resolve(specifier, context, nextResolve) {
-  return nextResolve(['next/image', 'next/link'].includes(specifier) ? `${specifier}.js` : specifier, context);
+  return nextResolve(['next/image', 'next/link', 'next/dynamic'].includes(specifier) ? `${specifier}.js` : specifier, context);
 }, load(url, context, nextLoad) {
   // SSR checks retain real component markup; CSS has no executable Node module.
   if (url === cosmeticStylesUrl) return { format: 'module', shortCircuit: true, source: '' };
@@ -312,7 +312,7 @@ check('diagnostics and play controls scroll together without overlapping or cove
   const stage = React.Children.toArray(screen.props.children).find(child => child.type?.name === 'SimulationMainStage');
   assert.strictEqual(stage.props.observerPerformancePanel, panel);
   assert.match(readComponent('SimulationMainStage'), /<SimulationControlPanel\b[^>]*observerPerformancePanel=\{observerPerformancePanel\}/);
-  assert.match(readComponent('SimulationPageView'), /observerPerformancePanel=\{<SimulationObserverPerformancePanel\b/);
+  assert.match(readComponent('SimulationPageView'), /observerPerformancePanel=\{observerReportEnabled \? <SimulationObserverPerformancePanel\b/);
   assert.match(render({ evaluationMode: true, observerPerformancePanel: panel }),
     /<div class="control-panel">.*평가 시작.*<aside class="sim-observer-performance">성능 측정<\/aside><\/div>$/);
   assert.doesNotMatch(normal, /sim-observer-performance/);

@@ -201,7 +201,7 @@ export default function PrimitiveArchiveRunTab(props) {
         >
           {runEnded ? '런 보상 정산' : '런 정산·종료'}
         </GameControlButton>
-        <Link href="/myanime/primitive-archive">게임 상세</Link>
+        <Link prefetch={false} href="/myanime/primitive-archive">게임 상세</Link>
       </div>
 
       <p className="primitive-run-management__note" role="status">

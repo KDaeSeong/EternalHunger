@@ -332,7 +332,10 @@ const actualMergedWeaponReads = mergedWeaponReads;
 assert.equal(observedProgress.completedSlots, 5);
 assert.deepEqual(observedProgress.remaining,
   referenceRemainingTargets(observedProgressActor, progressCatalog, progressCatalog));
-assert.equal(actualMergedWeaponReads, 1,
-  'stable entry metadata must be merged at most once within one progress decision, not once per target');
+assert.equal(actualMergedWeaponReads, 0, 'unrelated low-tier inventory must not trigger a metadata merge');
+observedProgressEntry.itemId = 'progress-head';
+mergedWeaponReads = 0;
+assert.equal(getActorGrowthProgress(observedProgressActor, progressCatalog).completedSlots, 5);
+assert.equal(mergedWeaponReads, 1, 'a matching row must be merged exactly once per decision');
 console.log(JSON.stringify({ pass: true, fulfillmentParityCases, actualMergedWeaponReads,
   scope: 'call-local entry facts, original fulfillment reference, duplicate row overrides and fresh mutation; not a browser speed claim' }));

@@ -117,6 +117,65 @@ function sameCheckpointFingerprint(left, right) {
       && left.hashB === right.hashB;
 }
 
+// Only the history fields are packed. Identity, progress, eligibility and reward
+// inputs stay directly readable by the record service. The required log field
+// makes older readers reject a packed run instead of inventing missing history.
+const HISTORY_FORMAT = 'archive-history-v1';
+const MAX_HISTORY_CHARS = 1024 * 1024;
+const MAX_HISTORY_TOKENS = 128 * 1024;
+
+export function encodeStoredRun(state) {
+  if (!Array.isArray(state?.log) || !isRecord(state.founderHistory) || !isRecord(state.lineage)) return state;
+  const raw = JSON.stringify([state.log, state.founderHistory, state.lineage]);
+  if (raw.length < 8192 || raw.length > MAX_HISTORY_CHARS) return state;
+
+  // Day numbers, item counts and generation numbers vary inside otherwise
+  // identical lines. Reuse the intervening text, including repeated JSON keys.
+  const tokens = raw.match(/[0-9]+|[^0-9]+/g);
+  if (tokens.length > MAX_HISTORY_TOKENS) return state;
+  const index = new Map();
+  const refs = tokens.map(token => {
+    if (!index.has(token)) index.set(token, index.size);
+    return index.get(token);
+  });
+  const log = { format: HISTORY_FORMAT, fingerprint: fingerprintCheckpointSource(raw), parts: [...index.keys()], refs };
+  if (JSON.stringify(log).length + 16 >= raw.length) return state;
+  return { ...state, log, founderHistory: null, lineage: null };
+}
+
+export function decodeStoredRun(state) {
+  const pack = state?.log;
+  if (!isRecord(pack)) return state;
+  if (pack.format !== HISTORY_FORMAT || state.founderHistory !== null || state.lineage !== null
+    || !pack.fingerprint || !isValidCheckpointFingerprint(pack.fingerprint)
+    || pack.fingerprint.length > MAX_HISTORY_CHARS
+    || !Array.isArray(pack.refs) || pack.refs.length > MAX_HISTORY_TOKENS
+    || !Array.isArray(pack.parts) || pack.parts.length > pack.refs.length) return undefined;
+
+  // Bound the expanded text before allocating it, even for damaged references.
+  let length = 0;
+  let used = 0;
+  for (const ref of pack.refs) {
+    if (!Number.isInteger(ref) || ref < 0 || ref > used || ref >= pack.parts.length) return undefined;
+    if (ref === used) used++;
+    const part = pack.parts[ref];
+    if (typeof part !== 'string' || !part.length) return undefined;
+    length += part.length;
+    if (length > pack.fingerprint.length) return undefined;
+  }
+  if (used !== pack.parts.length || length !== pack.fingerprint.length) return undefined;
+  const raw = pack.refs.map(ref => pack.parts[ref]).join('');
+  if (!sameCheckpointFingerprint(fingerprintCheckpointSource(raw), pack.fingerprint)) return undefined;
+  try {
+    const fields = JSON.parse(raw);
+    if (!Array.isArray(fields) || fields.length !== 3 || !Array.isArray(fields[0])
+      || !isRecord(fields[1]) || !isRecord(fields[2])) return undefined;
+    return { ...state, log: fields[0], founderHistory: fields[1], lineage: fields[2] };
+  } catch {
+    return undefined;
+  }
+}
+
 function notifyLeaseStatus(onStatus, status, error = null) {
   try {
     onStatus?.(status, error);
@@ -374,6 +433,10 @@ function decodeCheckpoint(raw, ownerKey, schemaVersion, storageKey) {
       legacyFingerprintTracked: Object.hasOwn(envelope, 'legacyFingerprint'),
     });
   }
+  if (isRecord(envelope)) {
+    envelope.current = decodeStoredRun(envelope.current);
+    envelope.previous = decodeStoredRun(envelope.previous);
+  }
   if (!validateEnvelope(envelope, ownerKey, schemaVersion)) {
     return result('corrupt', { error: 'invalid-envelope', storageKey });
   }
@@ -413,7 +476,11 @@ function makeSavedAt(value) {
 
 function writeEnvelope(storage, ownerKey, envelope) {
   try {
-    storage.setItem(checkpointStorageKey(ownerKey), JSON.stringify(envelope));
+    storage.setItem(checkpointStorageKey(ownerKey), JSON.stringify({
+      ...envelope,
+      current: encodeStoredRun(envelope.current),
+      previous: encodeStoredRun(envelope.previous),
+    }));
     return true;
   } catch {
     return false;

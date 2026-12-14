@@ -46,29 +46,29 @@ function toNumber(value, fallback = 0) {
   return Number.isFinite(n) ? n : fallback;
 }
 
-function clampStat(key, value) {
-  const field = STAT_FIELD_BY_KEY[key] || {};
-  const min = field.min ?? 0;
-  const max = field.max ?? Infinity;
-  const n = toNumber(value, field.defaultValue ?? 0);
-  return Math.max(min, Math.min(max, n));
-}
+// Keep the field order and case fallback stable without rebuilding names
+// or rounding an already-normalized decimal through a string every tick.
+const statReaders = ER_STAT_FIELDS.map(field => ({ field, upper: field.key.toUpperCase() }));
+const statTemplate = { ...DEFAULT_ER_STATS };
 
 export function normalizeErStats(stats = {}, opts = {}) {
   const src = stats && typeof stats === 'object' ? stats : {};
 
-  const out = {};
-  for (const key of ER_STAT_KEYS) {
-    const explicit = src?.[key] ?? src?.[key.toUpperCase?.()];
-    const value = clampStat(key, explicit !== undefined ? explicit : DEFAULT_ER_STATS[key]);
-    if (opts.round !== false) {
-      const step = STAT_FIELD_BY_KEY[key]?.step ?? 1;
-      // Whole numbers need no decimal string allocation. Fractional values keep
-      // the existing toFixed semantics, including its rounding edge cases.
-      out[key] = step < 1 && !Number.isInteger(value) ? Number(value.toFixed(3)) : Math.round(value);
-    } else out[key] = value;
+  const out = { ...statTemplate };
+  const round = opts.round !== false;
+  for (const { field, upper } of statReaders) {
+    const { key, min, max, step, defaultValue } = field;
+    const explicit = src[key] ?? src[upper];
+    const raw = explicit !== undefined ? explicit : DEFAULT_ER_STATS[key];
+    const value = Math.max(min ?? 0, Math.min(max ?? Infinity, toNumber(raw, defaultValue)));
+    if (!round || Number.isInteger(value)) out[key] = value;
+    else if (step >= 1) out[key] = Math.round(value);
+    else {
+      const scaled = value * 1000;
+      out[key] = value < 1e6 && Number.isInteger(scaled) && scaled / 1000 === value
+        ? value : Number(value.toFixed(3));
+    }
   }
-
   return out;
 }
 

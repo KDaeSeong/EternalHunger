@@ -1,13 +1,17 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import { useEffect, useMemo, useState } from 'react';
 import GameActionIcon from '../../games/_components/GameActionIcon';
 import { RANDOM_PARTICIPANT_PRESET_ID } from '../_lib/participantPresetRuntime';
 import { validateCustomRosterDraft } from '../_lib/customRosterRuntime';
-import SimulationLocalCharacterEditor from './SimulationLocalCharacterEditor';
 import { getCharacterSkillDef } from '../_lib/characterSkillDefinitionRuntime';
 import { getGuestEquipmentGoalErrors } from '../_lib/guestEquipmentGoalRuntime';
+
+const SimulationLocalCharacterEditor = dynamic(() => import('./SimulationLocalCharacterEditor'), {
+  loading: () => <div className="simulation-roster-modal-backdrop" role="status">캐릭터 편집기를 불러오는 중…</div>,
+});
 
 function actorId(actor) {
   return String(actor?._id || actor?.id || actor?.name || '').trim();

@@ -6,7 +6,9 @@ const { buildActorGrowthPlan, refreshActorGrowthPlan } = await import('../src/ap
 const { getActorGrowthObservation } = await import('../src/app/simulation/_lib/growthObservationRuntime.js');
 const { getLateGrowthDecision, getLateGrowthTargets } = await import('../src/app/simulation/_lib/lateGrowthTargetRuntime.js');
 const { getActorEquipmentTier } = await import('../src/app/simulation/_lib/growthEquipmentRuntime.js');
-const { getCraftRecipeTerms } = await import('../src/app/simulation/_lib/gearRecipeGuardRuntime.js');
+const { buildCraftGoal } = await import('../src/app/simulation/_lib/craftRuntime.js');
+const { lockPreparedLateGrowthCatalog } = await import('../src/app/simulation/_lib/lateGrowthTargetRuntime.js');
+const { getCraftRecipeTerms, registerPreparedRecipes } = await import('../src/app/simulation/_lib/gearRecipeGuardRuntime.js');
 const { areEquipmentWeaponTypesCompatible, normalizeWeaponType } = await import('../src/utils/equipmentCatalog.js');
 const { getActorDimensionRiftId } = await import('../src/app/simulation/_lib/dimensionRiftSpaceRuntime.js');
 const { appendSimulationLog } = await import('../src/app/simulation/_lib/logActionRuntime.js');
@@ -135,8 +137,35 @@ check('equipment classification reads a material once instead of once per equipm
   assert.equal(nameReads, 1, 'The shared hot path must not infer each item slot five times.');
 });
 
+check('frozen goal candidates preserve compatibility, direct priorities and per-decision quantities', () => {
+  const make = (id, type) => ({ _id: id, itemKey: 'goal-' + id, type: 'weapon', weaponType: type,
+    equipSlot: 'weapon', tier: 5, recipe: { ingredients: [{ itemId: 'cloth', qty: '2' }, { itemId: 'cloth', qty: 1 }] } });
+  const fresh = [make('plain', ''), make('one', '권총'), make('two', '저격총'), make('three', '돌격소총')];
+  const prepared = lockPreparedLateGrowthCatalog(structuredClone(fresh));
+  registerPreparedRecipes(prepared);
+  const who = { inventory: [{ itemId: 'cloth', qty: '1' }, { itemId: 'cloth', qty: 2 },
+    { itemId: 'cloth', qty: 0 }, { itemId: 'cloth', qty: -1 }] };
+  for (const weaponType of ['', '기관총', '권총', '저격총', '활']) {
+    who.weaponType = weaponType;
+    for (const weaponKey of ['', 'goal-two', 'goal-one', 'missing']) {
+      who.goalLoadouts = { legend: { weaponKey } };
+      assert.deepEqual(getLateGrowthDecision(who, prepared), getLateGrowthDecision(who, fresh));
+    }
+  }
+  assert.deepEqual(buildCraftGoal(who.inventory, prepared, {}), buildCraftGoal(who.inventory, fresh, {}));
+  let reads = 0;
+  const stock = { itemId: 'cloth', get qty() { reads++; return 3; } };
+  assert.equal(buildCraftGoal([stock], prepared, {}).haveSlots, 1);
+  assert.ok(reads > 0 && reads <= 2, 'read quantity once per decision regardless of the number of recipes');
+  who.inventory[1].qty = 1;
+  assert.equal(buildCraftGoal(who.inventory, prepared, {}), null);
+  fresh[0].recipe.ingredients[0].qty = 1;
+  assert.equal(buildCraftGoal(who.inventory, fresh, {}).target, fresh[0]);
+  assert.equal(buildCraftGoal(who.inventory, prepared, {}), null);
+});
+
 check('single-pass stat normalization preserves rounding, aliases and independent returned objects', () => {
-  const values = [undefined, null, NaN, Infinity, -Infinity, -0, 0, -3, 1.23456, 1.0005, 1e21, '2.4995', '', false];
+  const values = [undefined, null, NaN, Infinity, -Infinity, -0, 0, -3, 1.23456, 1.0005, 1.125, 0.015, 0.003, 1.001, 0.4999999999, 999999.999, 1e21, '2.4995', '', false];
   for (const round of [undefined, false, true]) for (let index = 0; index < 100; index += 1) {
     const stats = Object.fromEntries(ER_STAT_KEYS.map((key, position) => [index % 2 ? key : key.toUpperCase(),
       values[(index + position) % values.length]]));

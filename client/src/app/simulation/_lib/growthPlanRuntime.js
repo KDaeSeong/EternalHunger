@@ -1,5 +1,5 @@
 import { getCraftRecipeTerms } from './gearRecipeGuardRuntime.js';
-import { canReceiveItem, getInvItemId, getInvRules, inferEquipSlot, inferItemCategory } from './inventoryRules';
+import { canReceiveItem, getInvItemId, getInvRules, indexInventoryQuantities, inferEquipSlot, inferItemCategory } from './inventoryRules';
 import { getFieldItemSourceZones, getFieldResourceQty } from './fieldResourceRuntime';
 import { bfsNextStepToAnyTarget } from './pathfindingRuntime';
 import { getLateGrowthDecision, getLateGrowthTargets } from './lateGrowthTargetRuntime.js';
@@ -14,19 +14,6 @@ const catalogCache = new WeakMap();
 function indexCatalog(items) {
   if (!catalogCache.has(items)) catalogCache.set(items, new Map(items.map((item) => [String(item._id), item])));
   return catalogCache.get(items);
-}
-
-function indexInventoryQuantities(inventory) {
-  const quantities = new Map();
-  for (const entry of inventory) {
-    const id = getInvItemId(entry);
-    if (!quantities.has(id)) quantities.set(id, 0);
-    if (!id) continue;
-    const raw = entry?.qty === undefined ? 1 : entry.qty;
-    const qty = typeof raw === 'number' || (typeof raw === 'string' && raw.trim()) ? Number(raw) : NaN;
-    if (Number.isSafeInteger(qty) && qty > 0) quantities.set(id, quantities.get(id) + qty);
-  }
-  return quantities;
 }
 
 export function isAuthoredOpeningGrowthTarget(actor, target, items = null) {
@@ -94,32 +81,35 @@ function getActorGrowthProgressWithQuantities(actor, items = [], providedInvento
   const inventoryQuantities = providedInventoryQuantities || indexInventoryQuantities(inventory);
   const usableWeapon = (item) => inferEquipSlot(item) !== 'weapon'
     || areEquipmentWeaponTypesCompatible(actor.weaponType, item.weaponType);
-  // One synchronous decision only: read changed identities, quantities and
-  // weapon overrides again on the next call. Rows with the same item ID may
-  // override catalogue metadata differently, so cache by row, not item ID.
+  // Check slot/ID eligibility first. Only a potential match needs the
+  // merged catalogue and inventory weapon metadata. Read each mutable row
+  // again next decision, including duplicate IDs with distinct overrides.
   const inventoryFacts = new Map();
-  const factsFor = (entry) => {
-    if (!inventoryFacts.has(entry)) {
-      const id = getInvItemId(entry);
-      inventoryFacts.set(entry, { id, usable: inventoryQuantities.get(id) > 0
-        && usableWeapon({ ...byId.get(id), ...entry }) });
-    }
-    return inventoryFacts.get(entry);
+  const fulfilled = (target) => {
+    if (!usableWeapon(target)) return false;
+    const id = String(target._id), slot = inferEquipSlot(target);
+    const authored = isAuthoredOpeningGrowthTarget(actor, target, items);
+    if (authored && actor._openingAcquiredItemIds?.[slot] === id) return true;
+    const fallback = !actor.goalLoadouts?.hero?.[slot + 'Key'] && actor._growthFallbackTargets?.[slot];
+    const tier = Number(target.tier);
+    return inventory.some((entry) => {
+      let facts = inventoryFacts.get(entry);
+      if (!facts) {
+        facts = { id: getInvItemId(entry) };
+        inventoryFacts.set(entry, facts);
+      }
+      if (facts.id !== id) {
+        if (entry?.craftComponent || (authored && fallback !== facts.id)) return false;
+        if (facts.slot === undefined) facts.slot = inferEquipSlot(entry);
+        if (facts.slot !== slot || !(fallback === facts.id && Number(entry.tier) >= tier
+          || !authored && Number(entry.tier || 0) > tier)) return false;
+      }
+      if (facts.usable === undefined) {
+        facts.usable = inventoryQuantities.get(facts.id) > 0 && usableWeapon({ ...byId.get(facts.id), ...entry });
+      }
+      return facts.usable;
+    });
   };
-  const fallbackFulfills = (entry, target) => {
-    const slot = inferEquipSlot(target);
-    return !actor.goalLoadouts?.hero?.[`${slot}Key`] && !entry.craftComponent
-      && inferEquipSlot(entry) === slot && Number(entry.tier) >= Number(target.tier)
-      && getInvItemId(entry) === actor._growthFallbackTargets?.[slot];
-  };
-  const fulfilled = (target) => usableWeapon(target) && ((isAuthoredOpeningGrowthTarget(actor, target, items)
-    && actor._openingAcquiredItemIds?.[inferEquipSlot(target)] === String(target._id)) || inventory.some((entry) => {
-    const facts = factsFor(entry);
-    return facts.usable && (facts.id === String(target._id)
-      || fallbackFulfills(entry, target)
-      || (!isAuthoredOpeningGrowthTarget(actor, target, items) && !entry.craftComponent
-        && inferEquipSlot(entry) === inferEquipSlot(target) && Number(entry.tier || 0) > Number(target.tier)));
-  }));
   const remaining = targets.filter((target) => !fulfilled(target));
   return { targets, remaining, completedSlots: targets.length - remaining.length, totalSlots: requested.length,
     targetIds: [...new Set(requested.map((row) => row.id))], goalIssues,

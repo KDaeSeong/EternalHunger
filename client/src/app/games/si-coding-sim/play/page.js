@@ -285,7 +285,7 @@ export default function SiCodingSimPlayPage() {
       <GameControlButton action="save" onClick={() => runPersistenceAction(saveRun)} disabled={!hydrated || busy === 'save'}>{busy === 'save' ? '저장 중...' : '저장'}</GameControlButton>
       <GameControlButton action="load" onClick={() => runPersistenceAction(loadRun)} disabled={!hydrated || busy === 'load'}>{busy === 'load' ? '불러오는 중...' : '불러오기'}</GameControlButton>
       <GameControlButton action="archive" onClick={() => runPersistenceAction(recordRun)} disabled={!hydrated || busy === 'record'}>{busy === 'record' ? '기록 중...' : '전적 기록'}</GameControlButton>
-      <Link className="game-control-button" data-game-sfx="nav" href="/myanime/si-coding-sim">
+      <Link prefetch={false} className="game-control-button" data-game-sfx="nav" href="/myanime/si-coding-sim">
         <GameActionIcon action="settings" label="상세" />
         <span className="game-action-button__label">상세</span>
       </Link>

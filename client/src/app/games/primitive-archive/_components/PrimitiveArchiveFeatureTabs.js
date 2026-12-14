@@ -1,14 +1,32 @@
+import { lazy, Suspense, useEffect } from 'react';
 import PrimitiveArchiveActionWorkspace from './PrimitiveArchiveActionWorkspace';
-import PrimitiveArchiveCampWorkspace from './PrimitiveArchiveCampWorkspace';
-import PrimitiveArchiveGrowthTab from './PrimitiveArchiveGrowthTab';
-import PrimitiveArchiveFoundersTab from './PrimitiveArchiveFoundersTab';
-import PrimitiveArchiveDeveloperTab from './PrimitiveArchiveDeveloperTab';
-import PrimitiveArchiveInventoryTab from './PrimitiveArchiveInventoryTab';
-import PrimitiveArchivePartyWorkspace from './PrimitiveArchivePartyWorkspace';
-import PrimitiveArchiveReportTab from './PrimitiveArchiveReportTab';
-import PrimitiveArchiveRunTab from './PrimitiveArchiveRunTab';
-import PrimitiveArchiveTribeTab from './PrimitiveArchiveTribeTab';
-import PrimitiveArchiveWorldMap from './PrimitiveArchiveWorldMap';
+
+const PrimitiveArchiveCampWorkspace = lazy(() => import('./PrimitiveArchiveCampWorkspace'));
+const PrimitiveArchiveGrowthTab = lazy(() => import('./PrimitiveArchiveGrowthTab'));
+const PrimitiveArchiveFoundersTab = lazy(() => import('./PrimitiveArchiveFoundersTab'));
+const PrimitiveArchiveDeveloperTab = lazy(() => import('./PrimitiveArchiveDeveloperTab'));
+const PrimitiveArchiveInventoryTab = lazy(() => import('./PrimitiveArchiveInventoryTab'));
+const PrimitiveArchivePartyWorkspace = lazy(() => import('./PrimitiveArchivePartyWorkspace'));
+const PrimitiveArchiveReportTab = lazy(() => import('./PrimitiveArchiveReportTab'));
+const PrimitiveArchiveRunTab = lazy(() => import('./PrimitiveArchiveRunTab'));
+const PrimitiveArchiveTribeTab = lazy(() => import('./PrimitiveArchiveTribeTab'));
+const PrimitiveArchiveWorldMap = lazy(() => import('./PrimitiveArchiveWorldMap'));
+
+// Apply shortcut focus after the selected tab has mounted, even on its first load.
+function ArchivePanel({ children, guidanceFocus }) {
+  useEffect(() => {
+    if (!guidanceFocus) return;
+    const element = document.getElementById(guidanceFocus.elementId);
+    const featurePanel = document.getElementById('primitive-archive-feature-panel');
+    if (!element || !featurePanel?.contains(element)) return;
+    for (let parent = element; parent && parent !== featurePanel; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS') parent.open = true;
+    }
+    element.focus({ preventScroll: true });
+    element.scrollIntoView({ block: 'nearest' });
+  }, [guidanceFocus]);
+  return children;
+}
 
 export default function PrimitiveArchiveFeatureTabs(props) {
   const {
@@ -186,7 +204,9 @@ export default function PrimitiveArchiveFeatureTabs(props) {
         aria-labelledby={`primitive-archive-tab-${activeTab.id}`}
         tabIndex={0}
       >
-        {activeTab.children}
+        <Suspense fallback={<p role="status">{activeTab.label} 화면을 불러오는 중입니다.</p>}>
+          <ArchivePanel guidanceFocus={props.guidanceFocus}>{activeTab.children}</ArchivePanel>
+        </Suspense>
       </div>
     </section>
   );

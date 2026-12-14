@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderToReadableStream, renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import './lib/register-simulation-modules.mjs';
 
@@ -93,6 +93,7 @@ const featureTabStubs = new Map([
   ['./PrimitiveArchiveWorldMap', 'map'],
   ['./PrimitiveArchiveFoundersTab', 'founders'],
 ]);
+const requestedTabs = new Set();
 const runTabStubs = new Map([
   ['next/link', `export default function Link(props) { return globalThis.__primitiveArchiveFocusReact.createElement('a', props); }`],
   ['../../_components/GamePlayPrimitives', primitiveUiStub],
@@ -102,6 +103,13 @@ const runTabStubs = new Map([
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (context.parentURL === featureTabsUrl && specifier.startsWith('./PrimitiveArchive')) {
+      const id = featureTabStubs.get(specifier) || {
+        './PrimitiveArchiveActionWorkspace': 'actions',
+        './PrimitiveArchiveRunTab': 'run',
+      }[specifier];
+      if (id) requestedTabs.add(id);
+    }
     if (context.parentURL === portraitUrl && specifier === 'next/image') {
       return { url: asDataModule(`export default function Image(props) { return globalThis.__primitiveArchiveFocusReact.createElement('img', props); }`), shortCircuit: true };
     }
@@ -150,9 +158,10 @@ const { default: PrimitiveArchiveTribeTab } = await import(tribeTabUrl);
 
 const checks = [];
 const failures = [];
-function check(name, run) {
+async function check(name, run) {
   try {
-    run();
+    const result = run();
+    if (result?.then) await result;
     checks.push(name);
     console.log(`PASS ${name}`);
   } catch (error) {
@@ -343,9 +352,11 @@ function tabProps(state, activeTabId) {
   };
 }
 
-function renderFeatureTabs(state, activeTabId) {
+async function renderFeatureTabs(state, activeTabId) {
   globalThis.__primitiveArchiveFocusButtons = [];
-  const html = renderToStaticMarkup(React.createElement(PrimitiveArchiveFeatureTabs, tabProps(state, activeTabId)));
+  const stream = await renderToReadableStream(React.createElement(PrimitiveArchiveFeatureTabs, tabProps(state, activeTabId)));
+  await stream.allReady;
+  const html = await new Response(stream).text();
   return { html, buttons: globalThis.__primitiveArchiveFocusButtons };
 }
 
@@ -456,12 +467,20 @@ check('loading and busy plans block navigation, while ended runs remain navigabl
   assert.doesNotMatch(renderFocus(ended).html, /disabled/);
 });
 
-check('actual feature navigation exposes three primary and eight collapsed secondary buttons with one linked current region for every screen', () => {
+await check('actual feature navigation exposes three primary and eight collapsed secondary buttons with one linked current region for every screen', async () => {
   const state = freshState('focus-tab-navigation');
+  assert.deepEqual([...requestedTabs], ['actions'], 'Only the initial workspace is imported on entry.');
+  const unauthorized = renderToStaticMarkup(React.createElement(PrimitiveArchiveFeatureTabs, {
+    ...tabProps(state, 'developer'), showDeveloperTools: false,
+  }));
+  assert.match(unauthorized, /primitive-basic-action-grid/);
+  assert.deepEqual([...requestedTabs], ['actions'], 'A hidden developer tab must not request code.');
   const tabIds = ['actions', 'map', 'party', 'camp', 'archive-report', 'growth', 'tribe', 'inventory', 'founders', 'developer', 'run'];
   const expectedLabels = ['행동', '지도', '파티', '캠프', '기록서', '발전', '부족', '장비', '창건자·전승', '개발자', '런 관리'];
   for (const activeTabId of tabIds) {
-    const rendered = renderFeatureTabs(state, activeTabId);
+    const rendered = await renderFeatureTabs(state, activeTabId);
+    assert.deepEqual([...requestedTabs], tabIds.slice(0, tabIds.indexOf(activeTabId) + 1),
+      'Only previously opened panels and the current selection may have been requested.');
     const { html } = rendered;
     const navHtml = html.match(/<nav aria-label="문명 아카이브 화면 선택">([\s\S]*?)<\/nav>/)?.[1];
     assert.ok(navHtml, 'The actual feature navigation must render.');
@@ -528,8 +547,8 @@ check('actual action-workspace JSX puts the latest result before technology list
   for (const openingTag of technologyLists) assert.doesNotMatch(openingTag, /\sopen(?:=|\s|>)/, 'Technology lists must start collapsed.');
 });
 
-check('secondary navigation names party and map directly without adding persistent tabs', () => {
-  const html = renderFeatureTabs(freshState('discoverable-party-map'), 'actions').html;
+await check('secondary navigation names party and map directly without adding persistent tabs', async () => {
+  const { html } = await renderFeatureTabs(freshState('discoverable-party-map'), 'actions');
   const menu = html.match(/<details class="primitive-secondary-navigation">[\s\S]*?<\/details>/)?.[0] || '';
   assert.ok(menu.includes('파티·지도 등'));
   assert.ok(menu.includes('primitive-archive-tab-map') && menu.includes('primitive-archive-tab-party'));

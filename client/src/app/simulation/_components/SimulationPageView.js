@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import SiteHeader from '../../../components/SiteHeader';
 import { useGameBgm } from '../../games/_components/GameBgmProvider';
@@ -16,12 +17,23 @@ import {
   getSimulationFeedbackPresentation,
 } from '../_lib/simulationFeedbackRuntime';
 import SimulationGameScreen from './SimulationGameScreen';
-import SimulationMarketPanel from './SimulationMarketPanel';
-import SimulationResultModal from './SimulationResultModal';
-import SimulationSurvivorBoard from './SimulationSurvivorBoard';
 import SimulationReplayHistory from './SimulationReplayHistory';
-import SimulationObserverPerformancePanel from './SimulationObserverPerformancePanel';
 import { observerMemoryEnabled } from './observerMemoryLifetime';
+
+// Keep the controls that open each panel available in the initial screen.
+// Mount the panel itself only on demand so a hidden panel never starts a download.
+const SimulationMarketPanel = dynamic(() => import('./SimulationMarketPanel'), {
+  loading: () => <aside className="market-panel" role="status">개발자 도구를 불러오는 중…</aside>,
+});
+const SimulationSurvivorBoard = dynamic(() => import('./SimulationSurvivorBoard'), {
+  loading: () => <aside className="survivor-board modal-open" role="status">참가자 정보를 불러오는 중…</aside>,
+});
+const SimulationResultModal = dynamic(() => import('./SimulationResultModal'), {
+  loading: () => <div className="result-modal-overlay" role="status">경기 결과를 불러오는 중…</div>,
+});
+const SimulationObserverPerformancePanel = dynamic(() => import('./SimulationObserverPerformancePanel'), {
+  loading: () => <aside role="status">관전 성능 측정을 준비하는 중…</aside>,
+});
 
 const SIMULATION_SFX_STORAGE_KEY = 'eternal-hunger:simulation-sfx';
 
@@ -246,20 +258,20 @@ export default function SimulationPageView(props) {
         <SimulationGameScreen
           {...props}
           eventFeedback={eventFeedback}
-          observerPerformancePanel={<SimulationObserverPerformancePanel
+          observerPerformancePanel={observerReportEnabled ? <SimulationObserverPerformancePanel
             speed={props.autoSpeed} seed={props.runSeed} autoPlay={autoPlay}
             day={day} matchSec={props.matchSec} isGameOver={isGameOver}
             replayMode={props.replayMode} replayId={props.replaySourceId} replayStatus={props.replayStatus}
             observerReportTarget={observerReportTarget}
-          />}
+          /> : null}
           onToggleSfx={toggleSfx}
           sfxEnabled={sfxEnabled}
         />
 
-        <SimulationMarketPanel {...props} />
+        {showMarketPanel ? <SimulationMarketPanel {...props} /> : null}
       </div>
 
-      <SimulationResultModal
+      {showResultModal ? <SimulationResultModal
         open={showResultModal}
         gameEndReason={gameEndReason}
         winner={winner}
@@ -287,7 +299,7 @@ export default function SimulationPageView(props) {
         canOpenEvaluation={Boolean(props.currentReplayRecord)}
         onOpenEvaluation={openEvaluation}
         onClose={() => setShowResultModal(false)}
-      />
+      /> : null}
     </main>
   );
 }

@@ -22,8 +22,7 @@ registerHooks({ load(url, context, nextLoad) {
     source = source.replace("from 'react';", `from '${harnessUrl}';`)
       .replace("import Image from 'next/image';", "const Image = 'img';")
       .replace("import GameActionIcon from '../../games/_components/GameActionIcon';", "const GameActionIcon = 'span';")
-      .replace("import SimulationLocalCharacterEditor from './SimulationLocalCharacterEditor';",
-        'function SimulationLocalCharacterEditor() { return null; }');
+      .replace("import dynamic from 'next/dynamic';", 'const dynamic = () => function SimulationLocalCharacterEditor() { return null; };');
   }
   const transpiled = ts.transpileModule(source, { compilerOptions: {
     jsx: ts.JsxEmit.React, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022,

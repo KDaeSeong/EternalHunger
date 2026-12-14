@@ -27,6 +27,10 @@ export function registerPreparedRecipes(items) {
   }
 }
 
+export function getPreparedIngredients(item) {
+  return preparedTerms.has(item) ? getCraftRecipeTerms(item)?.ingredients : undefined;
+}
+
 export function getCraftRecipeTerms(item) {
   const cached = preparedTerms.get(item);
   if (cached === undefined) return parseRecipeTerms(item);
