@@ -339,3 +339,53 @@ test('Duel record effect reuses a pending write and never marks failed or stale 
   render();
   assert.equal(writes.length, 4);
 });
+
+test('Selection changes reuse reports and match a fresh calculation in three games', async () => {
+  for (const [slug, model, field] of [
+    ['school-simulator', 'SchoolSimulator', 'report'],
+    ['schale-idle-rpg', 'SchaleIdle', 'growthReport'],
+    ['si-coding-sim', 'SiCodingSim', 'packAudit'],
+  ]) {
+    const path = slug + '/_lib/' + model.charAt(0).toLowerCase() + model.slice(1);
+    const engine = await game(path + 'Engine.js');
+    const view = await game(path + 'PlayViewModel.js');
+    const state = engine.createNewState({ runId: 'view-check', now: '2026-12-14T00:00:00Z' });
+    const build = view['build' + model + 'PlayViewModel'];
+    const snapshot = view['build' + model + 'StateViewModel'](state);
+    assert.ok(snapshot[field], slug);
+    const options = { state, selectedSalvageUids: [], taskFilters: {
+      query: '', status: 'all', tag: 'all', capability: 'all', difficulty: 'all',
+    } };
+    const initial = build(options, snapshot);
+    assert.deepEqual(initial, build(options), slug);
+    let selected;
+    if (slug === 'school-simulator') {
+      const subject = snapshot.subjectRows.find(row => row.id !== initial.selectedSubject.id);
+      selected = { ...options, subjectId: subject.id };
+    } else if (slug === 'schale-idle-rpg') {
+      const { RECIPES } = await game(path + 'Data.js');
+      const recipe = RECIPES.find(row => row.id !== initial.selectedRecipe.id);
+      selected = { ...options, recipeId: recipe.id };
+    } else {
+      selected = { ...options, taskFilters: { ...options.taskFilters, query: 'no-match-zzzzzz' } };
+    }
+    const next = build(selected, snapshot);
+    assert.notDeepEqual(next, initial, slug);
+    assert.deepEqual(next, build(selected), slug);
+    assert.strictEqual(initial[field], next[field], slug);
+  }
+});
+
+test('Audio and tutorial routes include all active themes and aliases', async () => {
+  const { GAME_AUDIO_PATH_THEMES, hasGameAudioServices } = await game('_lib/gameAudioThemes.js');
+  const { GAME_TUTORIAL_SLUGS } = await game('_lib/gameTutorials.js');
+  for (const slug of [...GAME_TUTORIAL_SLUGS, ...GAME_AUDIO_PATH_THEMES.map(([slug]) => slug)]) {
+    assert.ok(hasGameAudioServices('/games/' + slug + '/play'), slug);
+  }
+  for (const path of ['/simulation', '/eternalhunger/evaluate', '/twenty-questions/123', '/myanime/si-coding-sim/play']) {
+    assert.ok(hasGameAudioServices(path), path);
+  }
+  for (const path of ['/', '/board', '/admin', '/games', '/games/myanimecraft/play', '/search?q=simulation']) {
+    assert.equal(hasGameAudioServices(path), false, path);
+  }
+});

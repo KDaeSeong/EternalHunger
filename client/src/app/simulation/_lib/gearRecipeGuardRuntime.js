@@ -16,7 +16,32 @@ export function getValidRecipeIngredients(item) {
   return [...totals].map(([itemId, qty]) => ({ itemId, qty }));
 }
 
+// Only detached JSON catalogue rows owned and deep-frozen by a run are eligible.
+// A shallow Object.freeze on an editor item does not make its recipe immutable.
+const preparedTerms = new WeakMap();
+const pendingTerms = Symbol('unread recipe');
+
+export function registerPreparedRecipes(items) {
+  for (const item of items) {
+    if (item && typeof item === 'object' && Object.isFrozen(item)) preparedTerms.set(item, pendingTerms);
+  }
+}
+
 export function getCraftRecipeTerms(item) {
+  const cached = preparedTerms.get(item);
+  if (cached === undefined) return parseRecipeTerms(item);
+  if (cached !== pendingTerms) return cached;
+  const terms = parseRecipeTerms(item);
+  if (terms) {
+    for (const ingredient of terms.ingredients) Object.freeze(ingredient);
+    Object.freeze(terms.ingredients);
+    Object.freeze(terms);
+  }
+  preparedTerms.set(item, terms);
+  return terms;
+}
+
+function parseRecipeTerms(item) {
   const ingredients = getValidRecipeIngredients(item);
   const numeric = (value) => typeof value === 'number' || (typeof value === 'string' && value.trim()) ? Number(value) : NaN;
   const resultQty = numeric(item?.recipe?.resultQty === undefined ? 1 : item.recipe.resultQty);

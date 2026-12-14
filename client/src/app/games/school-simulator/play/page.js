@@ -30,7 +30,7 @@ import {
   resolveSchoolSimulatorBgmScene,
   schoolSimulatorResultMusic,
 } from '../_lib/schoolSimulatorSoundtrack';
-import { buildSchoolSimulatorPlayViewModel } from '../_lib/schoolSimulatorPlayViewModel';
+import { buildSchoolSimulatorPlayViewModel, buildSchoolSimulatorStateViewModel } from '../_lib/schoolSimulatorPlayViewModel';
 import useSchoolSimulatorPersistence from '../_hooks/useSchoolSimulatorPersistence';
 import useSchoolSimulatorSelections from '../_hooks/useSchoolSimulatorSelections';
 import SchoolSimulatorFeatureTabs from '../_components/SchoolSimulatorFeatureTabs';
@@ -81,6 +81,7 @@ export default function SchoolSimulatorPlayPage() {
     teacherId,
   } = useSchoolSimulatorSelections();
 
+  const stateViewModel = useMemo(() => buildSchoolSimulatorStateViewModel(state), [state]);
   const viewModel = useMemo(() => buildSchoolSimulatorPlayViewModel({
     actionId,
     actionResult,
@@ -95,7 +96,8 @@ export default function SchoolSimulatorPlayPage() {
     subjectShowcaseActionId,
     teacherActionId,
     teacherId,
-  }), [
+  }, stateViewModel), [
+    stateViewModel,
     actionId,
     actionResult,
     careerTrackId,

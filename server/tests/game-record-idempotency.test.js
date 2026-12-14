@@ -222,6 +222,24 @@ test('the real model retries failed index creation and shares an in-flight index
   }
 });
 
+test('compact record receipts preserve normal and duplicate results without changing stored data', async () => {
+  for (const gameSlug of ['primitive-archive', 'kivotos-autochess']) {
+    const api = makeFixture();
+    const body = api.bodyFor('compact-run-001');
+    const first = await api.post({ ...body, receiptOnly: true }, { gameSlug });
+    const retry = await api.post({ ...body, receiptOnly: true }, { gameSlug });
+    const full = await api.post(body, { gameSlug });
+    assert.equal(first.statusCode, 201);
+    assert.equal(retry.statusCode, 200);
+    assert.equal(retry.body.replayed, true);
+    const { payload, ...receipt } = structuredClone(full.body.record);
+    assert.deepEqual(payload, body.payload);
+    assert.deepEqual(structuredClone(first.body.record), receipt);
+    assert.deepEqual(structuredClone(retry.body.record), receipt);
+    assert.equal(api.rows.length, 1);
+  }
+});
+
 test('a completed Primitive Archive run retry returns the first immutable snapshot', async () => {
   const api = makeFixture();
   const firstBody = api.bodyFor('terminal-run-001');

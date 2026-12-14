@@ -12,6 +12,7 @@ async function source(relativePath) {
 
 const shellSource = await source('app/games/_components/GamePlayShell.js');
 const appShellCss = await source('styles/AppShell.css');
+const archiveCss = appShellCss + '\n' + await source('styles/PrimitiveArchiveWorkspace.css');
 const twentyCss = await source('styles/TwentyQuestions.css');
 const tcgPageSource = await source('app/games/dual-academy-tcg/play/page.js');
 const twentyLobbySource = await source('app/twenty-questions/page.js');
@@ -38,15 +39,15 @@ assert.match(appShellCss, /height:\s*100dvh/, 'Desktop game workspaces must foll
 assert.match(appShellCss, /overflow:\s*hidden/, 'The page shell must contain overflow instead of extending the document.');
 assert.match(appShellCss, /overscroll-behavior:\s*contain/, 'Scrollable game panels must contain wheel and touch scrolling.');
 assert.match(appShellCss, /@media \(max-width: 760px\)[\s\S]*height:\s*auto/, 'Small screens must return to safe document flow.');
-assert.match(appShellCss, /\.primitive-archive-workspace \.games-action-dock\s*\{[\s\S]*?top:\s*0/, 'Civilization Archive actions must start at the top of the bounded panel.');
-assert.match(appShellCss, /\.primitive-world-map-canvas\s*\{[\s\S]*?width:\s*min\(100%,\s*800px\)/, 'Civilization Archive map width must stay bounded on wide desktops.');
-assert.match(appShellCss, /\.primitive-archive-page-shell \.games-play-workspace\s*\{[\s\S]*?width:\s*min\(100%,\s*1440px\)/, 'Civilization Archive must cap its desktop workspace width.');
-assert.match(appShellCss, /\.primitive-archive-workspace \.game-feature-tabs__panel > \*\s*\{[\s\S]*?width:\s*min\(100%,\s*1320px\)/, 'Civilization Archive tab contents must remain readable on wide displays.');
-assert.match(appShellCss, /\.primitive-world-map-canvas\s*\{[\s\S]*?width:\s*min\(100%,\s*560px\)/, 'Civilization Archive map must use the compact desktop canvas.');
-assert.match(appShellCss, /\.primitive-party-list\s*\{[\s\S]*?grid-template-columns:\s*repeat\(3/, 'Civilization Archive party cards must use a compact desktop grid.');
-assert.match(appShellCss, /\.primitive-inventory-grid\s*\{[\s\S]*?auto-fill/, 'Civilization Archive inventory cards must not stretch across the viewport.');
-assert.match(appShellCss, /\.games-rank-split\.primitive-tribe-stats\s*\{[\s\S]*?minmax\(110px,\s*180px\)/, 'Civilization Archive tribe statistics must not stretch across the viewport.');
-assert.match(appShellCss, /\.primitive-report-workspace\s*\{[\s\S]*?grid-template-columns:/, 'Civilization Archive reports must use a dense wide-screen grid.');
+assert.match(archiveCss, /\.primitive-archive-workspace \.games-action-dock\s*\{[\s\S]*?top:\s*0/, 'Civilization Archive actions must start at the top of the bounded panel.');
+assert.match(archiveCss, /\.primitive-world-map-canvas\s*\{[\s\S]*?width:\s*min\(100%,\s*800px\)/, 'Civilization Archive map width must stay bounded on wide desktops.');
+assert.match(archiveCss, /\.primitive-archive-page-shell \.games-play-workspace\s*\{[\s\S]*?width:\s*min\(100%,\s*1440px\)/, 'Civilization Archive must cap its desktop workspace width.');
+assert.match(archiveCss, /\.primitive-archive-workspace \.game-feature-tabs__panel > \*\s*\{[\s\S]*?width:\s*min\(100%,\s*1320px\)/, 'Civilization Archive tab contents must remain readable on wide displays.');
+assert.match(archiveCss, /\.primitive-world-map-canvas\s*\{[\s\S]*?width:\s*min\(100%,\s*560px\)/, 'Civilization Archive map must use the compact desktop canvas.');
+assert.match(archiveCss, /\.primitive-party-list\s*\{[\s\S]*?grid-template-columns:\s*repeat\(3/, 'Civilization Archive party cards must use a compact desktop grid.');
+assert.match(archiveCss, /\.primitive-inventory-grid\s*\{[\s\S]*?auto-fill/, 'Civilization Archive inventory cards must not stretch across the viewport.');
+assert.match(archiveCss, /\.games-rank-split\.primitive-tribe-stats\s*\{[\s\S]*?minmax\(110px,\s*180px\)/, 'Civilization Archive tribe statistics must not stretch across the viewport.');
+assert.match(archiveCss, /\.primitive-report-workspace\s*\{[\s\S]*?grid-template-columns:/, 'Civilization Archive reports must use a dense wide-screen grid.');
 
 assert.match(tcgPageSource, /tcg-page-shell--viewport/, 'Dual Academy TCG must use its viewport shell.');
 assert.match(tcgPageSource, /tcg-play-workspace/, 'Dual Academy TCG must bound the active feature panel.');

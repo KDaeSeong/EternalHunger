@@ -99,12 +99,12 @@ function findPrimitiveArchiveRecord(userId, clientRunId, { session, model = depe
   return query;
 }
 
-function sendRecordResponse(res, row, { status = 201, replayed, rewards, userProgress } = {}) {
+function sendRecordResponse(req, res, row, { status = 201, replayed, rewards, userProgress } = {}) {
   const response = {
     message: replayed === true
       ? '이미 저장된 게임 기록입니다. 중복으로 추가하지 않았습니다.'
       : '게임 기록을 저장했습니다.',
-    record: mapRecord(row, { includePayload: true }),
+    record: mapRecord(row, { includePayload: req.body?.receiptOnly !== true }),
   };
   if (typeof replayed === 'boolean') response.replayed = replayed;
   if (rewards) response.rewards = rewards;
@@ -460,7 +460,7 @@ router.post('/:gameSlug', async (req, res) => {
       clientRunId = personalRecordIdentity(req.body || {}, outcome);
       await dependencies.GamePlayRecord.ensureRunIdentityIndex();
       const prior = await queryOne(dependencies.GamePlayRecord, { userId, gameSlug, clientRunId });
-      if (prior) return sendRecordResponse(res, prior, { status: 200, replayed: true });
+      if (prior) return sendRecordResponse(req, res, prior, { status: 200, replayed: true });
     }
 
     const allowed = await applyRateLimit(res, {
@@ -492,7 +492,7 @@ router.post('/:gameSlug', async (req, res) => {
     if (isPrimitiveArchiveRun) {
       const now = dependencies.now();
       const settled = await settleArchiveRecord({ userId, runId: clientRunId, recordData, now });
-      return sendRecordResponse(res, settled.record, {
+      return sendRecordResponse(req, res, settled.record, {
         status: settled.recordReplayed ? 200 : 201,
         replayed: settled.recordReplayed,
         rewards: settled.reward,
@@ -510,7 +510,7 @@ router.post('/:gameSlug', async (req, res) => {
       return { row: await createOne(dependencies.GamePlayRecord, recordData, session), replayed: false };
     });
 
-    return sendRecordResponse(res, row, {
+    return sendRecordResponse(req, res, row, {
       status: replayed ? 200 : 201,
       ...(clientRunId ? { replayed } : {}),
     });
@@ -522,7 +522,7 @@ router.post('/:gameSlug', async (req, res) => {
         const existing = gameSlug === PRIMITIVE_ARCHIVE_GAME_SLUG
           ? await findPrimitiveArchiveRecord(userId, clientRunId)
           : await queryOne(dependencies.GamePlayRecord, { userId, gameSlug, clientRunId });
-        if (existing) return sendRecordResponse(res, existing, { status: 200, replayed: true });
+        if (existing) return sendRecordResponse(req, res, existing, { status: 200, replayed: true });
       } catch (lookupError) {
         console.error(lookupError);
       }

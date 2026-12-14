@@ -13,7 +13,7 @@ export function createGamePersistence({ request, capture, current, confirmReplac
     const record = method === 'POST' && /^\/game-records\/([a-z0-9_-]+)$/.exec(url);
     if (record) {
       const outcome = outcomes.recordOutcome(record[1], data?.result, data?.resultDetail);
-      return request(method, url, { ...data, ...outcome }, options);
+      return request(method, url, { receiptOnly: true, ...data, ...outcome }, options);
     }
     const direct = method === 'PUT' && slotPath.test(url);
     const begin = method === 'POST' && url === uploads;
@@ -26,7 +26,12 @@ export function createGamePersistence({ request, capture, current, confirmReplac
     const prefix = JSON.stringify([session.scope, session.revision]) + ':';
     const key = prefix + (begin || finish ? workspace : url);
     const expected = data?.baseRevision ?? versions.get(key)?.revision ?? '';
-    const submit = (revision) => request(method, url, direct || begin ? { ...data, baseRevision: revision } : data, options);
+    // A successful write only needs its revision and summary. Leave reads and
+    // upload parts intact. A caller can still request a full echo with receiptOnly: false.
+    const submit = (revision) => {
+      if (direct) return request(method, url, { receiptOnly: true, ...data, baseRevision: revision }, options);
+      return request(method, url, begin ? { ...data, baseRevision: revision } : data, options);
+    };
     let response;
     try {
       response = await submit(expected);

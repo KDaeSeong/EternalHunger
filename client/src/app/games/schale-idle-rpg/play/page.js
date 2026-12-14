@@ -18,7 +18,7 @@ import {
 } from '../_lib/schaleIdleEngine';
 import SchaleIdleFeatureTabs from '../_components/SchaleIdleFeatureTabs';
 import { SchaleIdleImpactStrip } from '../_components/SchaleIdleVisuals';
-import { buildSchaleIdlePlayViewModel } from '../_lib/schaleIdlePlayViewModel';
+import { buildSchaleIdlePlayViewModel, buildSchaleIdleStateViewModel } from '../_lib/schaleIdlePlayViewModel';
 import useSchaleIdlePersistence from '../_hooks/useSchaleIdlePersistence';
 import {
   schaleIdleFeedbackImpacts,
@@ -60,13 +60,14 @@ export default function SchaleIdlePlayPage() {
     if (cue) playGameSfx(cue);
   }, [playGameSfx, state]);
 
+  const stateViewModel = useMemo(() => buildSchaleIdleStateViewModel(state), [state]);
   const viewModel = useMemo(() => buildSchaleIdlePlayViewModel({
     enhanceSlot,
     recipeId,
     selectedPresetId,
     selectedSalvageUids,
     state,
-  }), [enhanceSlot, recipeId, selectedPresetId, selectedSalvageUids, state]);
+  }, stateViewModel), [stateViewModel, enhanceSlot, recipeId, selectedPresetId, selectedSalvageUids, state]);
 
   const {
     achievements,

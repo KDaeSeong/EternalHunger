@@ -27,7 +27,9 @@ function tab(replace = false) {
 const first = tab();
 const other = tab(true);
 await first('PUT', slot, { day: 10 });
+assert.equal(calls.at(-1).body.receiptOnly, true);
 await other('GET', detail);
+assert.equal(calls.at(-1).body, undefined);
 await first('PUT', slot, { day: 13 });
 await other('GET', '/game-saves?gameSlug=primitive-archive');
 await assert.rejects(other('PUT', slot, { day: 11 }), { code: 'SAVE_CONFLICT' });
@@ -51,9 +53,13 @@ const post = createGamePersistence({
 });
 await post('POST', '/game-records/ba-srpg', { result: 'mission-clear', score: 42 });
 await post('POST', '/game-records/company-report', { result: 'ledger-score', score: 50 });
+await post('POST', '/game-records/company-report', { result: 'ledger-score', score: 51, receiptOnly: false });
+await post('POST', '/game-rooms/room/records', { result: 'room-result' });
 assert.deepEqual(sent, [
-  { result: 'clear', resultDetail: 'mission-clear', score: 42 },
-  { result: 'none', resultDetail: 'ledger-score', score: 50 },
+  { result: 'clear', resultDetail: 'mission-clear', score: 42, receiptOnly: true },
+  { result: 'none', resultDetail: 'ledger-score', score: 50, receiptOnly: true },
+  { result: 'none', resultDetail: 'ledger-score', score: 51, receiptOnly: false },
+  { result: 'room-result' },
 ]);
 console.log('PASS client gameplay results preserve intentional detail and common outcomes');
 

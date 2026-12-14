@@ -71,6 +71,24 @@ try {
       try { run(); passed++; console.log(`PASS ${name}`); }
       catch (error) { failed++; console.error(`FAIL ${name}: ${error.message}`); }
     };
+    const { getCraftRecipeTerms } = await import('../src/app/simulation/_lib/gearRecipeGuardRuntime.js');
+    check('recipe terms belong only to the detached, deeply frozen run catalogue', () => {
+      const source = gear('headgear', 'head');
+      const [prepared] = prepare([source]);
+      const first = getCraftRecipeTerms(prepared);
+      assert.ok(first);
+      assert.equal(getCraftRecipeTerms(prepared), first);
+      assert.ok(Object.isFrozen(first) && Object.isFrozen(first.ingredients) && Object.isFrozen(first.ingredients[0]));
+      assert.notEqual(getCraftRecipeTerms(prepare([source])[0]), first);
+      Object.freeze(source);
+      source.recipe.ingredients[0].qty = 3;
+      assert.equal(getCraftRecipeTerms(source).ingredients[0].qty, 3);
+      source.recipe.ingredients[0].qty = 0;
+      assert.equal(getCraftRecipeTerms(source), null);
+      assert.equal(getCraftRecipeTerms(prepare([source])[0]), null);
+      assert.equal(first.ingredients[0].qty, 1);
+    });
+
     const compare = (who, prepared, options) => {
       // An unbranded detached copy executes the fresh mutable scan. Its live
       // quantities, authored goals and recipe validation remain independent.

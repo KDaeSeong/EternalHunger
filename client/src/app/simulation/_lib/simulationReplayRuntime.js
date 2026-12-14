@@ -5,6 +5,7 @@ import { buildBaseZoneGraph, buildHyperloopZoneGraph, getHyperloopZoneIds, isHyp
 import { getForbiddenAddedZoneIdsForPhase, getForbiddenZoneIdsForPhase } from './forbiddenZoneRuntime';
 import { buildCraftableItems, buildItemKeyById, buildItemMetaById, buildItemNameById } from './itemOptionsRuntime';
 import { lockPreparedLateGrowthCatalog } from './lateGrowthTargetRuntime.js';
+import { registerPreparedRecipes } from './gearRecipeGuardRuntime.js';
 import { GAMEPLAY_PERK_CODES, normalizeGameplayPerkCodes } from '../../../utils/gameplayPerks';
 import { measureObserverWork } from './observerWorkMeasurementRuntime.js';
 
@@ -145,6 +146,7 @@ export function prepareSimulationRunInput(input) {
     if (!String(actor.mapId || '')) actor.mapId = mapId;
   }
   lockPreparedLateGrowthCatalog(owned.publicItems);
+  registerPreparedRecipes(owned.publicItems);
   const zones = applyRegionDataToZones(owned.map.zones);
   const baseGraph = buildBaseZoneGraph(owned.map, zones);
   const loops = getHyperloopZoneIds(owned.map, zones);

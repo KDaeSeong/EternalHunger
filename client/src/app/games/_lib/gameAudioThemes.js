@@ -23,6 +23,12 @@ export function gameAudioThemeForPath(pathname) {
   return found?.[1] || '';
 }
 
+// The tutorial also supports the hyphenated catalogue slug without a BGM theme.
+export function hasGameAudioServices(pathname) {
+  return Boolean(gameAudioThemeForPath(pathname))
+    || String(pathname || '').split('?')[0].toLowerCase().split('/').includes('eternal-hunger');
+}
+
 export function resolveGameAudioTheme(theme, pathname) {
   const explicit = String(theme || '').trim().toLowerCase();
   if (explicit && explicit !== 'auto') return explicit;

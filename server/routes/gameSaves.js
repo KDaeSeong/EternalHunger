@@ -109,7 +109,7 @@ function savePatch(userId, gameSlug, slotKey, body, payload, payloadBytes) {
   return patch;
 }
 
-async function upsertSaveSlot(patch, session, baseRevision) {
+async function upsertSaveSlot(patch, session, baseRevision, receiptOnly) {
   const { userId, gameSlug, slotKey } = patch;
   const key = { userId, gameSlug, slotKey };
   const existing = await GameSaveSlot.findOne(key).select('_id saveName updatedAt +workspaceRevision').session(session).lean();
@@ -122,7 +122,7 @@ async function upsertSaveSlot(patch, session, baseRevision) {
     key,
     { $set: patch },
     { new: true, upsert: true, setDefaultsOnInsert: true, session }
-  ).select('+workspaceRevision').lean();
+  ).select(receiptOnly ? '-payload +workspaceRevision' : '+workspaceRevision').lean();
 }
 
 function sendSaveError(res, error) {
@@ -336,7 +336,7 @@ router.post('/hunger-games/workspace/uploads/:uploadId/complete', async (req, re
       if (upload.receipt) return upload.receipt;
       const payload = assembleWorkspaceUpload(upload);
       const patch = savePatch(userId, HUNGER_WORKSPACE.gameSlug, HUNGER_WORKSPACE.slotKey, req.body, payload, getJsonBytes(payload));
-      const row = await upsertSaveSlot(patch, session, upload.baseRevision);
+      const row = await upsertSaveSlot(patch, session, upload.baseRevision, true);
       const receipt = mapSlot(row);
       const committed = await HungerWorkspaceUpload.updateOne(key, { $set: { receipt }, $unset: { parts: 1 } }, { session });
       if (!committed.matchedCount) throw new GameSaveRouteError('HUNGER_WORKSPACE_CHANGED');
@@ -375,10 +375,10 @@ router.put('/:gameSlug/:slotKey', async (req, res) => {
       // across every server instance; counts use all existing slot rows.
       await acquireSaveMutationLock(userId, session);
 
-      return upsertSaveSlot(patch, session, req.body?.baseRevision);
+      return upsertSaveSlot(patch, session, req.body?.baseRevision, req.body?.receiptOnly === true);
     }, SAVE_TRANSACTION_OPTIONS);
 
-    res.json({ message: '저장 슬롯을 저장했습니다.', save: mapSlot(row, { includePayload: true }) });
+    res.json({ message: '저장 슬롯을 저장했습니다.', save: mapSlot(row, { includePayload: req.body?.receiptOnly !== true }) });
   } catch (err) {
     return sendSaveError(res, err);
   }

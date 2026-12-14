@@ -4,14 +4,10 @@ import '../styles/Home.css';
 import '../styles/ERCharacters.css'; 
 import '../styles/ERDetails.css'; 
 import '../styles/ERModifiers.css'; 
-import '../styles/ERAdmin.css';
 import '../styles/ERPerks.css';
 import '../styles/ERRecords.css';
-import '../styles/ERBalance.css';
-import '../styles/TwentyQuestions.css';
 import '../styles/AppShell.css';
 import AppProviders from '../components/AppProviders';
-import GameTutorialLauncher from './games/_components/GameTutorialLauncher';
 // ERSimulation.css (약 100KB) is imported by app/simulation/page.js only, so other pages do not download it.
 // 사이트 공통 틀(헤더·글꼴·색·간격). 기존 스타일을 정돈하므로 항상 마지막에 둡니다.
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
@@ -30,7 +26,6 @@ export default function RootLayout({ children }) {
       <body className="font-sans antialiased">
         <AppProviders>
           {children}
-          <GameTutorialLauncher />
         </AppProviders>
       </body>
     </html>

@@ -37,7 +37,8 @@ const primitiveSource = await readFile(new URL('../src/app/games/_components/Gam
 const iconSource = await readFile(new URL('../src/app/games/_components/GameActionIcon.js', import.meta.url), 'utf8');
 const soundSource = await readFile(new URL('../src/app/games/_lib/gameSfxProfiles.js', import.meta.url), 'utf8');
 const audioThemeSource = await readFile(new URL('../src/app/games/_lib/gameAudioThemes.js', import.meta.url), 'utf8');
-const styleSource = await readFile(new URL('../src/styles/AppShell.css', import.meta.url), 'utf8');
+const styleSource = (await Promise.all(['AppShell', 'PrimitiveArchiveWorkspace'].map(name =>
+  readFile(new URL('../src/styles/' + name + '.css', import.meta.url), 'utf8')))).join('\n');
 
 const restoreFixture = engine.createNewState({
   rng: () => 0.5,

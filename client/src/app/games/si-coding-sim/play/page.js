@@ -20,7 +20,7 @@ import {
   startSelectedProjectSeedAction,
   submitTaskAction,
 } from '../_lib/siCodingSimEngine';
-import { buildSiCodingSimPlayViewModel } from '../_lib/siCodingSimPlayViewModel';
+import { buildSiCodingSimPlayViewModel, buildSiCodingSimStateViewModel } from '../_lib/siCodingSimPlayViewModel';
 import SiCodingSimFeatureTabs from '../_components/SiCodingSimFeatureTabs';
 import { SiCodingImpactStrip } from '../_components/SiCodingVisuals';
 import useSiCodingSimPersistence from '../_hooks/useSiCodingSimPersistence';
@@ -71,11 +71,12 @@ export default function SiCodingSimPlayPage() {
   const feedbackSnapshot = useMemo(() => siCodingFeedbackSnapshot(state), [state]);
   const feedbackRef = useRef(feedbackSnapshot);
 
+  const stateViewModel = useMemo(() => buildSiCodingSimStateViewModel(state), [state]);
   const viewModel = useMemo(() => buildSiCodingSimPlayViewModel({
     selectedFileId,
     state,
     taskFilters,
-  }), [selectedFileId, state, taskFilters]);
+  }, stateViewModel), [stateViewModel, selectedFileId, state, taskFilters]);
 
   const {
     activeContent,

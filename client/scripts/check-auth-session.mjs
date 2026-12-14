@@ -310,4 +310,55 @@ await cacheCheck('cookie renewal and unmounted session sync both discard their o
   assert.equal(await api.refreshStoredAuthSession({ shouldApply: () => false }), false);
   assert.deepEqual(api.getUser(), author);
 });
-console.log(`Auth session checks passed; cookie session isolation checks ${cacheChecks}/15. Mock HTTP/storage, not browser or server sessions.`);
+await cacheCheck('admin shell requires a verified account and discards late account responses', async () => {
+  const { default: ts } = await import('typescript');
+  const { runInNewContext } = await import('node:vm');
+  const jsx = await import('react/jsx-runtime');
+  const source = await fs.readFile(new URL('../src/app/admin/_components/AdminShell.jsx', import.meta.url), 'utf8');
+  const { outputText } = ts.transpileModule(source, {
+    fileName: 'AdminShell.jsx',
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  });
+  const run = async (response, { current = true, unmount = false, fail = false } = {}) => {
+    const pending = deferredRequest();
+    const decisions = [], dispose = [];
+    let user = author;
+    const mocks = {
+      'react/jsx-runtime': jsx,
+      'react': {
+        useState: initial => [initial, decision => decisions.push(decision)],
+        useEffect: start => dispose.push(start()),
+      },
+      'next/navigation': { useRouter: () => ({}) },
+      'next/link': {}, './AdminNav': {},
+      '../../../utils/client-auth': { useHydrated: () => true, useAuthUser: () => user },
+      '../../../utils/api': {
+        captureAuthSession: () => author, isCurrentAuthSession: session => current && session === author,
+        apiGet: path => {
+          assert.equal(path, '/user/me');
+          return pending.promise.then(result => result.data);
+        },
+      },
+    };
+    const exports = {};
+    runInNewContext(outputText, { exports, require: id => mocks[id] });
+    const gate = exports.default({});
+    gate.type(gate.props);
+    user = reader;
+    assert.notEqual(exports.default({}).key, gate.key);
+    if (unmount) dispose.forEach(stop => stop?.());
+    if (fail) pending.reject(requestFailure(401));
+    else pending.resolve(response);
+    await new Promise(resolve => setImmediate(resolve));
+    return decisions;
+  };
+  const confirmed = { ...author, isAdmin: true };
+  assert.deepEqual(await run(confirmed), ['allowed']);
+  assert.deepEqual(await run({ ...author, role: 'NOT_ADMIN' }), ['blocked_admin']);
+  assert.deepEqual(await run({ ...author, isAdmin: false }), ['blocked_admin']);
+  assert.deepEqual(await run({ ...reader, isAdmin: true }), ['blocked_login']);
+  assert.deepEqual(await run(confirmed, { current: false }), ['blocked_login']);
+  assert.deepEqual(await run(confirmed, { unmount: true }), []);
+  assert.deepEqual(await run(null, { unmount: true, fail: true }), []);
+});
+console.log(`Auth session checks passed. ${cacheChecks} session and account checks with simulated HTTP and storage.`);

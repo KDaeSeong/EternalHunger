@@ -219,6 +219,27 @@ function seededRows(count, { userId = USER_A, gameSlug = 'primitive-archive' } =
   }));
 }
 
+test('a compact save receipt keeps the revision and a later load still returns the full payload', async () => {
+  const api = fixture();
+  const payload = { state: { day: 17, journal: 'test'.repeat(24576) } };
+  const response = await api.request('PUT', '/:gameSlug/:slotKey', {
+    params: { gameSlug: 'primitive-archive', slotKey: 'slot' },
+    body: { payload, summary: { day: 17 }, receiptOnly: true },
+  });
+  assert.equal(response.statusCode, 200);
+  const { save } = response.body;
+  assert.ok(save.id && save.revision);
+  assert.equal(Object.hasOwn(save, 'payload'), false);
+  assert.equal(save.payloadBytes, Buffer.byteLength(JSON.stringify(payload)));
+  assert.equal(save.summary.day, 17);
+  const loaded = await api.request('GET', '/:id', { params: { id: save.id } });
+  assert.deepEqual(loaded.body.save.payload, payload);
+  assert.equal(loaded.body.save.revision, save.revision);
+  const update = await api.put({ baseRevision: save.revision, payload: { day: 18 } });
+  assert.deepEqual(update.body.save.payload, { day: 18 });
+  assert.notEqual(update.body.save.revision, save.revision);
+});
+
 test('concurrent creation at the per-game limit admits one slot only', async () => {
   const api = fixture({ rows: seededRows(19) });
   api.enableConcurrentCountBarrier();

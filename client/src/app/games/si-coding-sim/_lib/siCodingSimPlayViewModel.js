@@ -42,23 +42,15 @@ function filterTaskRows(rows, taskFilters) {
   });
 }
 
-export function buildSiCodingSimPlayViewModel({
-  selectedFileId,
-  state,
-  taskFilters,
-}) {
+export function buildSiCodingSimStateViewModel(state) {
   const rows = taskRows(state);
   const activeTasks = getActiveTasks(state);
   const packRows = taskPackRows(state);
   const projectRows = projectProgressRows(state);
   const taskTagOptions = Array.from(new Set(rows.flatMap((row) => row.tags || []))).sort((a, b) => a.localeCompare(b, 'ko-KR'));
-  const filteredRows = filterTaskRows(rows, taskFilters);
   const task = getCurrentTask(state);
   const taskId = task?.id;
   const files = task?.files || [];
-  const activeFile = files.find((file) => file.id === selectedFileId) || files[0] || null;
-  const activeFileId = activeFile?.id || '';
-  const activeContent = activeFileId && taskId ? getFileContent(state, taskId, activeFileId) : '';
   const reportText = taskId ? getReportText(state, taskId) : '';
   const revealedHints = taskId ? getRevealedHints(state, taskId) : [];
   const outcome = taskId ? state.taskOutcomes[taskId] : null;
@@ -79,35 +71,51 @@ export function buildSiCodingSimPlayViewModel({
   const canRevealHint = revealedHints.length < (task?.hints?.length || 0);
 
   return {
-    activeContent,
-    activeFile,
-    activeFileId,
+    rows,
     activeTasks,
-    canRevealHint,
-    currentTaskRow,
+    packRows,
+    projectRows,
+    taskTagOptions,
+    task,
+    taskId,
+    files,
+    reportText,
+    revealedHints,
+    outcome,
+    latestEvaluation,
+    score,
     documentPlay,
     documentProgress,
     execution,
-    files,
-    filteredRows,
-    insightRows,
-    latestEvaluation,
-    outcome,
-    packAudit,
-    packRows,
-    portingCompletion,
     profileSummary,
-    projectRows,
-    reportText,
-    revealedHints,
-    rows,
-    score,
-    seedRoadmap,
-    submissionComparison,
-    submissionReadiness,
+    insightRows,
+    currentTaskRow,
     support,
-    task,
-    taskId,
-    taskTagOptions,
+    seedRoadmap,
+    packAudit,
+    submissionComparison,
+    portingCompletion,
+    submissionReadiness,
+    canRevealHint,
+  };
+}
+
+export function buildSiCodingSimPlayViewModel({
+  selectedFileId,
+  state,
+  taskFilters,
+}, snapshot = buildSiCodingSimStateViewModel(state)) {
+  const { rows, files, taskId } = snapshot;
+  const filteredRows = filterTaskRows(rows, taskFilters);
+  const activeFile = files.find((file) => file.id === selectedFileId) || files[0] || null;
+  const activeFileId = activeFile?.id || '';
+  const activeContent = activeFileId && taskId ? getFileContent(state, taskId, activeFileId) : '';
+
+  return {
+    ...snapshot,
+    activeContent,
+    activeFile,
+    activeFileId,
+    filteredRows,
   };
 }

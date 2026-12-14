@@ -5,8 +5,6 @@ import { AUTH_SYNC_EVENT, getToken } from './api';
 
 let cachedUserRaw;
 let cachedUserValue = null;
-let cachedAdminRaw;
-let cachedAdminValue = false;
 
 function readLocalStorage(key) {
   if (typeof window === 'undefined') return null;
@@ -27,15 +25,6 @@ function getUserSnapshot() {
     cachedUserValue = null;
   }
   return cachedUserValue;
-}
-
-function getAdminSnapshot() {
-  const raw = readLocalStorage('user') || 'null';
-  if (raw === cachedAdminRaw) return cachedAdminValue;
-  cachedAdminRaw = raw;
-  const user = getUserSnapshot();
-  cachedAdminValue = Boolean(user?.isAdmin);
-  return cachedAdminValue;
 }
 
 function subscribe(callback) {
@@ -61,8 +50,4 @@ export function useAuthToken() {
 
 export function useAuthUser() {
   return useSyncExternalStore(subscribe, getUserSnapshot, () => null);
-}
-
-export function useIsAdminSnapshot() {
-  return useSyncExternalStore(subscribe, getAdminSnapshot, () => false);
 }

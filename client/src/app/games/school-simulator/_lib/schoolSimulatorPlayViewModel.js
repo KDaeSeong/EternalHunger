@@ -26,21 +26,7 @@ import {
 } from './schoolSimulatorEngine';
 import { buildSchoolCareReport } from './schoolSimulatorCareReport';
 
-export function buildSchoolSimulatorPlayViewModel({
-  actionId,
-  actionResult,
-  careerTrackId,
-  clubId,
-  festivalId,
-  policyId,
-  recruitmentStrategyId,
-  state,
-  subjectId,
-  subjectModeId,
-  subjectShowcaseActionId,
-  teacherActionId,
-  teacherId,
-}) {
+export function buildSchoolSimulatorStateViewModel(state) {
   const averages = getAverages(state);
   const topStudents = getTopStudents(state, 'understanding', 5);
   const riskStudents = getAtRiskStudents(state);
@@ -57,6 +43,47 @@ export function buildSchoolSimulatorPlayViewModel({
   const scenarioReport = scenarioProductionReportForState(state);
   const careReport = buildSchoolCareReport(state, teachers);
   const score = scoreState(state);
+  const weekInfo = WEEK_SCHEDULE[state.school.week] || { label: '학기 종료', examType: null };
+  const primaryRisk = report.risks.find((risk) => risk.level !== 'good') || report.risks[0] || null;
+
+  return {
+    averages,
+    topStudents,
+    riskStudents,
+    subjectRows,
+    subjectShowcases,
+    subjectShowcaseSummaryData,
+    clubs,
+    teachers,
+    careerRows,
+    festival,
+    events,
+    report,
+    longTerm,
+    scenarioReport,
+    careReport,
+    score,
+    weekInfo,
+    primaryRisk,
+  };
+}
+
+export function buildSchoolSimulatorPlayViewModel({
+  actionId,
+  actionResult,
+  careerTrackId,
+  clubId,
+  festivalId,
+  policyId,
+  recruitmentStrategyId,
+  state,
+  subjectId,
+  subjectModeId,
+  subjectShowcaseActionId,
+  teacherActionId,
+  teacherId,
+}, snapshot = buildSchoolSimulatorStateViewModel(state)) {
+  const { subjectRows, subjectShowcases, clubs, teachers, primaryRisk } = snapshot;
   const selectedAction = WORK_ACTIONS.find((action) => action.id === actionId) || WORK_ACTIONS[0];
   const selectedPolicy = POLICY_PRESETS.find((policy) => policy.id === policyId) || POLICY_PRESETS[0];
   const selectedSubject = subjectRows.find((subject) => subject.id === subjectId) || subjectRows[0];
@@ -75,8 +102,6 @@ export function buildSchoolSimulatorPlayViewModel({
   const selectedFestival = FESTIVAL_TYPES.find((item) => item.id === festivalId) || FESTIVAL_TYPES[0];
   const selectedTeacher = teachers.find((teacher) => teacher.id === teacherId) || teachers[0];
   const selectedTeacherAction = TEACHER_ACTIONS.find((item) => item.id === teacherActionId) || TEACHER_ACTIONS[0];
-  const weekInfo = WEEK_SCHEDULE[state.school.week] || { label: '학기 종료', examType: null };
-  const primaryRisk = report.risks.find((risk) => risk.level !== 'good') || report.risks[0] || null;
   const recommendedActionId = primaryRisk?.title?.includes('학생') || primaryRisk?.title?.includes('컨디션')
     ? 'boostCounseling'
     : primaryRisk?.title?.includes('교사')
@@ -94,21 +119,10 @@ export function buildSchoolSimulatorPlayViewModel({
   const recentActionText = actionResult || state.log?.[0] || '아직 실행한 운영 액션이 없습니다.';
 
   return {
-    averages,
-    careReport,
-    careerRows,
-    clubs,
-    events,
-    festival,
-    longTerm,
-    primaryRisk,
+    ...snapshot,
     recentActionText,
     recommendedAction,
     recommendedActionId,
-    report,
-    riskStudents,
-    scenarioReport,
-    score,
     selectedAction,
     selectedCareer,
     selectedClub,
@@ -123,11 +137,5 @@ export function buildSchoolSimulatorPlayViewModel({
     selectedSubjectShowcaseTargets,
     selectedTeacher,
     selectedTeacherAction,
-    subjectRows,
-    subjectShowcaseSummaryData,
-    subjectShowcases,
-    teachers,
-    topStudents,
-    weekInfo,
   };
 }

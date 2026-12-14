@@ -1,3 +1,4 @@
+import '../../styles/ERAdmin.css';
 import AdminShell from "./_components/AdminShell";
 
 export const metadata = {

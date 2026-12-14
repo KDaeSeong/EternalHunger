@@ -160,9 +160,10 @@ function* pvpActionSteps({
   let todaysSurvivors = [];
   const newDeadIds = [];
   const refillActionWave = () => {
+    // The queue only schedules identities and supplies team membership for assists.
+    // Normalize the latest actor from survivorMap when the turn actually starts.
     const liveActors = Array.from(survivorMap.values())
-      .filter((survivor) => survivor?._id && !newDeadIds.includes(survivor._id) && Number(survivor.hp || 0) > 0)
-      .map((survivor) => normalizeRuntimeSurvivor(survivor));
+      .filter((survivor) => survivor?._id && !newDeadIds.includes(survivor._id) && Number(survivor.hp || 0) > 0);
     todaysSurvivors = shuffleArray(liveActors);
     return todaysSurvivors.length;
   };

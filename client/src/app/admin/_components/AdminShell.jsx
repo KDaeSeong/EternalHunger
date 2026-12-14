@@ -4,72 +4,39 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import AdminNav from './AdminNav';
-import { apiGet, clearAuth, getUser, saveAuth, updateStoredUser } from '../../../utils/api';
-
-function extractIsAdmin(payload) {
-  const value = payload?.isAdmin ?? payload?.admin ?? payload?.user?.isAdmin ?? payload?.user?.admin ?? payload?.data?.isAdmin ?? payload?.data?.admin;
-  if (typeof value === 'boolean') return value;
-  const role = payload?.role ?? payload?.user?.role ?? payload?.data?.role ?? payload?.userRole ?? payload?.data?.userRole;
-  if (typeof role === 'string' && role) return role.toUpperCase().includes('ADMIN');
-  return null;
-}
-
-function extractUserPayload(payload) {
-  if (payload && typeof payload === 'object') {
-    if (payload.user && typeof payload.user === 'object') return payload.user;
-    if (payload.data && typeof payload.data === 'object') return payload.data;
-    return payload;
-  }
-  return null;
-}
-
-async function fetchUserInfo() {
-  for (const path of ['/user/me', '/user']) {
-    try {
-      return { ok: true, data: await apiGet(path) };
-    } catch (error) {
-      if (error?.status === 401 || error?.status === 403) {
-        return { ok: false, unauthorized: true, data: null };
-      }
-    }
-  }
-  return { ok: false, unauthorized: false, data: null };
-}
+import { apiGet, captureAuthSession, isCurrentAuthSession } from '../../../utils/api';
+import { useAuthUser, useHydrated } from '../../../utils/client-auth';
 
 export default function AdminShell({ children }) {
+  const hydrated = useHydrated();
+  const user = useAuthUser();
+  const accountId = String(user?.id || user?._id || '');
+  const blocked = !hydrated ? 'checking' : !accountId ? 'blocked_login' : user.isAdmin === false ? 'blocked_admin' : '';
+  // Drop any previous approval synchronously when the account changes.
+  return <AdminAccess key={accountId + ':' + blocked} accountId={accountId} blocked={blocked}>{children}</AdminAccess>;
+}
+
+function AdminAccess({ accountId, blocked, children }) {
   const router = useRouter();
-  const [status, setStatus] = useState('checking');
+  const [decision, setDecision] = useState('checking');
+  const status = blocked || decision;
 
   useEffect(() => {
+    if (blocked) return;
     let canceled = false;
-    (async () => {
-      const storedUser = getUser();
-      if (!storedUser) {
-        if (!canceled) setStatus('blocked_login');
+    const session = captureAuthSession();
+    apiGet('/user/me').then(user => {
+      if (canceled) return;
+      if (!isCurrentAuthSession(session) || String(user?.id || user?._id || '') !== accountId) {
+        setDecision('blocked_login');
         return;
       }
-      if (storedUser.isAdmin === false) {
-        if (!canceled) setStatus('blocked_admin');
-        return;
-      }
-
-      const info = await fetchUserInfo();
-      if (!info.ok) {
-        if (info.unauthorized) clearAuth();
-        if (!canceled) setStatus('blocked_login');
-        return;
-      }
-
-      const nextUser = extractUserPayload(info.data);
-      if (nextUser && typeof nextUser === 'object') {
-        if (storedUser) updateStoredUser(nextUser);
-        else saveAuth(undefined, nextUser);
-      }
-      const isAdmin = extractIsAdmin(info.data ?? nextUser ?? storedUser);
-      if (!canceled) setStatus(isAdmin === false ? 'blocked_admin' : 'allowed');
-    })();
+      setDecision(user.isAdmin === true ? 'allowed' : 'blocked_admin');
+    }).catch(error => {
+      if (!canceled) setDecision(error?.status === 403 ? 'blocked_admin' : 'blocked_login');
+    });
     return () => { canceled = true; };
-  }, []);
+  }, [accountId, blocked]);
 
   useEffect(() => {
     if (status === 'blocked_login' || status === 'blocked_admin') router.replace('/');

@@ -214,6 +214,7 @@ router.get('/', async (req, res) => {
 
     const rows = await populateRoom(
       GameRoom.find(query)
+        .select('-state -stateBytes')
         .sort({ lastActivityAt: -1, updatedAt: -1 })
         .limit(limit)
     ).lean();

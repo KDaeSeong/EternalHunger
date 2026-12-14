@@ -153,6 +153,7 @@ import { annualPersonSummary } from '../_lib/primitiveArchiveCalendar';
 import { primitiveArchiveSuccessionGuidance } from '../_lib/primitiveArchiveSuccessionGuidance';
 import { campRequirementGuide } from '../_lib/primitiveArchiveCampRequirementGuide';
 import { productionRequirementGuide } from '../_lib/primitiveArchiveProductionRequirementGuide';
+import '../../../../styles/PrimitiveArchiveWorkspace.css';
 import '../../../../styles/PrimitiveArchiveEras.css';
 import '../../../../styles/PrimitiveArchiveFounders.css';
 import '../../../../styles/PrimitiveArchiveOperations.css';
