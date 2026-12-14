@@ -8,7 +8,10 @@ if (!parentPort) throw new Error('Simulation phase worker requires a parent port
 const { createSimulationPhaseWorkerRuntime } = await import('../../src/app/simulation/_lib/simulationPhaseWorkerRuntime.js');
 const finiteTransport = workerData?.finiteTransport === true;
 const now = finiteTransport ? () => performance.now() : () => Number.NaN;
-const onSourceFrame = finiteTransport ? (frame, receipt) => {
+const cpu = workerData?.cpuMode
+  ? (await import('./simulation-worker-cpu.mjs')).workerCpuProbe(workerData.cpuMode)
+  : null;
+const onSourceFrame = cpu ? cpu.observe : finiteTransport ? (frame, receipt) => {
   const owned = structuredClone(frame);
   const sourceDigest = createHash('sha256').update(JSON.stringify(owned)).digest('hex');
   parentPort.postMessage({ kind: 'source-proof', sourceDigest,
@@ -17,12 +20,15 @@ const onSourceFrame = finiteTransport ? (frame, receipt) => {
     atMs: Number.isFinite(receipt.atMs) ? receipt.atMs : null });
 } : null;
 const runtime = createSimulationPhaseWorkerRuntime({
-  send: (message) => parentPort.postMessage(message),
+  send: cpu ? cpu.send : (message) => parentPort.postMessage(message),
   now,
   wait: async () => {},
   taskYield: () => new Promise((resolve) => setImmediate(resolve)),
   onSourceFrame,
 });
 
-parentPort.on('message', (message) => { void runtime.receive(message); });
+parentPort.on('message', (message) => {
+  if (cpu && message?.kind === 'phase') void cpu.runPhase(runtime, message);
+  else void runtime.receive(message);
+});
 parentPort.postMessage({ kind: 'ready' });

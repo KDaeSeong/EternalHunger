@@ -14,6 +14,9 @@ const entries = {
   'school-simulator': 'schoolSimulatorEngine.js',
   'si-coding-sim': 'siCodingSimEngine.js',
   'tonkatsu-teacher': 'tonkatsuTeacherEngine.js',
+  'ba-vanguard': 'baVanguardCatalog.js',
+  'racing-logos-demo': 'racingLogosEngine.js',
+  'rail3d-sim': 'rail3dEngine.js',
 };
 
 // Include named re-exports and extensionless imports in the dependency graph.
@@ -26,10 +29,14 @@ function localImports(file) {
   });
 }
 
-for (const [slug, name] of Object.entries(entries)) {
+const boundaries = [
+  ...Object.entries(entries),
+  ['primitive-archive', 'primitiveArchiveData.js', 'data'],
+];
+for (const [slug, name, folder = 'engine'] of boundaries) {
   const game = join(games, slug);
   const entry = join(game, '_lib', name);
-  const internal = join(game, '_lib', 'engine') + sep;
+  const internal = join(game, '_lib', folder) + sep;
   const modules = new Set();
   const edges = new Map();
   for (const item of readdirSync(game, { recursive: true })) {
@@ -62,5 +69,5 @@ for (const [slug, name] of Object.entries(entries)) {
   }
   visit(entry);
   for (const file of modules) assert.ok(visited.has(file), `Unreachable module: ${file}`);
-  console.log(`PASS ${slug} · ${modules.size} engine modules`);
+  console.log(`PASS ${slug} · ${modules.size} ${folder} modules`);
 }

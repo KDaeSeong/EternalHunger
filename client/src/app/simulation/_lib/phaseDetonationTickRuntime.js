@@ -3,7 +3,7 @@ import { canMoveByStatus, hasActionBlockStatus, getNewDamageProtectedSeconds, ge
 import { roundCombatTime } from './combatTimingRuntime.js';
 import { getActorDimensionRiftId } from './dimensionRiftSpaceRuntime.js';
 import { advanceActorCooldownClock } from './cooldownRuntime.js';
-import { advanceUniqueResource } from './uniqueResourceRuntime.js';
+import { advanceUniqueResource, normalizeUniqueResourceRegeneration } from './uniqueResourceRuntime.js';
 import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic.js';
 import { normalizeDetonationTimer, restoreDetonationTime } from './detonationTimerRuntime.js';
 import {
@@ -79,6 +79,7 @@ export function runDetonationTickPhase({
   // that boundary may skip the identical ingress normalization; arbitrary
   // callers (including world resolution) retain the full normalization path.
   // No actor-identity cache is retained across ticks or mutable input edits.
+  const consumeResults = state.normalizedSurvivors === true && state.consumeStatusResults === true;
   let aliveMap;
   if (state.normalizedSurvivors === true) {
     aliveMap = new Map();
@@ -89,11 +90,17 @@ export function runDetonationTickPhase({
     }
   } else aliveMap = buildRuntimeSurvivorMap(updatedSurvivors);
   const intervalStartActors = new Map((state.intervalStartActors || updatedSurvivors).map((actor) => [String(actor._id), actor]));
-  aliveMap = new Map(Array.from(aliveMap.values()).map((survivor) => [String(survivor._id), { ...survivor,
-    cooldowns: { ...(survivor.cooldowns || {}) },
-    skillState: Object.fromEntries(Object.entries(survivor.skillState && typeof survivor.skillState === 'object' ? survivor.skillState : {})
-      .map(([slot, value]) => [slot, value && typeof value === 'object' ? { ...value } : value])),
-  }]));
+  // Only the cycle transfers ownership of freshly normalized actors. The
+  // public read-only path still isolates stats, inventory and effects on exit.
+  // Skill slots are shallow on entry, so detach these even for owned actors.
+  for (const [id, original] of aliveMap) {
+    const actor = consumeResults ? original : { ...original, cooldowns: { ...(original.cooldowns || {}) } };
+    const skills = original.skillState;
+    actor.skillState = Object.fromEntries(Object.entries(skills && typeof skills === 'object' ? skills : {})
+      .map(([slot, value]) => [slot, value && typeof value === 'object' ? { ...value } : value]));
+    if (!consumeResults) aliveMap.set(id, actor);
+  }
+  let changedZone = false;
 
   for (let t = startOffsetSec; t < Math.min(endOffsetSec, phaseDurationSec); t += tickSec) {
     const absSec = roundCombatTime(phaseStartSec + t);
@@ -177,6 +184,7 @@ export function runDetonationTickPhase({
         if (canMoveByStatus(survivor) && Number(survivor.cooldowns?.cnotGate || 0) <= 0 && energyNow >= cnotCost) {
           const dest = pickSafeZone(zoneId);
           if (dest && String(dest) !== zoneId) {
+            changedZone = true;
             survivor.zoneId = String(dest);
             survivor.gadgetEnergy = energyNow - cnotCost;
             survivor.cooldowns.cnotGate = cnotCd;
@@ -206,8 +214,20 @@ export function runDetonationTickPhase({
   }
 
 
+  // Cooldown, resource and hazard clocks preserve normalized fields. A
+  // relocation requires rebuilding the zone-bound spatial data as before.
+  const rows = Array.from(aliveMap.values());
+  const reuse = consumeResults && !changedZone;
+  const survivors = reuse ? rows : normalizeRuntimeSurvivorList(rows);
+  if (reuse) {
+    // A whole recovery clears the remainder. Keep the same explicit empty
+    // field as normalizing the actor would, even at a fractional boundary.
+    for (const actor of survivors) {
+      if (actor.hp > 0) actor._uniqueResourceRegen = normalizeUniqueResourceRegeneration(actor);
+    }
+  }
   return {
     newlyDead,
-    updatedSurvivors: normalizeRuntimeSurvivorList(Array.from(aliveMap.values())).filter((survivor) => Number(survivor.hp || 0) > 0),
+    updatedSurvivors: survivors.filter((survivor) => Number(survivor.hp || 0) > 0),
   };
 }

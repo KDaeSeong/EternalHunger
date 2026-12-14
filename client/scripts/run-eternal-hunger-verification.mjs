@@ -233,7 +233,7 @@ function verificationSourceHashes() {
   if (mode === 'frame-transport') paths.push('scripts/check-simulation-cooperative-yield.mjs',
     'scripts/check-simulation-phase-worker-client.mjs', 'scripts/check-simulation-phase-worker-input.mjs',
     'scripts/check-simulation-phase-executor-hook.mjs', 'scripts/check-simulation-phase-worker-match.mjs',
-    'scripts/lib/simulation-phase-worker-host.mjs', 'scripts/lib/hook-handler-harness.mjs',
+    'scripts/lib/simulation-phase-worker-host.mjs', 'scripts/lib/simulation-worker-cpu.mjs', 'scripts/lib/hook-handler-harness.mjs',
     'scripts/lib/run-random-isolation-match.mjs', 'scripts/check-verification-fingerprint.mjs', 'eslint.runtime.config.mjs');
   if (['build', 'runtime-build', 'full', 'phase-worker-release', 'module-resolution-compat', 'worker-build-context-parity'].includes(mode)) paths.push(
     'scripts/check-phase-worker-build-entry.mjs', 'scripts/check-simulation-module-resolution.mjs',
@@ -245,7 +245,7 @@ function verificationSourceHashes() {
     'scripts/check-simulation-phase-worker-input.mjs', 'scripts/check-simulation-phase-worker-client.mjs',
     'scripts/check-simulation-phase-executor-hook.mjs', 'scripts/check-simulation-phase-worker-match.mjs',
     'scripts/check-phase-result-readiness.mjs',
-    'scripts/lib/simulation-phase-worker-host.mjs', 'scripts/lib/hook-handler-harness.mjs',
+    'scripts/lib/simulation-phase-worker-host.mjs', 'scripts/lib/simulation-worker-cpu.mjs', 'scripts/lib/hook-handler-harness.mjs',
     'scripts/lib/register-simulation-modules.mjs', 'scripts/lib/run-random-isolation-match.mjs',
     'scripts/check-simulation-replay.mjs', 'scripts/check-replay-comparison-performance.mjs',
     'scripts/generate-simulation-version.mjs', 'eslint.runtime.config.mjs');

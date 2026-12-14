@@ -8,6 +8,8 @@ const workspace = '/game-saves/hunger-games/workspace';
 
 export function createGamePersistence({ request, capture, current, confirmReplace }) {
   const versions = new Map();
+  let activeSession;
+  let generation = 0;
 
   return async function gameRequest(method, url, data, options) {
     const record = method === 'POST' && /^\/game-records\/([a-z0-9_-]+)$/.exec(url);
@@ -23,8 +25,17 @@ export function createGamePersistence({ request, capture, current, confirmReplac
     if (!direct && !begin && !finish && !detail && !remove) return request(method, url, data, options);
 
     const session = capture();
-    const prefix = JSON.stringify([session.scope, session.revision]) + ':';
-    const key = prefix + (begin || finish ? workspace : url);
+    // Login revisions cannot be reused. Drop their slot entries when this
+    // tab first uses another session, even if the account has the same ID.
+    const identity = JSON.stringify([session.scope, session.revision]);
+    if (identity !== activeSession) {
+      activeSession = identity;
+      generation++;
+      versions.clear();
+    }
+    const owner = generation;
+    const ownsRequest = () => owner === generation && current(session);
+    const key = begin || finish ? workspace : url;
     const expected = data?.baseRevision ?? versions.get(key)?.revision ?? '';
     // A successful write only needs its revision and summary. Leave reads and
     // upload parts intact. A caller can still request a full echo with receiptOnly: false.
@@ -40,19 +51,20 @@ export function createGamePersistence({ request, capture, current, confirmReplac
       // After a fresh page load there is no base. Only an explicit choice may
       // replace that exact version. A second change during the prompt still fails.
       if (!(direct || begin) || expected || error.code !== 'SAVE_CONFLICT' || !existing?.revision
-        || !current(session) || !confirmReplace(existing) || !current(session)) throw error;
+        || !ownsRequest() || !confirmReplace(existing) || !ownsRequest()) throw error;
       response = await submit(existing.revision);
     }
-    if (!current(session)) return response;
+    if (!ownsRequest()) return response;
     const save = (options?.returnFullResponse ? response?.data : response)?.save;
     if (remove) {
-      for (const [path, entry] of versions) {
-        if (path.startsWith(prefix) && entry.id === url.split('/')[2]) versions.delete(path);
-      }
+      const removedId = url.split('?')[0].split('/')[2];
+      for (const [path, entry] of versions) if (entry.id === removedId) versions.delete(path);
     } else if (save?.revision && save.gameSlug && save.slotKey) {
-      const path = prefix + '/game-saves/' + save.gameSlug + '/' + save.slotKey;
+      // A deferred acceptance may outlive the response and its full payload.
+      const { id, revision } = save;
+      const path = '/game-saves/' + save.gameSlug + '/' + save.slotKey;
       const remember = () => {
-        if (current(session)) versions.set(path, { id: save.id, revision: save.revision });
+        if (ownsRequest()) versions.set(path, { id, revision });
       };
       if (detail && options?.deferSaveRevision) return { ...response, acceptRevision: remember };
       remember();

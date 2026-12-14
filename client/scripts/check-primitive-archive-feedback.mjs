@@ -18,7 +18,7 @@ const routeUrl = new URL('../src/app/games/primitive-archive/', import.meta.url)
 const componentUrl = new URL('_components/', routeUrl);
 const playSource = await readFile(new URL('PrimitiveArchivePlayContent.js', componentUrl), 'utf8');
 const engineSource = readEngineSources(new URL('_lib/primitiveArchiveEngine.js', routeUrl));
-const dataSource = await readFile(new URL('_lib/primitiveArchiveData.js', routeUrl), 'utf8');
+const { initResearchState, initCivicState } = await import(new URL('_lib/primitiveArchiveData.js', routeUrl));
 const actionSource = await readFile(new URL('PrimitiveArchiveActionWorkspace.js', componentUrl), 'utf8');
 const developerSource = await readFile(new URL('PrimitiveArchiveDeveloperTab.js', componentUrl), 'utf8');
 const campSource = await readFile(new URL('PrimitiveArchiveCampWorkspace.js', componentUrl), 'utf8');
@@ -551,7 +551,8 @@ for (const icon of [
   assert.match(iconSource, new RegExp(`\\n  ${icon}: `), `${icon} 문명 아카이브 UI 아이콘 매핑이 있어야 합니다.`);
 }
 
-assert.match(dataSource, /lastUnlockedActions: \[\]/, '연구와 사회 제도 상태는 마지막 해금 행동 목록을 저장해야 합니다.');
+assert.deepEqual(initResearchState().lastUnlockedActions, [], '연구 상태는 마지막 해금 행동 목록을 저장해야 합니다.');
+assert.deepEqual(initCivicState().lastUnlockedActions, [], '사회 제도 상태는 마지막 해금 행동 목록을 저장해야 합니다.');
 assert.match(engineSource, /lastUnlockText: unlockGroups\.unlockText/, '완료 처리에서 해금 효과 요약을 저장해야 합니다.');
 assert.match(engineSource, /lastUnlockedActions: unlockGroups\.actions/, '완료 처리에서 새 행동 이름을 저장해야 합니다.');
 assert.match(engineSource, /DEVELOPER_ACTION_IDS = \['gather', 'hunt', 'craft'/, '개발자 도구는 제작 성공률 보정을 포함해야 합니다.');

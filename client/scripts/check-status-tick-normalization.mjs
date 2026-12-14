@@ -81,6 +81,10 @@ function compare(rows, extra = {}) {
   const control = tick(rows, false, extra);
   const optimized = tick(rows, true, extra);
   assert.deepEqual(optimized, control);
+  // The main cycle transfers fresh status results. Keep the default external
+  // path as a reference, including zone changes, deaths, effects and timers.
+  const consumed = tick(structuredClone(rows), true, { ...extra, consumeStatusResults: true });
+  assert.deepEqual(consumed, control);
   assert.deepEqual(rows, before, 'Read-only status inputs must not be mutated.');
   comparisons++;
   return optimized;
@@ -203,16 +207,21 @@ check('untrusted default and world-resolution callers still normalize invalid le
 });
 check('normalized ingress avoids an actual normalization read; egress remains canonical', () => {
   const canonical = statusActor(actor('reads', { inventory: [{ itemId: 'mat', qty: 2 }] }));
-  const run = normalized => {
+  const run = (normalized, consumeStatusResults = false) => {
     let reads = 0;
     const row = { ...canonical };
     Object.defineProperty(row, 'stats', { enumerable: true, get: () => { reads++; return canonical.stats; } });
-    const result = tick([row], normalized, { useDetonation: false });
+    const result = tick([row], normalized, { useDetonation: false, consumeStatusResults });
     return { reads, result };
   };
   const control = run(false), optimized = run(true);
   assert.deepEqual(optimized.result, control.result);
-  assert.equal(control.reads, 3); assert.equal(optimized.reads, 1);
+  // Equipment selection now reads the slots and inventory directly instead
+  // of spreading the full actor (and its stats) a second time.
+  assert.equal(control.reads, 2); assert.equal(optimized.reads, 1);
+  const transferred = run(true, true);
+  assert.equal(transferred.reads, 0);
+  assert.deepEqual(transferred.result, control.result);
 });
 check('fresh varied status fixtures match default hazards, logs, deaths and RNG at every boundary', () => {
   for (let index = 0; index < 80; index++) for (const duration of [0, 0.25, 1, 3]) {

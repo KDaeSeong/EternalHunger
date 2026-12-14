@@ -275,15 +275,19 @@ function planGrowthTarget(actor, items, target, base, { mapObj, forbiddenIds, zo
   }
   const candidates = new Map();
   for (const row of base.missing) for (const zone of row.zones) candidates.set(zone, (candidates.get(zone) || 0) + row.need);
-  const ranked = [...candidates].map(([zoneId, need]) => {
+  // Distance, demand and the zone ID determine priority without a route.
+  // Resolve only the winning route, falling through if an edge is unusable.
+  const ranked = [...candidates].map(([zoneId, need]) => ({ zoneId, need, distance: distances.get(zoneId) }));
+  ranked.sort((a, b) => (a.distance - b.distance) || b.need - a.need || a.zoneId.localeCompare(b.zoneId));
+  for (const { zoneId } of ranked) {
     if (!routes.has(zoneId)) routes.set(zoneId, bfsNextStepToAnyTarget(current, new Set([zoneId]), zoneGraph, forbiddenIds));
-    const route = routes.get(zoneId);
-    return { zoneId, need, distance: distances.get(zoneId), ...route };
-  }).filter((row) => row.nextStep && row.nextStep !== current);
-  ranked.sort((a, b) => (a.distance - b.distance)
-    || b.need - a.need || a.zoneId.localeCompare(b.zoneId));
-  if (ranked.length) { base.targetZoneId = ranked[0].zoneId; base.nextStep = ranked[0].nextStep; }
-  else if (!base.blocked) base.blocked = candidates.size ? 'no_safe_path' : 'no_material_source';
+    const { nextStep } = routes.get(zoneId);
+    if (!nextStep || nextStep === current) continue;
+    base.targetZoneId = zoneId;
+    base.nextStep = nextStep;
+    return base;
+  }
+  base.blocked = candidates.size ? 'no_safe_path' : 'no_material_source';
   return base;
 }
 

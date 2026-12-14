@@ -270,7 +270,7 @@ for (const path of ['scripts/check-planning-power-snapshot.mjs', 'scripts/check-
 }
 console.log('PASS sorting reference, fixture and boundary test mutations invalidate their verification mode');
 for (const path of ['scripts/check-simulation-cooperative-yield.mjs', 'scripts/check-simulation-phase-worker-match.mjs',
-  'scripts/lib/simulation-phase-worker-host.mjs', 'scripts/lib/run-random-isolation-match.mjs']) {
+  'scripts/lib/simulation-phase-worker-host.mjs', 'scripts/lib/simulation-worker-cpu.mjs', 'scripts/lib/run-random-isolation-match.mjs']) {
   const before = verificationSources('frame-transport');
   const after = verificationSources('frame-transport', fileURLToPath(new URL(path, root)));
   assert.equal(typeof before[path], 'string');

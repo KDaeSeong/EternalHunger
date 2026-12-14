@@ -212,10 +212,16 @@ export function getSpatialMoveDelay(actor, nowSec, { forced = false } = {}) {
 }
 
 function movementBudget(actor, startSec, elapsedSec, { forced = false } = {}) {
-  const effects = getStoredActiveStatusEffects(actor);
   const delay = Math.max(0, Number(actor._actionReadyAtSec || 0) - startSec,
     forced ? 0 : Number(actor._recentCombatUntil || 0) - startSec);
   if (delay >= elapsedSec) return 0;
+  // No effect can expire inside this interval. Keep forced-movement and
+  // recovery checks, but avoid materializing a synthetic copy of the actor.
+  if (Array.isArray(actor.activeEffects) && actor.activeEffects.length === 0) {
+    if (!canMoveByStatus(actor, { forced }) || getSpatialMoveDelay(actor, startSec + delay, { forced }) > 0) return 0;
+    return getSpatialStats(actor).moveSpeed * (elapsedSec - delay);
+  }
+  const effects = getStoredActiveStatusEffects(actor);
   const boundaries = [...new Set([delay, elapsedSec, ...effects.map((effect) => effect.remainingDuration)
     .filter((end) => end != null && end > delay && end < elapsedSec)])].sort((a, b) => a - b);
   let distance = 0;

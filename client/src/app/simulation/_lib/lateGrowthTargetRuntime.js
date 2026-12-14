@@ -23,6 +23,10 @@ export function lockPreparedLateGrowthCatalog(items) {
   return items;
 }
 
+function compareTargetId(a, b) {
+  return String(a._id).localeCompare(String(b._id));
+}
+
 function lockedCatalogFacts(items) {
   if (!lockedCatalogs.has(items)) return null;
   if (lockedCatalogs.get(items)) return lockedCatalogs.get(items);
@@ -40,6 +44,9 @@ function lockedCatalogFacts(items) {
     if (!bySlotTier.has(group)) bySlotTier.set(group, []);
     bySlotTier.get(group).push(target);
   }
+  // ID is the final tie-breaker. Order each immutable group once so stable
+  // scoring can preserve the same slot / ID order without repeating collation.
+  for (const rows of bySlotTier.values()) rows.sort(compareTargetId);
   const facts = { termsByItem, byKey, bySlotTier };
   lockedCatalogs.set(items, facts);
   return facts;
@@ -139,7 +146,16 @@ export function getLateGrowthDecision(actor, items, { authoredOnly = false, incl
   }
   const compatibleWeapon = (target, slot) => slot !== 'weapon'
     || areEquipmentWeaponTypesCompatible(weapon, target.weaponType);
-  const candidates = [], issues = [];
+  const issues = [];
+  // Four priority classes: authored 5, authored 6, automatic 5, automatic 6.
+  // Within a class visit slots in their canonical order and compute the
+  // current inventory score once. No score is retained between decisions.
+  const groups = [[], [], [], []];
+  function addTarget(target, authored, tier, ingredients) {
+    let score = 0;
+    for (const row of ingredients) score += Math.min(row.qty, quantities.get(row.itemId) || 0);
+    groups[(authored ? 0 : 2) + tier - 5].push({ target, score });
+  }
   for (const slot of slots) {
     const currentTier = tiers[slot];
     for (const [group, tier] of [['legend', 5], ['transcend', 6]]) {
@@ -152,36 +168,34 @@ export function getLateGrowthDecision(actor, items, { authoredOnly = false, incl
         } else {
           const acquired = actor._lateAcquiredItemIds?.[group]?.[slot] === String(target._id);
           if (includeAcquired || (!owned.has(String(target._id)) && !acquired)) {
-            candidates.push({ target, authored: true, slot, tier });
+            addTarget(target, true, tier, termsByItem.get(target).ingredients);
           }
         }
       } else if (!authoredOnly && currentTier < tier) {
-        for (const target of bySlotTier.get(`${slot}:${tier}`) || []) {
+        const choices = bySlotTier.get(`${slot}:${tier}`);
+        if (!choices) continue;
+        if (!preparedCatalog) choices.sort(compareTargetId);
+        for (const target of choices) {
           if (!compatibleWeapon(target, slot) || owned.has(String(target._id))) continue;
           // Custom recipes may legitimately skip a tier. An under-equipped
           // actor only attempts such an upgrade when its real inputs are owned.
           if (currentTier >= 4 || termsByItem.get(target).ingredients
             .every((row) => (quantities.get(row.itemId) || 0) >= row.qty)) {
-            candidates.push({ target, authored: false, slot, tier });
+            addTarget(target, false, tier, termsByItem.get(target).ingredients);
           }
         }
       }
     }
   }
-  // Sorting compares the same candidates many times. Inventory cannot change
-  // during this synchronous call, but its score must be rebuilt on the next
-  // action after a pickup, craft, death or resource allocation.
-  const ingredientScores = new Map();
-  const ownedIngredients = (item) => {
-    if (!ingredientScores.has(item)) ingredientScores.set(item, termsByItem.get(item).ingredients
-      .reduce((sum, row) => sum + Math.min(row.qty, quantities.get(row.itemId) || 0), 0));
-    return ingredientScores.get(item);
-  };
-  candidates.sort((a, b) => Number(b.authored) - Number(a.authored) || a.tier - b.tier
-    || ownedIngredients(b.target) - ownedIngredients(a.target)
-    || slots.indexOf(a.slot) - slots.indexOf(b.slot) || String(a.target._id).localeCompare(String(b.target._id)));
-  return { targets: candidates.map((row) => row.target), issues,
-    authoredTargets: candidates.filter((row) => row.authored).map((row) => row.target) };
+  const targets = [], authoredTargets = [];
+  for (const [index, rows] of groups.entries()) {
+    if (rows.length > 1) rows.sort((a, b) => b.score - a.score);
+    for (const { target } of rows) {
+      targets.push(target);
+      if (index < 2) authoredTargets.push(target);
+    }
+  }
+  return { targets, issues, authoredTargets };
 }
 
 // Both views come from this one synchronous decision. Do not persist its

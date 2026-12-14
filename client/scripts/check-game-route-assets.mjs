@@ -35,6 +35,9 @@ for (const page of pages) {
   for (const [owner, selector] of styles) {
     assert.equal(css.includes(selector), page === owner, page + ' / ' + selector);
   }
+  for (const selector of ['.primitive-relation-meter', '.primitive-research-node.is-selected']) {
+    assert.equal(css.includes(selector), page === 'games/primitive-archive/play', page + ' / ' + selector);
+  }
   const js = assets(html, '.js').replaceAll('\\xb7', '·');
   const music = tracks.filter(track => js.includes(track)).length;
   const effects = cues.filter(key => js.includes(key)).length;

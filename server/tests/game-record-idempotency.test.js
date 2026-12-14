@@ -128,7 +128,7 @@ function makeFixture() {
     String,
     console: routeConsole,
     module: routeModule,
-    process,
+    process: { env: {} },
     require(name) {
       if (name === 'express') return express;
       if (name === '../models/GamePlayRecord') return GamePlayRecord;
@@ -220,6 +220,50 @@ test('the real model retries failed index creation and shares an in-flight index
   } finally {
     GamePlayRecord.collection.createIndex = originalCreateIndex;
   }
+});
+
+test('client record transport normalizes outcomes and keeps concurrent retries separate by account', async () => {
+  const { createGamePersistence } = await import('../../client/src/utils/gamePersistence.js');
+  const server = makeFixture();
+  let userId = USER_A;
+  const gameRequest = createGamePersistence({
+    request: async (method, url, body) => {
+      assert.equal(method, 'POST');
+      const reply = await server.post(body, { userId, gameSlug: url.split('/')[2] });
+      assert.ok(reply.statusCode === 200 || reply.statusCode === 201);
+      return structuredClone(reply.body);
+    },
+  });
+  const send = extra => gameRequest('POST', '/game-records/ba-srpg', {
+    clientRunId: 'scenario-1', result: 'mission-clear', payload: { state: { day: 14 } }, ...extra,
+  });
+  const replies = await Promise.all([send(), send()]);
+  assert.equal(replies.filter(reply => reply.replayed === true).length, 1);
+  for (const { record } of replies) {
+    assert.equal(record.id, replies[0].record.id);
+    assert.equal(record.result, 'clear');
+    assert.equal(record.resultDetail, 'mission-clear');
+    assert.equal(Object.hasOwn(record, 'payload'), false);
+  }
+  const retry = await send({ receiptOnly: false, payload: { state: { day: 22 } } });
+  assert.equal(retry.record.payload.state.day, 14);
+  userId = USER_B;
+  assert.notEqual((await send()).record.id, retry.record.id);
+  assert.equal(server.rows.length, 2);
+});
+
+test('UTF-8 record size rejects a byte past the default cap before consuming an identity', async () => {
+  const server = makeFixture();
+  const cap = 512 * 1024;
+  const filler = '기록'.repeat(50000);
+  const text = filler + 'x'.repeat(cap - Buffer.byteLength(JSON.stringify({ text: filler })));
+  const submit = value => server.post({ clientRunId: 'size-check', payload: { text: value } }, { gameSlug: 'company-report' });
+  assert.equal((await submit(text + 'x')).statusCode, 413);
+  assert.equal(server.rows.length, 0);
+  const accepted = await submit(text);
+  assert.equal(accepted.statusCode, 201);
+  assert.equal(accepted.body.record.payloadBytes, cap);
+  assert.equal(server.rows.length, 1);
 });
 
 test('compact record receipts preserve normal and duplicate results without changing stored data', async () => {

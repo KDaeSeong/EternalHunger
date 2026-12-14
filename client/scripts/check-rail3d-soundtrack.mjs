@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readEngineSources } from './lib/read-engine-sources.mjs';
 
 const clientRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const profilePath = path.join(clientRoot, 'src', 'app', 'games', '_lib', 'gameBgmProfiles.js');
 const soundtrackPath = path.join(clientRoot, 'src', 'app', 'games', 'rail3d-sim', '_lib', 'rail3dSoundtrack.js');
 const pagePath = path.join(clientRoot, 'src', 'app', 'games', 'rail3d-sim', 'play', 'page.js');
 const schedulePath = path.join(clientRoot, 'src', 'app', 'games', 'rail3d-sim', '_components', 'Rail3dScheduleTab.js');
-const enginePath = path.join(clientRoot, 'src', 'app', 'games', 'rail3d-sim', '_lib', 'rail3dEngine.js');
+const engineUrl = new URL('../src/app/games/rail3d-sim/_lib/rail3dEngine.js', import.meta.url);
 const iconPath = path.join(clientRoot, 'src', 'app', 'games', '_components', 'GameActionIcon.js');
 const cssPath = path.join(clientRoot, 'src', 'styles', 'AppShell.css');
 const dataRoot = path.join(clientRoot, 'src', 'app', 'games', 'rail3d-sim', '_data');
@@ -26,7 +27,7 @@ const [{ module: profiles }, { module: soundtrack }] = await Promise.all([
 const [pageSource, scheduleSource, engineSource, iconSource, cssSource, track, service, segmentData] = await Promise.all([
   readFile(pagePath, 'utf8'),
   readFile(schedulePath, 'utf8'),
-  readFile(enginePath, 'utf8'),
+  readEngineSources(engineUrl),
   readFile(iconPath, 'utf8'),
   readFile(cssPath, 'utf8'),
   readFile(path.join(dataRoot, 'sampleTrack.json'), 'utf8').then(JSON.parse),

@@ -29,6 +29,13 @@ export function applyActorPhaseStatusTick({
 
   const beforeHp = Number(actor?.hp || 0);
   if (Number(elapsedSec) === 0) return { actor: normalizeRuntimeSurvivor(actor), died: false };
+  // An empty effect list cannot tick or expire. Preserve updateEffects' HP
+  // cap and six-decimal rounding by taking this path only for settled HP.
+  if (Array.isArray(actor?.activeEffects) && !actor.activeEffects.length
+    && beforeHp > 0 && beforeHp <= Number(actor.maxHp)
+    && Math.round(beforeHp * 1e6) / 1e6 === beforeHp) {
+    return { actor: normalizeRuntimeSurvivor(actor), died: false };
+  }
   const beforeEffects = Array.isArray(actor?.activeEffects)
     ? actor.activeEffects.map((effect) => normalizeRuntimeEffect(effect)).filter(Boolean)
     : [];

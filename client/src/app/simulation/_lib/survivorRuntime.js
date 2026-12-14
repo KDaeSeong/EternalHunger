@@ -26,7 +26,10 @@ import {
 } from './uniqueResourceRuntime.js';
 
 function ensureEquipped(obj) {
-  const eq = obj?.equipped;
+  return resolveEquipped(obj?.equipped, Array.isArray(obj?.inventory) ? obj.inventory : []);
+}
+
+function resolveEquipped(eq, inv) {
   const nextEq = {
     weapon: eq && typeof eq === 'object' ? (eq.weapon ?? null) : null,
     head: eq && typeof eq === 'object' ? (eq.head ?? null) : null,
@@ -35,7 +38,6 @@ function ensureEquipped(obj) {
     shoes: eq && typeof eq === 'object' ? (eq.shoes ?? null) : null,
   };
 
-  const inv = Array.isArray(obj?.inventory) ? obj.inventory : [];
   const readTier = (it) => {
     const t = Number(it?.tier ?? it?.t ?? 1);
     return Number.isFinite(t) ? Math.max(1, Math.min(6, Math.floor(t))) : 1;
@@ -167,7 +169,7 @@ function normalizeRuntimeSurvivor(obj, opts = {}) {
     ...base,
     stats: normalizedStats,
     inventory,
-    equipped: ensureEquipped({ ...base, inventory }),
+    equipped: resolveEquipped(base.equipped, inventory),
     activeEffects: Array.isArray(base?.activeEffects) ? base.activeEffects.map((x) => normalizeRuntimeEffect(x)).filter(Boolean) : [],
     cooldowns: {
       portableSafeZone: 0,

@@ -18,8 +18,7 @@ import {
   SAVE_VERSION,
   applyLocalPackAction,
   auditLogoPackAction,
-  buildEvents,
-  buildTracks,
+  buildRaceCatalogView,
   createNewState,
   dataPackReleaseReportForState,
   generateRaceCardAction,
@@ -33,8 +32,6 @@ import {
   scoreState,
   seasonCalendarReport,
   summaryForState,
-  visibleEvents,
-  visibleTracks,
 } from '../_lib/racingLogosEngine';
 import {
   racingLogosResultPresentation,
@@ -127,10 +124,7 @@ export default function RacingLogosDemoPlayPage() {
   const [actionPresentation, setActionPresentation] = useState(() => racingLogosResultPresentation(state, state));
   const musicSceneTimerRef = useRef(null);
 
-  const tracks = useMemo(() => visibleTracks(state), [state]);
-  const events = useMemo(() => visibleEvents(state), [state]);
-  const allTracks = useMemo(() => buildTracks(state), [state]);
-  const allEvents = useMemo(() => buildEvents(state), [state]);
+  const { tracks, events, allTracks, allEvents } = useMemo(() => buildRaceCatalogView(state), [state]);
   const audit = useMemo(() => latestAudit(state), [state]);
   const packMatrix = useMemo(() => localPackMatrix(state), [state]);
   const calendar = useMemo(() => seasonCalendarReport(state), [state]);

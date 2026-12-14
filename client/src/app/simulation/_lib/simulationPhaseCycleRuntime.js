@@ -406,7 +406,9 @@ function* simulationPhaseSteps({
           phaseIdxNow, phaseStartSec, reviveCutoffIdx, ruleset,
           suddenDeathActive: Boolean(suddenDeathActiveRef?.current), tickSec: 1,
           updatedSurvivors: statusActors, normalizedSurvivors: true, useDetonation, zoneGraph,
-          intervalStartActors: [...liveMap.values()],
+          // The status results were created solely for this interval. The
+          // start-of-interval roster must remain independent for effect ages.
+          consumeStatusResults: true, intervalStartActors: [...liveMap.values()],
         },
         actions: { addLog, atNow, emitDeathRunEventOnce, getZoneName, setDeathMetadata },
       });

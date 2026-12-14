@@ -211,6 +211,66 @@ function fixture({ rows = [] } = {}) {
   };
 }
 
+test('client revision state follows the active owner across deferred loads, deletion and recreation', async () => {
+  const { createGamePersistence } = await import('../../client/src/utils/gamePersistence.js');
+  const server = fixture();
+  let userId = USER_A;
+  const path = '/game-saves/company-report/quick';
+  const gameRequest = createGamePersistence({
+    capture: () => ({ scope: userId, revision: 1 }),
+    current: session => session.scope === userId,
+    confirmReplace: () => false,
+    request: async (method, url, body) => {
+      const direct = method === 'PUT';
+      const params = direct ? { gameSlug: 'company-report', slotKey: 'quick' } : { id: url.split('?')[0].split('/')[2] };
+      const res = await server.request(method, direct ? '/:gameSlug/:slotKey' : '/:id', { userId, params, body });
+      if (res.statusCode >= 400) {
+        throw Object.assign(new Error(res.body.error), { code: res.body.code, status: res.statusCode, response: { data: res.body } });
+      }
+      return structuredClone(res.body);
+    },
+  });
+  const write = month => gameRequest('PUT', path, { payload: { state: { month } } });
+  const first = await write(1);
+  const detail = '/game-saves/' + first.save.id;
+  assert.equal(Object.hasOwn(first.save, 'payload'), false);
+  const pending = await gameRequest('GET', detail, null, { deferSaveRevision: true });
+  assert.equal(pending.save.payload.state.month, 1);
+
+  userId = USER_B;
+  await assert.rejects(gameRequest('GET', detail), { status: 404 });
+  const second = await write(2);
+  assert.notEqual(second.save.id, first.save.id);
+  userId = USER_A;
+  await assert.rejects(write(3), { code: 'SAVE_CONFLICT' });
+  pending.acceptRevision();
+  await assert.rejects(write(4), { code: 'SAVE_CONFLICT' });
+  assert.equal((await gameRequest('GET', detail)).save.payload.state.month, 1);
+  await write(5);
+  await gameRequest('DELETE', detail + '?origin=quick');
+  const recreated = await write(6);
+  assert.notEqual(recreated.save.id, first.save.id);
+
+  userId = USER_B;
+  assert.equal((await gameRequest('GET', '/game-saves/' + second.save.id)).save.payload.state.month, 2);
+});
+
+test('UTF-8 slot size accepts the exact default cap and rejects one more byte without changing the revision', async () => {
+  const server = fixture();
+  const cap = 1024 * 1024;
+  const filler = '기록'.repeat(100000);
+  const text = filler + 'x'.repeat(cap - Buffer.byteLength(JSON.stringify({ text: filler })));
+  const first = await server.put({ payload: { text } });
+  assert.equal(first.statusCode, 200);
+  assert.equal(first.body.save.payloadBytes, cap);
+  const { revision, id } = first.body.save;
+  const rejected = await server.put({ baseRevision: revision, payload: { text: text + 'x' } });
+  assert.equal(rejected.statusCode, 413);
+  const restored = await server.request('GET', '/:id', { params: { id } });
+  assert.equal(restored.body.save.revision, revision);
+  assert.equal(restored.body.save.payload.text, text);
+});
+
 function seededRows(count, { userId = USER_A, gameSlug = 'primitive-archive' } = {}) {
   return Array.from({ length: count }, (_, index) => ({
     _id: String(index + 1).padStart(24, '0'), userId, gameSlug,
