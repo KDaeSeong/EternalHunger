@@ -1,3 +1,4 @@
+import { themeCues } from '../src/app/games/_lib/gameSfxProfiles.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
@@ -237,7 +238,7 @@ assert.equal(
 );
 
 const iconSource = await readFile(new URL('../src/app/games/_components/GameActionIcon.js', import.meta.url), 'utf8');
-const sfxSource = await readFile(new URL('../src/app/games/_lib/useGameSfx.js', import.meta.url), 'utf8');
+const sfxSource = await readFile(new URL('../src/app/games/_lib/gameSfxProfiles.js', import.meta.url), 'utf8');
 const audioThemeSource = await readFile(new URL('../src/app/games/_lib/gameAudioThemes.js', import.meta.url), 'utf8');
 const pageSource = await readFile(new URL('../src/app/simulation/_components/SimulationPageView.js', import.meta.url), 'utf8');
 const gameScreenSource = await readFile(new URL('../src/app/simulation/_components/SimulationGameScreen.js', import.meta.url), 'utf8');
@@ -337,10 +338,10 @@ for (const cue of requiredCues) {
   assert.match(sfxSource, new RegExp(`\\b${cue}:\\s*\\[`), `Missing Eternal Hunger cue: ${cue}`);
 }
 
-const eternalThemeMatch = sfxSource.match(/eternal:\s*\{([\s\S]*?)\n\s{2}\},\n\s{2}twenty:/);
-assert.ok(eternalThemeMatch, 'Eternal Hunger must use a dedicated SFX theme.');
+const eternalCues = themeCues('eternal');
+assert.ok(eternalCues, 'Eternal Hunger must use a dedicated SFX theme.');
 for (const cue of ['click', 'tab', 'select', 'confirm', 'start', ...requiredCues]) {
-  assert.match(eternalThemeMatch[1], new RegExp(`\\b${cue}:\\s*\\[`), `Missing enriched Eternal Hunger cue: ${cue}`);
+  assert.ok(eternalCues[cue]?.length, `Missing enriched Eternal Hunger cue: ${cue}`);
 }
 assert.match(audioThemeSource, /\['eternalhunger',\s*'eternal'\]/, 'Eternal Hunger route must resolve to its dedicated SFX theme.');
 assert.match(audioThemeSource, /\['simulation',\s*'eternal'\]/, 'Simulation route must resolve to the Eternal Hunger SFX theme.');

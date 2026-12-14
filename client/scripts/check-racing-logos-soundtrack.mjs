@@ -1,3 +1,4 @@
+import { themeCues } from '../src/app/games/_lib/gameSfxProfiles.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
@@ -14,7 +15,6 @@ import {
 const routeUrl = new URL('../src/app/games/racing-logos-demo/', import.meta.url);
 const pageSource = await readFile(new URL('play/page.js', routeUrl), 'utf8');
 const profileSource = await readFile(new URL('../src/app/games/_lib/gameBgmProfiles.js', import.meta.url), 'utf8');
-const soundSource = await readFile(new URL('../src/app/games/_lib/useGameSfx.js', import.meta.url), 'utf8');
 const cssSource = await readFile(new URL('../src/styles/AppShell.css', import.meta.url), 'utf8');
 const componentSources = await Promise.all([
   'RacingLogosRaceTab.js',
@@ -77,7 +77,7 @@ for (const token of [
   assert.ok(pageSource.includes(token), `플레이 페이지에 ${token} 연동이 필요합니다.`);
 }
 
-const racingSfxBlock = soundSource.match(/\n  racing: \{([\s\S]*?)\n  \},\n\};/)?.[1] || '';
+const racingCues = themeCues('racing');
 for (const cue of [
   'start', 'logoAudit', 'logoAuditPerfect', 'packApply', 'packClear',
   'packInvalid', 'raceCard', 'seasonCard', 'dataPackReady', 'draftLoaded',
@@ -85,7 +85,7 @@ for (const cue of [
   'raceFastStart', 'raceSlowStart', 'raceStaminaWarning', 'racePhotoFinish',
   'raceFinalSpurt', 'raceFinish', 'raceStrategy',
 ]) {
-  assert.match(racingSfxBlock, new RegExp(`\\n    ${cue}: \\[`), `${cue}는 레이싱 전용 효과음이어야 합니다.`);
+  assert.ok(racingCues[cue]?.length, `${cue}는 레이싱 전용 효과음이어야 합니다.`);
 }
 
 const joinedComponents = componentSources.join('\n');
@@ -102,7 +102,7 @@ for (const arrangement of [
   'racingGarage', 'racingTelemetry', 'racingGrid', 'racingCircuit',
   'racingRedFlag', 'racingPodium', 'racingArchive',
 ]) {
-  assert.ok(profileSource.includes(`${arrangement}: sceneArrangement`), `${arrangement} 장편 편곡이 필요합니다.`);
+  assert.ok(profileSource.includes(`${arrangement}: () => sceneArrangement`), `${arrangement} 장편 편곡이 필요합니다.`);
 }
 
 console.log('soundtrackScenes', RACING_LOGOS_SOUNDTRACK.length);

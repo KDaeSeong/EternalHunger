@@ -27,6 +27,7 @@ import {
   gameBgmChordRoot,
   gameBgmChordVoicing,
   gameBgmNoteFrequency,
+  DEFAULT_BGM_BADGE,
   gameBgmProfile,
   gameBgmStepDuration,
 } from '../_lib/gameBgmProfiles';
@@ -1896,7 +1897,7 @@ export default function GameBgmProvider({ children }) {
     readGameBgmVolume,
     serverBgmVolumeSnapshot,
   );
-  const activeProfile = gameBgmProfile(activeTheme);
+  const activeProfile = activeTheme ? gameBgmProfile(activeTheme) : DEFAULT_BGM_BADGE;
 
   const setMusicScene = useCallback((theme = '') => {
     const nextTheme = String(theme || '').trim().toLowerCase();

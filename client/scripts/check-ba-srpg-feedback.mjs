@@ -1,3 +1,4 @@
+import { readEngineSources } from './lib/read-engine-sources.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
@@ -44,10 +45,8 @@ const campaignSource = await readFile(new URL('../src/app/games/ba-srpg/_compone
 const visualsSource = await readFile(new URL('../src/app/games/ba-srpg/_components/BaSrpgVisuals.js', import.meta.url), 'utf8');
 const pageSource = await readFile(new URL('../src/app/games/ba-srpg/play/page.js', import.meta.url), 'utf8');
 const iconSource = await readFile(new URL('../src/app/games/_components/GameActionIcon.js', import.meta.url), 'utf8');
-const sfxSource = await readFile(new URL('../src/app/games/_lib/useGameSfx.js', import.meta.url), 'utf8');
-const engineSource = (await Promise.all(['baSrpgEngine.js', 'baSrpgState.js'].map(
-  name => readFile(new URL('../src/app/games/ba-srpg/_lib/' + name, import.meta.url), 'utf8'),
-))).join('\n');
+const sfxSource = await readFile(new URL('../src/app/games/_lib/gameSfxProfiles.js', import.meta.url), 'utf8');
+const engineSource = readEngineSources(new URL('../src/app/games/ba-srpg/_lib/baSrpgEngine.js', import.meta.url), ['baSrpgState.js']);
 const cssSource = await readFile(new URL('../src/styles/AppShell.css', import.meta.url), 'utf8');
 
 function state(overrides = {}) {

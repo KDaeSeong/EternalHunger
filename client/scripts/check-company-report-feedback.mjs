@@ -1,3 +1,4 @@
+import { baseCues } from '../src/app/games/_lib/gameSfxProfiles.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
@@ -51,7 +52,6 @@ const guidanceSource = await readFile(new URL('CompanyReportGuidancePanel.js', c
 const managementSource = await readFile(new URL('CompanyReportManagementPanels.js', componentUrl), 'utf8');
 const visualsSource = await readFile(new URL('CompanyReportVisuals.js', componentUrl), 'utf8');
 const iconSource = await readFile(new URL('../src/app/games/_components/GameActionIcon.js', import.meta.url), 'utf8');
-const soundSource = await readFile(new URL('../src/app/games/_lib/useGameSfx.js', import.meta.url), 'utf8');
 const cssSource = await readFile(new URL('../src/styles/AppShell.css', import.meta.url), 'utf8');
 
 function seed(runId = 'company-feedback') {
@@ -458,7 +458,7 @@ const resultCues = [
   'advance', 'wait',
 ];
 for (const cue of resultCues) {
-  assert.match(soundSource, new RegExp(`\\n  ${cue}: \\[`), `${cue} 결과음 프로필이 있어야 합니다.`);
+  assert.ok(baseCues()[cue]?.length, `${cue} 결과음 프로필이 있어야 합니다.`);
 }
 for (const icon of [
   'ledger', 'order', 'shipment', 'collection', 'production', 'inventory', 'valuation', 'inventory-write-down', 'sales', 'tax',

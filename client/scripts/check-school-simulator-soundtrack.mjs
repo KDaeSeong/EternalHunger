@@ -1,3 +1,4 @@
+import { themeCues } from '../src/app/games/_lib/gameSfxProfiles.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
@@ -15,7 +16,6 @@ const routeUrl = new URL('../src/app/games/school-simulator/', import.meta.url);
 const pageSource = await readFile(new URL('play/page.js', routeUrl), 'utf8');
 const featureSource = await readFile(new URL('_components/SchoolSimulatorFeatureTabs.js', routeUrl), 'utf8');
 const profileSource = await readFile(new URL('../src/app/games/_lib/gameBgmProfiles.js', import.meta.url), 'utf8');
-const soundSource = await readFile(new URL('../src/app/games/_lib/useGameSfx.js', import.meta.url), 'utf8');
 const cssSource = await readFile(new URL('../src/styles/AppShell.css', import.meta.url), 'utf8');
 
 assert.equal(SCHOOL_SIMULATOR_SOUNDTRACK.length, 8, '학교 시뮬레이터는 8개 상황별 음악 장면을 제공해야 합니다.');
@@ -77,13 +77,13 @@ for (const action of [
   assert.ok(featureSource.includes(`icon: '${action}'`), `${action} 기능 탭 아이콘이 필요합니다.`);
 }
 
-const schoolSfxBlock = soundSource.match(/\n  school: \{([\s\S]*?)\n  \},\n  coding:/)?.[1] || '';
+const schoolCues = themeCues('school');
 for (const cue of [
   'schoolNewRun', 'schoolSemester', 'schoolFestivalStart', 'schoolFestivalComplete',
   'schoolIncident', 'schoolResolution', 'schoolCrisis', 'schoolRecovery',
   'schoolBell', 'schoolCounseling', 'schoolLesson', 'schoolClub', 'schoolBlocked',
 ]) {
-  assert.match(schoolSfxBlock, new RegExp(`\\n    ${cue}: \\[`), `${cue}는 학교 전용 효과음이어야 합니다.`);
+  assert.ok(schoolCues[cue]?.length, `${cue}는 학교 전용 효과음이어야 합니다.`);
 }
 
 assert.ok(cssSource.includes('.game-save-row.school-icon-row'), '학교 아이콘 행 데스크톱 레이아웃이 필요합니다.');
@@ -92,7 +92,7 @@ for (const arrangement of [
   'schoolMorning', 'schoolClassroom', 'schoolCounseling', 'schoolCampus',
   'schoolFestival', 'schoolIncident', 'schoolSemester', 'schoolAfterschool',
 ]) {
-  assert.ok(profileSource.includes(`${arrangement}: sceneArrangement`), `${arrangement} 장편 편곡이 필요합니다.`);
+  assert.ok(profileSource.includes(`${arrangement}: () => sceneArrangement`), `${arrangement} 장편 편곡이 필요합니다.`);
 }
 
 console.log('soundtrackScenes', SCHOOL_SIMULATOR_SOUNDTRACK.length);

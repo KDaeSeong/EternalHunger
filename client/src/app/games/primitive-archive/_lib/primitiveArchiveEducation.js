@@ -1,4 +1,10 @@
-import { STUDY_BONUS_POINTS } from './primitiveArchiveAncestralFaith.js';
+export const STUDY_BONUS_POINTS = 2;
+
+export function studyContributionBonus(baseContribution, remainingNeed) {
+  if (!Number.isFinite(baseContribution) || baseContribution <= 0
+    || !Number.isFinite(remainingNeed) || remainingNeed <= 0) return 0;
+  return Math.min(STUDY_BONUS_POINTS, Math.max(0, remainingNeed - baseContribution));
+}
 
 export const DEFAULT_TRIBE_EDUCATION_PLAN = Object.freeze({ teachers: 0 });
 

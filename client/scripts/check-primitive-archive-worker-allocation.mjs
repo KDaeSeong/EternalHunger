@@ -1,18 +1,14 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { registerHooks } from 'node:module';
 import crypto from 'node:crypto';
 import './lib/register-simulation-modules.mjs';
 
 const engineUrl = new URL('../src/app/games/primitive-archive/_lib/primitiveArchiveEngine.js', import.meta.url);
-const oracleUrl = `${engineUrl.href}?worker-allocation-economy-oracle`;
-registerHooks({ load(url, context, nextLoad) {
-  if (url !== oracleUrl) return nextLoad(url, context);
-  return { format: 'module', shortCircuit: true, source: readFileSync(engineUrl, 'utf8')
-    + '\nexport { settleTribeDay, autoAssignTribeWorkers, settlementEveningPlan, tribeFoodStock };\n' };
-} });
 const engine = await import(engineUrl.href);
-const actual = await import(oracleUrl);
+const { settleTribeDay } = await import(new URL('engine/settlement.js', engineUrl));
+const { autoAssignTribeWorkers } = await import(new URL('engine/workforce.js', engineUrl));
+const { settlementEveningPlan } = await import(new URL('engine/night.js', engineUrl));
+const { tribeFoodStock } = await import(new URL('primitiveArchiveData.js', engineUrl));
+const actual = { settleTribeDay, autoAssignTribeWorkers, settlementEveningPlan, tribeFoodStock };
 const calendar = await import('../src/app/games/primitive-archive/_lib/primitiveArchiveCalendar.js');
 const checkpoint = await import('../src/app/games/primitive-archive/_lib/primitiveArchiveCheckpoint.js');
 const clone = value => structuredClone(value);

@@ -1,3 +1,4 @@
+import { baseCues } from '../src/app/games/_lib/gameSfxProfiles.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
@@ -51,7 +52,6 @@ const semanticComponentSources = await Promise.all([
 ].map((name) => readFile(new URL(name, componentUrl), 'utf8')));
 const visualSource = await readFile(new URL('RacingLogosVisuals.js', componentUrl), 'utf8');
 const iconSource = await readFile(new URL('../src/app/games/_components/GameActionIcon.js', import.meta.url), 'utf8');
-const soundSource = await readFile(new URL('../src/app/games/_lib/useGameSfx.js', import.meta.url), 'utf8');
 const styleSource = await readFile(new URL('../src/styles/AppShell.css', import.meta.url), 'utf8');
 
 function seed(runId = 'racing-feedback') {
@@ -233,7 +233,7 @@ for (const cue of [
   'raceFastStart', 'raceSlowStart', 'raceStaminaWarning', 'racePhotoFinish',
   'raceFinalSpurt', 'raceFinish', 'raceStrategy',
 ]) {
-  assert.match(soundSource, new RegExp(`\\n  ${cue}: \\[`), `${cue} 결과음 프로필이 있어야 합니다.`);
+  assert.ok(baseCues()[cue]?.length, `${cue} 결과음 프로필이 있어야 합니다.`);
 }
 for (const icon of [
   'logo-audit', 'logo-perfect', 'race-card', 'season-card', 'release-ready', 'pack-apply',

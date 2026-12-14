@@ -7,7 +7,7 @@ const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString('b
 const { twentyQuestionsFeedback } = await import(moduleUrl);
 const [iconSource, sfxSource, shellSource, roomSource, lobbySource, progressSource, meterSource, styleSource] = await Promise.all([
   readFile(new URL('../src/app/games/_components/GameActionIcon.js', import.meta.url), 'utf8'),
-  readFile(new URL('../src/app/games/_lib/useGameSfx.js', import.meta.url), 'utf8'),
+  readFile(new URL('../src/app/games/_lib/gameSfxProfiles.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/app/games/_components/GamePlayShell.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/app/twenty-questions/_components/TwentyQuestionsRoomContent.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/app/twenty-questions/page.js', import.meta.url), 'utf8'),

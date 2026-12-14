@@ -1,3 +1,4 @@
+import { themeCues } from '../src/app/games/_lib/gameSfxProfiles.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
@@ -6,7 +7,7 @@ const source = await readFile(sourceUrl, 'utf8');
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
 const feedback = await import(moduleUrl);
 const iconSource = await readFile(new URL('../src/app/games/_components/GameActionIcon.js', import.meta.url), 'utf8');
-const sfxSource = await readFile(new URL('../src/app/games/_lib/useGameSfx.js', import.meta.url), 'utf8');
+const sfxSource = await readFile(new URL('../src/app/games/_lib/gameSfxProfiles.js', import.meta.url), 'utf8');
 const pageSource = await readFile(new URL('../src/app/games/si-coding-sim/play/page.js', import.meta.url), 'utf8');
 const componentRootUrl = new URL('../src/app/games/si-coding-sim/_components/', import.meta.url);
 const componentFiles = [
@@ -157,9 +158,8 @@ assert.deepEqual(feedback.siCodingFeedbackImpacts(base, codingState({ runId: 'co
 ['taskSelect', 'taskReset', 'documentReview', 'documentReviewUndo', 'supportHint', 'supportRisk', 'projectSelect', 'projectHeld', 'codingBlocked', 'codeFileSelect', 'codeSubmit'].forEach((key) => {
   assert.ok(sfxSource.includes(`${key}: [`), `${key} 전용 효과음이 필요합니다.`);
 });
-const codingThemeMatch = sfxSource.match(/\r?\n  coding: \{([\s\S]*?)\r?\n  \},\r?\n  rail: \{/);
-assert.ok(codingThemeMatch, 'coding 테마 효과음 블록이 필요합니다.');
-const codingTheme = codingThemeMatch[1];
+const codingCues = themeCues('coding');
+assert.ok(codingCues, 'coding 테마 효과음 블록이 필요합니다.');
 const themedCueKeys = [
   'nav', 'start', 'deploy', 'projectApproved', 'projectHeld', 'projectRejected',
   'codePerfect', 'codePass', 'codeFail', 'taskSelect', 'taskReset', 'documentReview',
@@ -167,14 +167,15 @@ const themedCueKeys = [
   'codingBlocked', 'codeFileSelect', 'codeSubmit', 'save', 'load', 'archive',
 ];
 themedCueKeys.forEach((key) => {
-  const cueMatch = codingTheme.match(new RegExp(`\\r?\\n    ${key}: \\[([\\s\\S]*?)\\r?\\n    \\],`));
+  const cueMatch = codingCues[key];
   assert.ok(cueMatch, `${key} coding 테마 효과음이 필요합니다.`);
-  const layerCount = (cueMatch[1].match(/\{/g) || []).length;
+  const layerCount = cueMatch.length;
   assert.ok(layerCount >= 3, `${key} coding 효과음은 최소 3개 레이어가 필요합니다.`);
 });
-const codingNoiseLayers = (codingTheme.match(/source: 'noise'/g) || []).length;
-const codingReverbLayers = (codingTheme.match(/reverb:/g) || []).length;
-const codingPanLayers = (codingTheme.match(/pan:/g) || []).length;
+const codingLayers = Object.values(codingCues).flat();
+const codingNoiseLayers = codingLayers.filter((layer) => layer.source === 'noise').length;
+const codingReverbLayers = codingLayers.filter((layer) => 'reverb' in layer).length;
+const codingPanLayers = codingLayers.filter((layer) => 'pan' in layer).length;
 assert.ok(codingNoiseLayers >= 23, 'coding 테마는 키보드·컴파일 질감을 위한 노이즈 레이어가 충분해야 합니다.');
 assert.ok(codingReverbLayers >= 23, 'coding 테마는 승인·검수 여운을 장면별로 구분해야 합니다.');
 assert.ok(codingPanLayers >= 75, 'coding 테마는 터미널 신호가 한쪽에 몰리지 않도록 스테레오 배치를 사용해야 합니다.');

@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 import './lib/register-simulation-modules.mjs';
-import { readFileSync } from 'node:fs';
-import ts from 'typescript';
 
 const engine = await import('../src/app/games/primitive-archive/_lib/primitiveArchiveEngine.js');
-const { RECIPES } = await import('../src/app/games/primitive-archive/_lib/primitiveArchiveData.js');
 const fresh = () => engine.createNewState({ runId: 'production-requirement-guide-fresh',
   now: '2026-11-12T00:00:00.000Z', rng: () => 0.5 });
 const state = fresh();
@@ -18,16 +15,9 @@ for (const option of processing.options) {
 const { productionRequirementGuide } = await import('../src/app/games/primitive-archive/_lib/primitiveArchiveProductionRequirementGuide.js');
 assert.equal(typeof productionRequirementGuide, 'function');
 
-// Read the current executable recipe declarations, not copied expected recipes or old reports.
-const source = readFileSync(new URL('../src/app/games/primitive-archive/_lib/primitiveArchiveEngine.js', import.meta.url), 'utf8');
-const ast = ts.createSourceFile('engine.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-const declarations = new Map();
-for (const statement of ast.statements) if (ts.isVariableStatement(statement)) {
-  for (const declaration of statement.declarationList.declarations) declarations.set(declaration.name.getText(ast), declaration.initializer?.getText(ast));
-}
-const constants = ['FOOD_PRESERVATION_COST', 'FOOD_PRESERVATION_REWARD', 'PRODUCTION_ACTION_RECIPES', 'SPECIALIZED_ACTION_DEFS', 'CIVILIZATION_ACTION_DEFS'];
-const actual = new Function('RECIPES', constants.map(name => `const ${name} = ${declarations.get(name)};`).join('\n')
-  + '\nreturn { PRODUCTION_ACTION_RECIPES, SPECIALIZED_ACTION_DEFS, CIVILIZATION_ACTION_DEFS };')(RECIPES);
+const { PRODUCTION_ACTION_RECIPES, CIVILIZATION_ACTION_DEFS } = await import('../src/app/games/primitive-archive/_lib/engine/production.js');
+const { SPECIALIZED_ACTION_DEFS } = await import('../src/app/games/primitive-archive/_lib/engine/communityActions.js');
+const actual = { PRODUCTION_ACTION_RECIPES, SPECIALIZED_ACTION_DEFS, CIVILIZATION_ACTION_DEFS };
 const dailyRecipeIds = Object.keys(actual.PRODUCTION_ACTION_RECIPES)
   .filter(id => !actual.CIVILIZATION_ACTION_DEFS.find(profile => profile.id === id)?.annualOnly);
 const freeze = value => {

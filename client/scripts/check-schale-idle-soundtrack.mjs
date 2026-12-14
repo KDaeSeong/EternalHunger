@@ -86,7 +86,7 @@ for (const arrangement of [
   'idleReward',
   'idleSetback',
 ]) {
-  assert.ok(profileSource.includes(`${arrangement}: sceneArrangement`), `${arrangement} 장편 편곡이 필요합니다.`);
+  assert.ok(profileSource.includes(`${arrangement}: () => sceneArrangement`), `${arrangement} 장편 편곡이 필요합니다.`);
 }
 
 for (const action of SCHALE_IDLE_SOUNDTRACK.map((row) => row.icon)) {

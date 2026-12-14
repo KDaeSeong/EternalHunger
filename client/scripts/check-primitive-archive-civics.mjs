@@ -1,10 +1,11 @@
+import { readEngineSources } from './lib/read-engine-sources.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import './lib/register-simulation-modules.mjs';
 
 const rootUrl = new URL('../src/app/games/primitive-archive/_lib/', import.meta.url);
 const lore = await import(new URL('primitiveArchiveAdvancementLore.js', rootUrl));
-const engineSource = await readFile(new URL('primitiveArchiveEngine.js', rootUrl), 'utf8');
+const engineSource = readEngineSources(new URL('primitiveArchiveEngine.js', rootUrl));
 const engine = await import(new URL('primitiveArchiveEngine.js', rootUrl));
 const runtime = await import(new URL('primitiveArchivePageRuntime.js', rootUrl));
 const feedback = await import(new URL('primitiveArchiveFeedback.js', rootUrl));

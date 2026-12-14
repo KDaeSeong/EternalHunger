@@ -91,7 +91,7 @@ for (const action of ['finance', 'trade', 'closing', 'contract', 'capital', 'sna
   assert.match(iconSource, new RegExp(`\\b${action}:`), `${action} 행동 아이콘 매핑이 필요합니다.`);
 }
 for (const arrangement of ['companyBoard', 'companyTrade', 'companyClosing', 'companyGlobal', 'companyCapital', 'companyAudit', 'companyCrisis']) {
-  assert.ok(profileSource.includes(`${arrangement}: sceneArrangement`), `${arrangement} 장편 편곡이 필요합니다.`);
+  assert.ok(profileSource.includes(`${arrangement}: () => sceneArrangement`), `${arrangement} 장편 편곡이 필요합니다.`);
 }
 
 console.log('soundtrackScenes', COMPANY_REPORT_SOUNDTRACK.length);

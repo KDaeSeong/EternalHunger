@@ -1,3 +1,4 @@
+import { baseCues, themeCues, THEME_SPATIAL_MIXES } from '../src/app/games/_lib/gameSfxProfiles.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
@@ -52,7 +53,6 @@ const marketSource = await readFile(new URL('MyAnimeCraftMarketTab.js', componen
 const recordsSource = await readFile(new URL('MyAnimeCraftRecordsTab.js', componentUrl), 'utf8');
 const visualsSource = await readFile(new URL('MyAnimeCraftVisuals.js', componentUrl), 'utf8');
 const iconSource = await readFile(new URL('../src/app/games/_components/GameActionIcon.js', import.meta.url), 'utf8');
-const soundSource = await readFile(new URL('../src/app/games/_lib/useGameSfx.js', import.meta.url), 'utf8');
 const styleSource = await readFile(new URL('../src/styles/AppShell.css', import.meta.url), 'utf8');
 
 const teams = [
@@ -520,21 +520,21 @@ const resultCues = [
   'starleagueSweep', 'starleagueReverseSweep', 'starleagueClutch',
 ];
 for (const cue of resultCues) {
-  assert.match(soundSource, new RegExp(`\\n  ${cue}: \\[`), `${cue} 결과음 프로필이 있어야 합니다.`);
+  assert.ok((themeCues('starleague')[cue] ?? baseCues()[cue])?.length, `${cue} 결과음 프로필이 있어야 합니다.`);
 }
 for (const cue of new Set(broadcastCueCases.map((row) => row[2]))) {
-  assert.match(soundSource, new RegExp(`\\n  ${cue}: \\\[`), `${cue} 중계 재생 효과음 프로필이 있어야 합니다.`);
+  assert.ok((themeCues('starleague')[cue] ?? baseCues()[cue])?.length, `${cue} 중계 재생 효과음 프로필이 있어야 합니다.`);
 }
 assert.equal(
   gameAudioThemeForPath('/games/myanimecraft/play'),
-  'starleague',
-  '스타리그 라우트는 전용 효과음 테마를 사용해야 합니다.',
+  '',
+  'The retired page must not start game audio.',
 );
-assert.match(pageSource, /useGameSfx\(\{ theme: 'starleague' \}\)/, '플레이 화면은 스타리그 전용 효과음을 사용해야 합니다.');
-assert.match(soundSource, /THEME_CUE_PROFILES\.starleague = \{/, '스타리그 전용 경기 결과음 프로필이 있어야 합니다.');
-assert.match(
-  soundSource,
-  /starleague: \{ panSpread: 0\.46, reverb: 0\.26 \}/,
+assert.match(pageSource, /RetiredStarleaguePage/, 'The former play page must remain retired.');
+assert.ok(themeCues('starleague')?.match?.length, '스타리그 전용 경기 결과음 프로필이 있어야 합니다.');
+assert.deepEqual(
+  THEME_SPATIAL_MIXES.starleague,
+  { panSpread: 0.46, reverb: 0.26 },
   '스타리그 전용 경기장 공간 믹스가 있어야 합니다.',
 );
 for (const icon of [
@@ -554,12 +554,6 @@ for (const icon of [
 ]) {
   assert.match(iconSource, new RegExp(`\\n  ['"]?${icon}['"]?: `), `${icon} 결과 아이콘 매핑이 있어야 합니다.`);
 }
-
-assert.match(pageSource, /const stateRef = useRef\(state\)/, '연속 운영 행동은 최신 상태 참조를 사용해야 합니다.');
-assert.match(pageSource, /starleagueResultPresentation\(previousState, nextState, selectedTeamId\)/, '운영 행동마다 결과 프레젠테이션을 계산해야 합니다.');
-assert.match(pageSource, /resultPresentation=\{resultPresentation\}/, '기능 탭에 공통 결과 프레젠테이션을 전달해야 합니다.');
-assert.match(pageSource, /publishMessage\('로그인하면/, '비로그인 저장 안내도 고정 결과 영역에 남겨야 합니다.');
-assert.match(pageSource, /playGameSfx\('start'\)/, '사용자가 새 시즌을 시작할 때만 개막음을 재생해야 합니다.');
 
 for (const source of [leagueSource, cupsSource, teamSource, marketSource]) {
   if (!source.includes('RecentActionResult')) continue;

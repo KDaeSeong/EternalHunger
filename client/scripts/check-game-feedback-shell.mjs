@@ -1,3 +1,4 @@
+import { baseCues, themeCues, THEME_SPATIAL_MIXES } from '../src/app/games/_lib/gameSfxProfiles.js';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -145,9 +146,7 @@ assert.match(
   /resolveGameAction\(action, label, text\)\.kind/,
   'Recent results must infer an icon from their visible context.',
 );
-assert.match(sfxSource, /audioOn:\s*\[/);
-assert.match(sfxSource, /audioOff:\s*\[/);
-assert.match(sfxSource, /sync:\s*\[/);
+for (const key of ['audioOn', 'audioOff', 'sync']) assert.ok(baseCues()[key]?.length);
 assert.match(sfxSource, /readGameSfxPreference\(resolvedTheme\)/);
 assert.match(sfxSource, /resolveGameAudioTheme/, '효과음과 BGM은 같은 경로 테마 해석기를 사용해야 합니다.');
 assert.match(sfxSource, /CustomEvent\(GAME_BGM_DUCK_EVENT/, '게임 효과음은 배경음 덕킹 이벤트를 보내야 합니다.');
@@ -183,7 +182,7 @@ for (const slug of expectedRouteThemes) {
 }
 
 const expectedBgmThemes = [...new Set(expectedRouteThemes.map((slug) => audioThemeModule.gameAudioThemeForPath(`/${slug}`)))];
-const spatialThemeKeys = objectKeys(sfxSource, 'THEME_SPATIAL_MIXES');
+const spatialThemeKeys = new Set(Object.keys(THEME_SPATIAL_MIXES));
 for (const theme of expectedBgmThemes) {
   assert.equal(spatialThemeKeys.has(theme), true, `Missing SFX spatial mix: ${theme}`);
 }
@@ -278,10 +277,10 @@ const orchestrationSignatures = new Set(expectedBgmThemes.map((theme) => {
 assert.equal(orchestrationSignatures.size >= 8, true, '게임별 오케스트레이션 팔레트는 충분히 서로 달라야 합니다.');
 
 const iconKeys = objectKeys(iconSource, 'ACTION_ICONS');
-const cueKeys = new Set([
-  ...objectKeys(sfxSource, 'CUE_PROFILES'),
-  ...[...sfxSource.matchAll(/^  ([A-Za-z][\w-]*):\s*\[/gm)].map((match) => match[1]),
-]);
+const cueKeys = new Set(Object.keys(baseCues()));
+for (const theme of spatialThemeKeys) {
+  for (const key of Object.keys(themeCues(theme) ?? {})) cueKeys.add(key);
+}
 const feedbackActions = new Set();
 const feedbackCues = new Set();
 for (const source of feedbackSources) {

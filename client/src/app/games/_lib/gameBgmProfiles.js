@@ -221,97 +221,110 @@ function orchestraPalette(options) {
   });
 }
 
-const ORCHESTRATION_PALETTES = Object.freeze({
-  ambient: orchestraPalette({
+// Preserve synchronous first playback and key enumeration without constructing other games' music.
+function lazyCatalog(factories) {
+  const entries = {};
+  for (const [key, create] of Object.entries(factories)) {
+    let cached;
+    Object.defineProperty(entries, key, {
+      enumerable: true,
+      get: () => (cached ??= create()),
+    });
+  }
+  return Object.freeze(entries);
+}
+
+const ORCHESTRATION_PALETTES = lazyCatalog({
+  ambient: () => orchestraPalette({
     ostinatoGain: 0.014, brassGain: 0.009, bellGain: 0.022,
     choirGain: 0.028, subGain: 0.034, tomGain: 0.018,
     pianoGain: 0.012, harpGain: 0.016, woodwindGain: 0.017, hornGain: 0.008,
   }),
-  cinematic: orchestraPalette({
+  cinematic: () => orchestraPalette({
     ostinatoGain: 0.035, ostinatoWave: 'sawtooth', brassGain: 0.045,
     bellGain: 0.012, choirGain: 0.022, subGain: 0.055, tomGain: 0.042,
     pianoGain: 0.015, harpGain: 0.01, woodwindGain: 0.012, hornGain: 0.024,
   }),
-  curious: orchestraPalette({
+  curious: () => orchestraPalette({
     ostinatoGain: 0.022, brassGain: 0.018, bellGain: 0.025,
     choirGain: 0.012, subGain: 0.032, tomGain: 0.026,
     pianoGain: 0.02, harpGain: 0.018, woodwindGain: 0.019, hornGain: 0.009,
   }),
-  digital: orchestraPalette({
+  digital: () => orchestraPalette({
     ostinatoGain: 0.035, ostinatoWave: 'square', brassGain: 0.022,
     brassWave: 'square', bellGain: 0.024, choirGain: 0.012,
     subGain: 0.052, tomGain: 0.034,
     pianoGain: 0.008, harpGain: 0.008, woodwindGain: 0.006, hornGain: 0.008,
   }),
-  drive: orchestraPalette({
+  drive: () => orchestraPalette({
     ostinatoGain: 0.04, ostinatoWave: 'sawtooth', brassGain: 0.036,
     bellGain: 0.018, choirGain: 0.012, subGain: 0.06, tomGain: 0.045,
     pianoGain: 0.012, harpGain: 0.008, woodwindGain: 0.008, hornGain: 0.018,
   }),
-  duel: orchestraPalette({
+  duel: () => orchestraPalette({
     ostinatoGain: 0.032, brassGain: 0.034, bellGain: 0.018,
     choirGain: 0.016, subGain: 0.052, tomGain: 0.038,
     pianoGain: 0.012, harpGain: 0.01, woodwindGain: 0.012, hornGain: 0.019,
   }),
-  march: orchestraPalette({
+  march: () => orchestraPalette({
     ostinatoGain: 0.034, ostinatoWave: 'sawtooth', brassGain: 0.048,
     bellGain: 0.012, choirGain: 0.022, subGain: 0.052, tomGain: 0.052,
     pianoGain: 0.012, harpGain: 0.008, woodwindGain: 0.01, hornGain: 0.026,
   }),
-  rail: orchestraPalette({
+  rail: () => orchestraPalette({
     ostinatoGain: 0.03, brassGain: 0.025, bellGain: 0.018,
     choirGain: 0.014, subGain: 0.046, tomGain: 0.032,
     pianoGain: 0.016, harpGain: 0.015, woodwindGain: 0.015, hornGain: 0.014,
   }),
-  shuffle: orchestraPalette({
+  shuffle: () => orchestraPalette({
     ostinatoGain: 0.026, brassGain: 0.019, bellGain: 0.03,
     choirGain: 0.014, subGain: 0.034, tomGain: 0.026,
     pianoGain: 0.02, harpGain: 0.018, woodwindGain: 0.017, hornGain: 0.01,
   }),
-  tribal: orchestraPalette({
+  tribal: () => orchestraPalette({
     ostinatoGain: 0.018, brassGain: 0.016, bellGain: 0.014,
     choirGain: 0.026, subGain: 0.044, tomGain: 0.052,
     pianoGain: 0.008, harpGain: 0.01, woodwindGain: 0.014, hornGain: 0.012,
   }),
-  eternalAmbient: orchestraPalette({
+  eternalAmbient: () => orchestraPalette({
     ostinatoGain: 0.018, brassGain: 0.012, bellGain: 0.032,
     choirGain: 0.036, subGain: 0.038, tomGain: 0.02,
     stringGain: 0.034, pulseGain: 0.012, cymbalGain: 0.012, ghostGain: 0.008,
     leadStackGain: 0.012, pluckGain: 0.018, timpaniGain: 0.012, hybridGain: 0.012,
   }),
-  eternalField: orchestraPalette({
+  eternalField: () => orchestraPalette({
     ostinatoGain: 0.032, brassGain: 0.03, bellGain: 0.027,
     choirGain: 0.018, subGain: 0.046, tomGain: 0.034,
     stringGain: 0.038, pulseGain: 0.024, cymbalGain: 0.022, ghostGain: 0.016,
     leadStackGain: 0.018, pluckGain: 0.024, guitarGain: 0.012, timpaniGain: 0.018, hybridGain: 0.016,
   }),
-  eternalThreat: orchestraPalette({
+  eternalThreat: () => orchestraPalette({
     ostinatoGain: 0.042, ostinatoWave: 'sawtooth', brassGain: 0.048,
     bellGain: 0.018, choirGain: 0.032, subGain: 0.062, tomGain: 0.048,
     stringGain: 0.044, pulseGain: 0.03, cymbalGain: 0.03, ghostGain: 0.024,
     leadStackGain: 0.026, pluckGain: 0.02, guitarGain: 0.018, timpaniGain: 0.026, hybridGain: 0.024,
   }),
-  eternalAssault: orchestraPalette({
+  eternalAssault: () => orchestraPalette({
     ostinatoGain: 0.05, ostinatoWave: 'sawtooth', brassGain: 0.052,
     bellGain: 0.018, choirGain: 0.018, subGain: 0.07, tomGain: 0.06,
     stringGain: 0.038, pulseGain: 0.04, pulseWave: 'square',
     cymbalGain: 0.038, ghostGain: 0.03,
     leadStackGain: 0.034, pluckGain: 0.024, guitarGain: 0.028, timpaniGain: 0.034, hybridGain: 0.032,
   }),
-  eternalFinale: orchestraPalette({
+  eternalFinale: () => orchestraPalette({
     ostinatoGain: 0.055, ostinatoWave: 'sawtooth', brassGain: 0.06,
     bellGain: 0.026, choirGain: 0.04, subGain: 0.075, tomGain: 0.066,
     stringGain: 0.05, stringWave: 'sawtooth', pulseGain: 0.042,
     cymbalGain: 0.042, ghostGain: 0.034,
     leadStackGain: 0.04, pluckGain: 0.026, guitarGain: 0.034, timpaniGain: 0.04, hybridGain: 0.04,
   }),
-  eternalMemory: orchestraPalette({
+  eternalMemory: () => orchestraPalette({
     ostinatoGain: 0.014, brassGain: 0.008, bellGain: 0.038,
     choirGain: 0.044, subGain: 0.03, tomGain: 0.014,
     stringGain: 0.04, pulseGain: 0.01, cymbalGain: 0.01, ghostGain: 0.006,
     leadStackGain: 0.014, pluckGain: 0.022, timpaniGain: 0.012, hybridGain: 0.014,
   }),
-  eternalRift: orchestraPalette({
+  eternalRift: () => orchestraPalette({
     ostinatoGain: 0.052, ostinatoWave: 'square', brassGain: 0.044,
     bellGain: 0.042, choirGain: 0.04, subGain: 0.072, tomGain: 0.058,
     stringGain: 0.05, pulseGain: 0.064, pulseWave: 'square',
@@ -319,7 +332,7 @@ const ORCHESTRATION_PALETTES = Object.freeze({
     leadStackGain: 0.036, pluckGain: 0.034, pluckWave: 'square',
     guitarGain: 0.022, timpaniGain: 0.028, hybridGain: 0.034,
   }),
-  eternalBoss: orchestraPalette({
+  eternalBoss: () => orchestraPalette({
     ostinatoGain: 0.064, ostinatoWave: 'sawtooth', brassGain: 0.072,
     bellGain: 0.022, choirGain: 0.052, subGain: 0.086, tomGain: 0.078,
     stringGain: 0.064, stringWave: 'sawtooth', pulseGain: 0.062,
@@ -327,77 +340,77 @@ const ORCHESTRATION_PALETTES = Object.freeze({
     leadStackGain: 0.045, pluckGain: 0.026, guitarGain: 0.04,
     timpaniGain: 0.046, hybridGain: 0.052,
   }),
-  eternalDefeat: orchestraPalette({
+  eternalDefeat: () => orchestraPalette({
     ostinatoGain: 0.012, brassGain: 0.008, bellGain: 0.03,
     choirGain: 0.052, subGain: 0.036, tomGain: 0.016,
     stringGain: 0.06, pulseGain: 0.01, cymbalGain: 0.012, ghostGain: 0.006,
     leadStackGain: 0.01, pluckGain: 0.018, timpaniGain: 0.014, hybridGain: 0.012,
   }),
-  archiveEarth: orchestraPalette({
+  archiveEarth: () => orchestraPalette({
     ostinatoGain: 0.02, brassGain: 0.012, bellGain: 0.018,
     choirGain: 0.032, subGain: 0.046, tomGain: 0.056,
     stringGain: 0.032, pulseGain: 0.012, cymbalGain: 0.014, ghostGain: 0.012,
   }),
-  archiveFrontier: orchestraPalette({
+  archiveFrontier: () => orchestraPalette({
     ostinatoGain: 0.028, brassGain: 0.018, bellGain: 0.034,
     choirGain: 0.022, subGain: 0.042, tomGain: 0.038,
     stringGain: 0.042, pulseGain: 0.02, cymbalGain: 0.02, ghostGain: 0.014,
   }),
-  archiveInsight: orchestraPalette({
+  archiveInsight: () => orchestraPalette({
     ostinatoGain: 0.022, brassGain: 0.014, bellGain: 0.046,
     choirGain: 0.036, subGain: 0.032, tomGain: 0.024,
     stringGain: 0.046, pulseGain: 0.026, cymbalGain: 0.014, ghostGain: 0.01,
   }),
-  archiveSettlement: orchestraPalette({
+  archiveSettlement: () => orchestraPalette({
     ostinatoGain: 0.034, brassGain: 0.036, bellGain: 0.026,
     choirGain: 0.026, subGain: 0.05, tomGain: 0.048,
     stringGain: 0.044, pulseGain: 0.018, cymbalGain: 0.026, ghostGain: 0.018,
   }),
-  archiveCrisis: orchestraPalette({
+  archiveCrisis: () => orchestraPalette({
     ostinatoGain: 0.046, ostinatoWave: 'sawtooth', brassGain: 0.046,
     bellGain: 0.012, choirGain: 0.03, subGain: 0.068, tomGain: 0.062,
     stringGain: 0.044, pulseGain: 0.038, pulseWave: 'square',
     cymbalGain: 0.036, ghostGain: 0.03,
   }),
-  archiveEra: orchestraPalette({
+  archiveEra: () => orchestraPalette({
     ostinatoGain: 0.048, brassGain: 0.058, bellGain: 0.042,
     choirGain: 0.052, subGain: 0.058, tomGain: 0.052,
     stringGain: 0.054, pulseGain: 0.024, cymbalGain: 0.04, ghostGain: 0.018,
   }),
-  archiveLegacy: orchestraPalette({
+  archiveLegacy: () => orchestraPalette({
     ostinatoGain: 0.016, brassGain: 0.012, bellGain: 0.04,
     choirGain: 0.05, subGain: 0.032, tomGain: 0.018,
     stringGain: 0.05, pulseGain: 0.008, cymbalGain: 0.012, ghostGain: 0.006,
   }),
-  tonkatsuOpening: orchestraPalette({
+  tonkatsuOpening: () => orchestraPalette({
     ostinatoGain: 0.022, brassGain: 0.016, bellGain: 0.038,
     choirGain: 0.012, subGain: 0.034, tomGain: 0.026,
     stringGain: 0.036, pulseGain: 0.026, cymbalGain: 0.024, ghostGain: 0.018,
     leadStackGain: 0.014, pluckGain: 0.032, guitarGain: 0.01,
     timpaniGain: 0.014, hybridGain: 0.012,
   }),
-  tonkatsuKitchen: orchestraPalette({
+  tonkatsuKitchen: () => orchestraPalette({
     ostinatoGain: 0.038, brassGain: 0.028, bellGain: 0.034,
     choirGain: 0.012, subGain: 0.05, tomGain: 0.04,
     stringGain: 0.038, pulseGain: 0.044, cymbalGain: 0.04, ghostGain: 0.034,
     leadStackGain: 0.024, pluckGain: 0.044, guitarGain: 0.026,
     timpaniGain: 0.022, hybridGain: 0.02,
   }),
-  tonkatsuService: orchestraPalette({
+  tonkatsuService: () => orchestraPalette({
     ostinatoGain: 0.03, brassGain: 0.022, bellGain: 0.044,
     choirGain: 0.014, subGain: 0.038, tomGain: 0.032,
     stringGain: 0.042, pulseGain: 0.034, cymbalGain: 0.032, ghostGain: 0.026,
     leadStackGain: 0.018, pluckGain: 0.04, guitarGain: 0.018,
     timpaniGain: 0.018, hybridGain: 0.014,
   }),
-  tonkatsuGrowth: orchestraPalette({
+  tonkatsuGrowth: () => orchestraPalette({
     ostinatoGain: 0.024, brassGain: 0.018, bellGain: 0.048,
     choirGain: 0.024, subGain: 0.034, tomGain: 0.026,
     stringGain: 0.048, pulseGain: 0.03, cymbalGain: 0.024, ghostGain: 0.018,
     leadStackGain: 0.016, pluckGain: 0.042, guitarGain: 0.014,
     timpaniGain: 0.016, hybridGain: 0.014,
   }),
-  tonkatsuContest: orchestraPalette({
+  tonkatsuContest: () => orchestraPalette({
     ostinatoGain: 0.056, ostinatoWave: 'sawtooth', brassGain: 0.06,
     bellGain: 0.024, choirGain: 0.034, subGain: 0.074, tomGain: 0.068,
     stringGain: 0.052, pulseGain: 0.058, pulseWave: 'square',
@@ -405,188 +418,188 @@ const ORCHESTRATION_PALETTES = Object.freeze({
     leadStackGain: 0.042, pluckGain: 0.032, guitarGain: 0.044,
     timpaniGain: 0.046, hybridGain: 0.044,
   }),
-  tonkatsuJudge: orchestraPalette({
+  tonkatsuJudge: () => orchestraPalette({
     ostinatoGain: 0.032, brassGain: 0.036, bellGain: 0.046,
     choirGain: 0.03, subGain: 0.046, tomGain: 0.038,
     stringGain: 0.052, pulseGain: 0.038, cymbalGain: 0.034, ghostGain: 0.028,
     leadStackGain: 0.022, pluckGain: 0.046, guitarGain: 0.02,
     timpaniGain: 0.03, hybridGain: 0.022,
   }),
-  tonkatsuCelebration: orchestraPalette({
+  tonkatsuCelebration: () => orchestraPalette({
     ostinatoGain: 0.046, brassGain: 0.07, bellGain: 0.06,
     choirGain: 0.058, subGain: 0.058, tomGain: 0.058,
     stringGain: 0.064, pulseGain: 0.038, cymbalGain: 0.056, ghostGain: 0.032,
     leadStackGain: 0.036, pluckGain: 0.046, guitarGain: 0.038,
     timpaniGain: 0.044, hybridGain: 0.04,
   }),
-  tonkatsuSetback: orchestraPalette({
+  tonkatsuSetback: () => orchestraPalette({
     ostinatoGain: 0.014, brassGain: 0.01, bellGain: 0.032,
     choirGain: 0.046, subGain: 0.034, tomGain: 0.018,
     stringGain: 0.058, pulseGain: 0.012, cymbalGain: 0.014, ghostGain: 0.008,
     leadStackGain: 0.01, pluckGain: 0.026, guitarGain: 0.008,
     timpaniGain: 0.016, hybridGain: 0.012,
   }),
-  starleagueOffice: orchestraPalette({
+  starleagueOffice: () => orchestraPalette({
     ostinatoGain: 0.026, brassGain: 0.018, bellGain: 0.034,
     choirGain: 0.01, subGain: 0.038, tomGain: 0.026,
     stringGain: 0.028, pulseGain: 0.03, cymbalGain: 0.024, ghostGain: 0.02,
   }),
-  starleagueBroadcast: orchestraPalette({
+  starleagueBroadcast: () => orchestraPalette({
     ostinatoGain: 0.042, ostinatoWave: 'sawtooth', brassGain: 0.04,
     bellGain: 0.026, choirGain: 0.016, subGain: 0.058, tomGain: 0.048,
     stringGain: 0.04, pulseGain: 0.04, cymbalGain: 0.04, ghostGain: 0.034,
   }),
-  starleaguePersonal: orchestraPalette({
+  starleaguePersonal: () => orchestraPalette({
     ostinatoGain: 0.038, brassGain: 0.032, bellGain: 0.042,
     choirGain: 0.024, subGain: 0.052, tomGain: 0.042,
     stringGain: 0.046, pulseGain: 0.038, cymbalGain: 0.038, ghostGain: 0.028,
   }),
-  starleagueWinners: orchestraPalette({
+  starleagueWinners: () => orchestraPalette({
     ostinatoGain: 0.048, ostinatoWave: 'sawtooth', brassGain: 0.046,
     bellGain: 0.018, choirGain: 0.024, subGain: 0.066, tomGain: 0.058,
     stringGain: 0.044, pulseGain: 0.046, pulseWave: 'square',
     cymbalGain: 0.044, ghostGain: 0.038,
   }),
-  starleagueFinals: orchestraPalette({
+  starleagueFinals: () => orchestraPalette({
     ostinatoGain: 0.056, ostinatoWave: 'sawtooth', brassGain: 0.062,
     bellGain: 0.026, choirGain: 0.042, subGain: 0.074, tomGain: 0.068,
     stringGain: 0.054, stringWave: 'sawtooth', pulseGain: 0.052,
     cymbalGain: 0.052, ghostGain: 0.042,
   }),
-  starleagueCeremony: orchestraPalette({
+  starleagueCeremony: () => orchestraPalette({
     ostinatoGain: 0.046, brassGain: 0.066, bellGain: 0.05,
     choirGain: 0.052, subGain: 0.058, tomGain: 0.058,
     stringGain: 0.058, pulseGain: 0.034, cymbalGain: 0.05, ghostGain: 0.026,
   }),
-  starleagueArchive: orchestraPalette({
+  starleagueArchive: () => orchestraPalette({
     ostinatoGain: 0.02, brassGain: 0.014, bellGain: 0.038,
     choirGain: 0.03, subGain: 0.034, tomGain: 0.022,
     stringGain: 0.048, pulseGain: 0.018, cymbalGain: 0.018, ghostGain: 0.012,
   }),
-  srpgCommand: orchestraPalette({
+  srpgCommand: () => orchestraPalette({
     ostinatoGain: 0.024, brassGain: 0.018, bellGain: 0.034,
     choirGain: 0.018, subGain: 0.04, tomGain: 0.028,
     stringGain: 0.04, pulseGain: 0.032, cymbalGain: 0.022, ghostGain: 0.018,
   }),
-  srpgDeployment: orchestraPalette({
+  srpgDeployment: () => orchestraPalette({
     ostinatoGain: 0.04, ostinatoWave: 'sawtooth', brassGain: 0.046,
     bellGain: 0.024, choirGain: 0.026, subGain: 0.056, tomGain: 0.052,
     stringGain: 0.048, pulseGain: 0.038, cymbalGain: 0.04, ghostGain: 0.032,
   }),
-  srpgTown: orchestraPalette({
+  srpgTown: () => orchestraPalette({
     ostinatoGain: 0.02, brassGain: 0.014, bellGain: 0.04,
     choirGain: 0.022, subGain: 0.034, tomGain: 0.022,
     stringGain: 0.046, pulseGain: 0.022, cymbalGain: 0.018, ghostGain: 0.014,
   }),
-  srpgBattle: orchestraPalette({
+  srpgBattle: () => orchestraPalette({
     ostinatoGain: 0.052, ostinatoWave: 'sawtooth', brassGain: 0.054,
     bellGain: 0.018, choirGain: 0.02, subGain: 0.07, tomGain: 0.064,
     stringGain: 0.048, pulseGain: 0.054, pulseWave: 'square',
     cymbalGain: 0.052, ghostGain: 0.044,
   }),
-  srpgCrisis: orchestraPalette({
+  srpgCrisis: () => orchestraPalette({
     ostinatoGain: 0.06, ostinatoWave: 'sawtooth', brassGain: 0.064,
     bellGain: 0.016, choirGain: 0.042, subGain: 0.078, tomGain: 0.072,
     stringGain: 0.056, stringWave: 'sawtooth', pulseGain: 0.06, pulseWave: 'square',
     cymbalGain: 0.062, ghostGain: 0.05,
   }),
-  srpgVictory: orchestraPalette({
+  srpgVictory: () => orchestraPalette({
     ostinatoGain: 0.046, brassGain: 0.07, bellGain: 0.056,
     choirGain: 0.058, subGain: 0.058, tomGain: 0.06,
     stringGain: 0.062, pulseGain: 0.036, cymbalGain: 0.054, ghostGain: 0.03,
   }),
-  srpgDefeat: orchestraPalette({
+  srpgDefeat: () => orchestraPalette({
     ostinatoGain: 0.014, brassGain: 0.01, bellGain: 0.032,
     choirGain: 0.048, subGain: 0.034, tomGain: 0.018,
     stringGain: 0.058, pulseGain: 0.012, cymbalGain: 0.014, ghostGain: 0.008,
   }),
-  academyReady: orchestraPalette({
+  academyReady: () => orchestraPalette({
     ostinatoGain: 0.024, brassGain: 0.014, bellGain: 0.042,
     choirGain: 0.018, subGain: 0.038, tomGain: 0.024,
     stringGain: 0.044, pulseGain: 0.03, cymbalGain: 0.022, ghostGain: 0.018,
   }),
-  academyMain: orchestraPalette({
+  academyMain: () => orchestraPalette({
     ostinatoGain: 0.038, brassGain: 0.03, bellGain: 0.038,
     choirGain: 0.018, subGain: 0.052, tomGain: 0.04,
     stringGain: 0.048, pulseGain: 0.044, cymbalGain: 0.04, ghostGain: 0.032,
   }),
-  academyBattle: orchestraPalette({
+  academyBattle: () => orchestraPalette({
     ostinatoGain: 0.054, ostinatoWave: 'sawtooth', brassGain: 0.054,
     bellGain: 0.018, choirGain: 0.02, subGain: 0.072, tomGain: 0.066,
     stringGain: 0.05, pulseGain: 0.056, pulseWave: 'square',
     cymbalGain: 0.054, ghostGain: 0.046,
   }),
-  academyChain: orchestraPalette({
+  academyChain: () => orchestraPalette({
     ostinatoGain: 0.046, ostinatoWave: 'square', brassGain: 0.038,
     bellGain: 0.048, choirGain: 0.03, subGain: 0.06, tomGain: 0.052,
     stringGain: 0.052, pulseGain: 0.058, pulseWave: 'square',
     cymbalGain: 0.048, ghostGain: 0.044,
   }),
-  academyDanger: orchestraPalette({
+  academyDanger: () => orchestraPalette({
     ostinatoGain: 0.062, ostinatoWave: 'sawtooth', brassGain: 0.064,
     bellGain: 0.016, choirGain: 0.044, subGain: 0.08, tomGain: 0.074,
     stringGain: 0.058, stringWave: 'sawtooth', pulseGain: 0.062, pulseWave: 'square',
     cymbalGain: 0.064, ghostGain: 0.052,
   }),
-  academyMika: orchestraPalette({
+  academyMika: () => orchestraPalette({
     ostinatoGain: 0.05, ostinatoWave: 'sawtooth', brassGain: 0.06,
     bellGain: 0.056, choirGain: 0.048, subGain: 0.066, tomGain: 0.058,
     stringGain: 0.056, pulseGain: 0.052, cymbalGain: 0.056, ghostGain: 0.042,
   }),
-  academyHina: orchestraPalette({
+  academyHina: () => orchestraPalette({
     ostinatoGain: 0.058, ostinatoWave: 'sawtooth', brassGain: 0.068,
     bellGain: 0.014, choirGain: 0.026, subGain: 0.078, tomGain: 0.072,
     stringGain: 0.052, pulseGain: 0.06, pulseWave: 'square',
     cymbalGain: 0.06, ghostGain: 0.05,
   }),
-  academyYuuka: orchestraPalette({
+  academyYuuka: () => orchestraPalette({
     ostinatoGain: 0.04, brassGain: 0.038, bellGain: 0.036,
     choirGain: 0.044, subGain: 0.066, tomGain: 0.052,
     stringGain: 0.06, pulseGain: 0.042, cymbalGain: 0.042, ghostGain: 0.034,
   }),
-  academyVictory: orchestraPalette({
+  academyVictory: () => orchestraPalette({
     ostinatoGain: 0.048, brassGain: 0.072, bellGain: 0.058,
     choirGain: 0.06, subGain: 0.06, tomGain: 0.062,
     stringGain: 0.064, pulseGain: 0.038, cymbalGain: 0.056, ghostGain: 0.03,
   }),
-  academyDefeat: orchestraPalette({
+  academyDefeat: () => orchestraPalette({
     ostinatoGain: 0.014, brassGain: 0.01, bellGain: 0.034,
     choirGain: 0.05, subGain: 0.034, tomGain: 0.018,
     stringGain: 0.06, pulseGain: 0.012, cymbalGain: 0.014, ghostGain: 0.008,
   }),
-  vanguardReady: orchestraPalette({
+  vanguardReady: () => orchestraPalette({
     ostinatoGain: 0.022, brassGain: 0.014, bellGain: 0.038,
     choirGain: 0.018, subGain: 0.038, tomGain: 0.024,
     stringGain: 0.042, pulseGain: 0.026, cymbalGain: 0.02, ghostGain: 0.016,
   }),
-  vanguardRide: orchestraPalette({
+  vanguardRide: () => orchestraPalette({
     ostinatoGain: 0.038, brassGain: 0.036, bellGain: 0.032,
     choirGain: 0.024, subGain: 0.052, tomGain: 0.042,
     stringGain: 0.046, pulseGain: 0.04, cymbalGain: 0.038, ghostGain: 0.03,
   }),
-  vanguardBattle: orchestraPalette({
+  vanguardBattle: () => orchestraPalette({
     ostinatoGain: 0.052, ostinatoWave: 'sawtooth', brassGain: 0.05,
     bellGain: 0.018, choirGain: 0.02, subGain: 0.07, tomGain: 0.064,
     stringGain: 0.046, pulseGain: 0.052, pulseWave: 'square',
     cymbalGain: 0.05, ghostGain: 0.042,
   }),
-  vanguardGuard: orchestraPalette({
+  vanguardGuard: () => orchestraPalette({
     ostinatoGain: 0.034, brassGain: 0.028, bellGain: 0.024,
     choirGain: 0.036, subGain: 0.062, tomGain: 0.05,
     stringGain: 0.054, pulseGain: 0.034, cymbalGain: 0.036, ghostGain: 0.032,
   }),
-  vanguardTrigger: orchestraPalette({
+  vanguardTrigger: () => orchestraPalette({
     ostinatoGain: 0.058, ostinatoWave: 'sawtooth', brassGain: 0.064,
     bellGain: 0.052, choirGain: 0.048, subGain: 0.076, tomGain: 0.07,
     stringGain: 0.056, stringWave: 'sawtooth', pulseGain: 0.058,
     cymbalGain: 0.058, ghostGain: 0.046,
   }),
-  vanguardVictory: orchestraPalette({
+  vanguardVictory: () => orchestraPalette({
     ostinatoGain: 0.046, brassGain: 0.068, bellGain: 0.054,
     choirGain: 0.056, subGain: 0.058, tomGain: 0.058,
     stringGain: 0.06, pulseGain: 0.036, cymbalGain: 0.052, ghostGain: 0.028,
   }),
-  vanguardDefeat: orchestraPalette({
+  vanguardDefeat: () => orchestraPalette({
     ostinatoGain: 0.014, brassGain: 0.01, bellGain: 0.03,
     choirGain: 0.046, subGain: 0.034, tomGain: 0.018,
     stringGain: 0.056, pulseGain: 0.012, cymbalGain: 0.014, ghostGain: 0.008,
@@ -650,8 +663,8 @@ function sceneArrangement({ bars, labels, intensity = 1, brightness = 1 }) {
   ]);
 }
 
-const ARRANGEMENTS = Object.freeze({
-  action: Object.freeze([
+const ARRANGEMENTS = lazyCatalog({
+  action: () => Object.freeze([
     section('intro', '인트로', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.38, energy: 0.48, chords: 'a' }),
     section('theme-a', 'A 테마', 4, { lead: 'a', counter: false, bass: true, arp: true, pad: true, drums: 0.78, energy: 0.78, chords: 'a' }),
     section('break', '브레이크', 2, { lead: false, counter: true, bass: false, arp: true, pad: true, drums: 0.28, energy: 0.42, chords: 'b' }),
@@ -660,7 +673,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '클라이맥스', 2, { lead: 'b', counter: true, bass: true, arp: true, pad: true, drums: 1.05, energy: 1.06, chords: 'b', fill: true }),
     section('finale', '피날레', 2, { lead: 'b', counter: true, bass: true, arp: true, pad: true, drums: 1.08, energy: 1.08, chords: 'b', fill: true }),
   ]),
-  playful: Object.freeze([
+  playful: () => Object.freeze([
     section('intro', '인트로', 2, { lead: false, counter: true, bass: true, arp: true, pad: true, drums: 0.32, energy: 0.5, chords: 'a' }),
     section('theme-a', 'A 테마', 3, { lead: 'a', counter: false, bass: true, arp: true, pad: true, drums: 0.72, energy: 0.78, chords: 'a' }),
     section('turn', '전환', 1, { lead: false, counter: true, bass: false, arp: true, pad: false, drums: 0.42, energy: 0.56, chords: 'b' }),
@@ -669,7 +682,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '클라이맥스', 2, { lead: 'b', counter: true, bass: true, arp: true, pad: true, drums: 0.96, energy: 1.02, chords: 'b', fill: true }),
     section('finale', '피날레', 4, { lead: 'b', counter: true, bass: true, arp: true, pad: true, drums: 1, energy: 1.04, chords: 'b', fill: true }),
   ]),
-  ambient: Object.freeze([
+  ambient: () => Object.freeze([
     section('intro', '여백', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.16, energy: 0.38, chords: 'a' }),
     section('drift-a', 'A 흐름', 4, { lead: 'a', counter: false, bass: true, arp: true, pad: true, drums: 0.36, energy: 0.58, chords: 'a' }),
     section('interlude', '간주', 2, { lead: false, counter: true, bass: false, arp: true, pad: true, drums: 0.12, energy: 0.34, chords: 'b' }),
@@ -677,7 +690,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '물결 고조', 2, { lead: 'b', counter: true, bass: true, arp: true, pad: true, drums: 0.48, energy: 0.78, chords: 'b', fill: true }),
     section('return', '귀환', 4, { lead: 'a', counter: true, bass: true, arp: false, pad: true, drums: 0.28, energy: 0.54, chords: 'a', fill: true }),
   ]),
-  steady: Object.freeze([
+  steady: () => Object.freeze([
     section('intro', '도입', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.28, energy: 0.45, chords: 'a' }),
     section('theme-a', 'A 테마', 4, { lead: 'a', counter: false, bass: true, arp: true, pad: true, drums: 0.62, energy: 0.7, chords: 'a' }),
     section('bridge', '브리지', 2, { lead: false, counter: true, bass: true, arp: false, pad: true, drums: 0.34, energy: 0.48, chords: 'b' }),
@@ -686,275 +699,275 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '클라이맥스', 2, { lead: 'b', counter: true, bass: true, arp: true, pad: true, drums: 0.82, energy: 0.9, chords: 'b', fill: true }),
     section('finale', '마감', 2, { lead: 'b', counter: true, bass: true, arp: false, pad: true, drums: 0.86, energy: 0.92, chords: 'b', fill: true }),
   ]),
-  railYard: sceneArrangement({
+  railYard: () => sceneArrangement({
     bars: [2, 4, 2, 3, 4, 2, 3, 4, 4, 4], intensity: 0.72, brightness: 0.94,
     labels: ['차고의 새벽', '전조등 점검', '출고 신호', '제동 시험', '첫차 준비', '플랫폼의 정적', '관제 호출', '출발선 진입', '신호 개통', '첫차 준비'],
   }),
-  railMainline: sceneArrangement({
+  railMainline: () => sceneArrangement({
     bars: [2, 5, 2, 4, 5, 2, 4, 5, 5, 6], intensity: 0.96, brightness: 1.06,
     labels: ['출발 벨', '레일의 박자', '첫 분기', '속도 상승', '본선 질주', '터널의 잔향', '강변 곡선', '정시 운행', '도시를 가르다', '푸른 본선'],
   }),
-  railDispatch: sceneArrangement({
+  railDispatch: () => sceneArrangement({
     bars: [2, 5, 2, 4, 6, 2, 4, 5, 6, 6], intensity: 1.02, brightness: 1.02,
     labels: ['관제실 점등', '다이아 확인', '진로 설정', '교행 계산', '신호의 합주', '호출 대기', '토큰 인계', '간격 조정', '전 구간 지휘', '관제의 손'],
   }),
-  railCongestion: sceneArrangement({
+  railCongestion: () => sceneArrangement({
     bars: [2, 5, 2, 4, 6, 3, 4, 5, 6, 7], intensity: 1.14, brightness: 0.82,
     labels: ['경보 점등', '정지 신호', '폐색 충돌', '대기열 증가', '단선의 압박', '무전의 정적', '우회 판단', '간격 회복', '진로 재개통', '붉은 신호'],
   }),
-  railArrival: sceneArrangement({
+  railArrival: () => sceneArrangement({
     bars: [2, 4, 2, 4, 4, 2, 4, 4, 5, 5], intensity: 0.88, brightness: 1.24,
     labels: ['종착 접근', '감속 곡선', '플랫폼 진입', '정시 도착', '문이 열리다', '운행표 확인', '마지막 안내', '차고 회송', '하루의 완주', '종착의 불빛'],
   }),
-  railArchive: sceneArrangement({
+  railArchive: () => sceneArrangement({
     bars: [2, 3, 2, 3, 4, 2, 3, 4, 4, 5], intensity: 0.58, brightness: 0.76,
     labels: ['관제 기록', '시간표의 흔적', '지연 곡선', '운행 복기', '레일 위의 기억', '빈 플랫폼', '다음 다이아', '기록 보존', '첫차를 기다리며', '막차 이후'],
   }),
-  companyBoard: sceneArrangement({
+  companyBoard: () => sceneArrangement({
     bars: [2, 4, 2, 3, 5, 2, 3, 4, 4, 5], intensity: 0.72, brightness: 1.04,
     labels: ['사무실 점등', '오늘의 지표', '보고서 도착', '운영 큐 확인', '개장 전 브리핑', '잠깐의 정적', '현금 흐름', '결재선 통과', '판단의 순간', '다음 분기'],
   }),
-  companyTrade: sceneArrangement({
+  companyTrade: () => sceneArrangement({
     bars: [2, 5, 2, 4, 5, 2, 4, 5, 5, 6], intensity: 0.94, brightness: 1.12,
     labels: ['주문 접수', '거래처 호출', '재고 확인', '출고 전표', '주문 흐름', '창고의 정적', '채권 회수', '매출 반영', '수요의 파동', '거래 완료'],
   }),
-  companyClosing: sceneArrangement({
+  companyClosing: () => sceneArrangement({
     bars: [2, 4, 2, 4, 5, 3, 4, 5, 5, 6], intensity: 0.86, brightness: 0.94,
     labels: ['마감 알림', '전표 대조', 'VAT 일정', '재고 평가', '월말의 숫자', '계산기의 정적', '손익 확정', '장부 봉인', '결산 보고', '다음 달로'],
   }),
-  companyGlobal: sceneArrangement({
+  companyGlobal: () => sceneArrangement({
     bars: [2, 5, 2, 4, 6, 2, 4, 5, 6, 6], intensity: 1.02, brightness: 1.08,
     labels: ['시장 개방', '수출 오더', '환율 체크', '선적 서류', '환율의 파도', '시차의 정적', '헤지 계약', '글로벌 정산', '국경을 넘다', '새 시장'],
   }),
-  companyCapital: sceneArrangement({
+  companyCapital: () => sceneArrangement({
     bars: [2, 5, 2, 4, 6, 2, 4, 5, 6, 7], intensity: 1.08, brightness: 1.16,
     labels: ['개장 벨', '주가 호가', '공시 준비', '투자자 호출', '시장 개장', '거래 중단', '자금 조달', '신뢰 회복', '종가 결정', '벨 이후'],
   }),
-  companyAudit: sceneArrangement({
+  companyAudit: () => sceneArrangement({
     bars: [2, 3, 2, 3, 4, 3, 3, 4, 4, 5], intensity: 0.58, brightness: 0.78,
     labels: ['문서고 입장', '원장 스냅샷', '체크섬 대조', '복원 시뮬레이션', '원장의 잔향', '빈 장부', '감사 추적', '기록 보존', '서명 확인', '다음 감사'],
   }),
-  companyCrisis: sceneArrangement({
+  companyCrisis: () => sceneArrangement({
     bars: [2, 5, 2, 4, 6, 3, 4, 5, 6, 7], intensity: 1.16, brightness: 0.74,
     labels: ['경보 점등', '현금 소진', '미수금 압박', '비용 동결', '현금 경보', '회의실의 정적', '긴급 회수', '유동성 방어', '생존 계획', '다시 개장'],
   }),
-  codingFocus: sceneArrangement({
+  codingFocus: () => sceneArrangement({
     bars: [2, 4, 2, 3, 5, 2, 3, 4, 5, 6], intensity: 0.72, brightness: 1.02,
     labels: ['모니터 점등', '요구사항 읽기', '작업 브랜치', '첫 함수', '집중의 흐름', '커피 한 모금', '리팩터링', '테스트 준비', '마지막 커밋', '다음 이슈'],
   }),
-  codingDocs: sceneArrangement({
+  codingDocs: () => sceneArrangement({
     bars: [2, 4, 2, 3, 4, 3, 3, 4, 4, 5], intensity: 0.56, brightness: 0.9,
     labels: ['문서함 열기', '요구사항 추적', '숨은 조건', '참조 탐색', '설계 노트', '페이지의 여백', '힌트 조합', '체크리스트', '명세 확정', '코드로 돌아가다'],
   }),
-  codingExecution: sceneArrangement({
+  codingExecution: () => sceneArrangement({
     bars: [2, 5, 2, 4, 6, 2, 4, 5, 6, 6], intensity: 1.02, brightness: 1.12,
     labels: ['빌드 시작', '테스트 러너', '첫 어설션', '정적 분석', '실행 파이프라인', '터미널의 정적', '실패 재현', '수정 검증', '전체 스위트', '그린 빌드'],
   }),
-  codingAudit: sceneArrangement({
+  codingAudit: () => sceneArrangement({
     bars: [2, 4, 2, 4, 5, 3, 4, 4, 5, 5], intensity: 0.76, brightness: 0.82,
     labels: ['검수 요청', '변경점 대조', '경계 조건', '리스크 분류', '코드 리뷰', '판정 전 정적', '회귀 확인', '품질 점수', '승인 대기', '감사 기록'],
   }),
-  codingRisk: sceneArrangement({
+  codingRisk: () => sceneArrangement({
     bars: [2, 5, 2, 4, 6, 3, 4, 5, 6, 7], intensity: 1.16, brightness: 0.7,
     labels: ['경고 발생', '실패 로그', '깨진 계약', '부채 증가', '장애 대응', '서버실의 정적', '원인 격리', '핫픽스', '회귀 방어', '서비스 복구'],
   }),
-  codingSuccess: sceneArrangement({
+  codingSuccess: () => sceneArrangement({
     bars: [2, 4, 2, 4, 4, 2, 4, 4, 5, 5], intensity: 0.9, brightness: 1.28,
     labels: ['체크 표시', '테스트 통과', '리뷰 승인', '점수 상승', '완성된 기능', '잠깐의 안도', '정리 커밋', '팀 공유', '릴리스 노트', '다음 성장'],
   }),
-  codingDelivery: sceneArrangement({
+  codingDelivery: () => sceneArrangement({
     bars: [2, 5, 2, 4, 5, 2, 4, 5, 5, 6], intensity: 0.98, brightness: 1.2,
     labels: ['배포 준비', '산출물 봉인', '최종 검수', '릴리스 태그', '납품 승인', '전송 대기', '운영 반영', '고객 확인', '프로젝트 완료', '새 현장으로'],
   }),
-  racingGarage: sceneArrangement({
+  racingGarage: () => sceneArrangement({
     bars: [2, 4, 2, 3, 5, 2, 3, 4, 4, 5], intensity: 0.76, brightness: 0.98,
     labels: ['셔터 개방', '공구 점검', '엔진 예열', '타이어 장착', '피트 개장', '무전 대기', '로고 패널 확인', '출주 준비', '피트 아웃', '첫 랩을 향해'],
   }),
-  racingTelemetry: sceneArrangement({
+  racingTelemetry: () => sceneArrangement({
     bars: [2, 5, 2, 4, 5, 2, 4, 5, 5, 6], intensity: 0.94, brightness: 1.04,
     labels: ['모니터 점등', '센서 동기화', '섹터 비교', '데이터 추적', '텔레메트리 라인', '무전의 정적', '패킷 보강', '랩 분석', '한계를 계산하다', '최종 세팅'],
   }),
-  racingGrid: sceneArrangement({
+  racingGrid: () => sceneArrangement({
     bars: [2, 5, 2, 4, 6, 2, 4, 5, 6, 6], intensity: 1.04, brightness: 1.12,
     labels: ['그리드 입장', '타이어 워밍', '포지션 확인', '포메이션 랩', '스타팅 그리드', '신호 대기', '레드 라이트', '클러치 준비', '불이 꺼지다', '레이스 스타트'],
   }),
-  racingCircuit: sceneArrangement({
+  racingCircuit: () => sceneArrangement({
     bars: [2, 5, 2, 4, 6, 3, 4, 5, 6, 7], intensity: 1.16, brightness: 1.08,
     labels: ['첫 코너', '가속 구간', '브레이킹 포인트', '슬립스트림', '풀 스로틀', '피트 월 교신', '추월 시도', '패스티스트 랩', '마지막 섹터', '파이널 랩'],
   }),
-  racingRedFlag: sceneArrangement({
+  racingRedFlag: () => sceneArrangement({
     bars: [2, 5, 2, 4, 6, 3, 4, 5, 6, 7], intensity: 1.18, brightness: 0.72,
     labels: ['경고 점등', '황색 깃발', '트랙 위험', '속도 제한', '레드 플래그', '엔진 정지', '원인 분석', '재출발 준비', '세이프티카 철수', '그린 플래그'],
   }),
-  racingPodium: sceneArrangement({
+  racingPodium: () => sceneArrangement({
     bars: [2, 4, 2, 4, 4, 2, 4, 4, 5, 5], intensity: 0.96, brightness: 1.26,
     labels: ['결승선 접근', '마지막 코너', '체커드 플래그', '쿨다운 랩', '포디엄 입장', '관중의 숨결', '트로피를 들다', '샴페인 세리머니', '우승 기록', '승자의 귀환'],
   }),
-  racingArchive: sceneArrangement({
+  racingArchive: () => sceneArrangement({
     bars: [2, 3, 2, 3, 4, 3, 3, 4, 4, 5], intensity: 0.6, brightness: 0.8,
     labels: ['차고 귀환', '랩타임 기록', '온보드 재생', '결과 대조', '경기 후 리포트', '빈 서킷', '데이터 보존', '다음 캘린더', '새 세팅 노트', '다음 출주'],
   }),
-  schoolMorning: sceneArrangement({
+  schoolMorning: () => sceneArrangement({
     bars: [2, 4, 2, 3, 5, 2, 3, 4, 4, 5], intensity: 0.72, brightness: 1.18,
     labels: ['교문이 열리다', '등굣길', '복도의 인사', '출석 확인', '아침 조회', '첫 수업 전', '운영 계획', '교실로 향하다', '종이 울리다', '새로운 하루'],
   }),
-  schoolClassroom: sceneArrangement({
+  schoolClassroom: () => sceneArrangement({
     bars: [2, 5, 2, 4, 5, 2, 4, 5, 5, 6], intensity: 0.9, brightness: 1.2,
     labels: ['교과서를 펴다', '첫 질문', '칠판의 공식', '발표 수업', '교실의 리듬', '쉬는 시간', '토론이 이어지다', '이해의 순간', '마지막 문제', '수업 종료'],
   }),
-  schoolCounseling: sceneArrangement({
+  schoolCounseling: () => sceneArrangement({
     bars: [2, 4, 2, 3, 4, 3, 3, 4, 4, 5], intensity: 0.58, brightness: 0.96,
     labels: ['문을 두드리다', '조용한 인사', '마음을 듣다', '고민의 무게', '상담실의 오후', '말없는 시간', '진로를 그리다', '작은 안도', '다시 걷는 길', '열린 문'],
   }),
-  schoolCampus: sceneArrangement({
+  schoolCampus: () => sceneArrangement({
     bars: [2, 4, 2, 4, 5, 2, 4, 5, 5, 5], intensity: 0.78, brightness: 1.08,
     labels: ['중정의 햇살', '교무실의 하루', '시설 점검', '동아리 소리', '캠퍼스 산책', '점심의 여백', '입학 상담', '교사 회의', '하교 방송', '학교의 하루'],
   }),
-  schoolFestival: sceneArrangement({
+  schoolFestival: () => sceneArrangement({
     bars: [2, 5, 2, 4, 6, 3, 4, 5, 6, 7], intensity: 1.08, brightness: 1.26,
     labels: ['현수막을 펼치다', '무대 점검', '리허설 시작', '동아리 행렬', '축제 준비', '개막 직전', '공연이 시작되다', '운동장의 환호', '피날레 무대', '축제의 밤'],
   }),
-  schoolIncident: sceneArrangement({
+  schoolIncident: () => sceneArrangement({
     bars: [2, 5, 2, 4, 6, 3, 4, 5, 6, 7], intensity: 1.12, brightness: 0.76,
     labels: ['경고등 점등', '교내 방송', '상황 확인', '대응 회의', '비상 방송', '복도의 정적', '학생 보호', '문제 해결', '안전 확인', '일상으로'],
   }),
-  schoolSemester: sceneArrangement({
+  schoolSemester: () => sceneArrangement({
     bars: [2, 4, 2, 4, 4, 2, 4, 4, 5, 5], intensity: 0.9, brightness: 1.24,
     labels: ['마지막 시험', '성적 집계', '학기 보고', '교실 정리', '학기의 끝', '빈 교실', '성장 기록', '종업식', '다음 학기를 향해', '새 출발'],
   }),
-  schoolAfterschool: sceneArrangement({
+  schoolAfterschool: () => sceneArrangement({
     bars: [2, 3, 2, 3, 4, 3, 3, 4, 4, 5], intensity: 0.54, brightness: 0.84,
     labels: ['하교 종', '기록실 입장', '주간 보고', '학기 복기', '방과 후 기록', '빈 운동장', '정책 검토', '내일의 계획', '교문을 닫다', '창가의 불빛'],
   }),
-  idleBriefing: sceneArrangement({
+  idleBriefing: () => sceneArrangement({
     bars: [2, 4, 2, 3, 4, 3, 3, 4, 4, 5], intensity: 0.62, brightness: 1.02,
     labels: ['당직실 점등', '오늘의 보고', '학생 명단', '임무 확인', '샬레 브리핑', '잠깐의 여유', '일정 조율', '출동 준비', '마지막 확인', '당직 시작'],
   }),
-  idlePatrol: sceneArrangement({
+  idlePatrol: () => sceneArrangement({
     bars: [2, 5, 2, 4, 5, 2, 4, 5, 5, 6], intensity: 0.86, brightness: 1.14,
     labels: ['출동 신호', '구역 순찰', '첫 조우', '임무 진행', '방치 정산', '휴식 지점', '다음 구역', '전투력 상승', '귀환 신호', '오늘의 당직'],
   }),
-  idleWorkshop: sceneArrangement({
+  idleWorkshop: () => sceneArrangement({
     bars: [2, 5, 2, 4, 5, 2, 4, 5, 4, 5], intensity: 0.82, brightness: 1.08,
     labels: ['공방 개방', '재료 분류', '제작 도면', '강화 준비', '장비 공방', '망치가 멎다', '옵션 재련', '프리셋 조정', '장비 완성', '다음 설계'],
   }),
-  idleTower: sceneArrangement({
+  idleTower: () => sceneArrangement({
     bars: [2, 5, 2, 4, 7, 3, 4, 6, 6, 7], intensity: 1.16, brightness: 0.92,
     labels: ['탑 입장', '첫 계단', '적 전력 확인', '연속 전투', '시련의 탑', '층계의 정적', '전열 재정비', '상층 돌파', '최고층 갱신', '다음 층으로'],
   }),
-  idleBreakthrough: sceneArrangement({
+  idleBreakthrough: () => sceneArrangement({
     bars: [2, 4, 2, 4, 5, 2, 4, 5, 6, 6], intensity: 0.94, brightness: 1.26,
     labels: ['연구 시작', '성장 노드', '새로운 해금', '능력 확장', '전력 돌파', '성장의 여백', '로드맵 갱신', '시즌 진척', '한계를 넘다', '다음 목표'],
   }),
-  idleReward: sceneArrangement({
+  idleReward: () => sceneArrangement({
     bars: [2, 4, 2, 3, 4, 2, 4, 4, 5, 6], intensity: 0.84, brightness: 1.3,
     labels: ['보상 도착', '상자 개봉', '임무 정산', '업적 확인', '빛나는 전리품', '잠깐의 감상', '칭호 획득', '시즌 보상', '기록 갱신', '다음 당직'],
   }),
-  idleSetback: sceneArrangement({
+  idleSetback: () => sceneArrangement({
     bars: [2, 4, 2, 4, 5, 3, 4, 5, 5, 6], intensity: 1.02, brightness: 0.7,
     labels: ['경고 발생', '체력 부족', '강화 실패', '전열 붕괴', '당직 위기', '조용한 복기', '원인 확인', '재정비', '다시 일어서다', '복귀 준비'],
   }),
-  twentyLobby: sceneArrangement({
+  twentyLobby: () => sceneArrangement({
     bars: [2, 4, 2, 3, 4, 3, 3, 4, 4, 5], intensity: 0.58, brightness: 1.08,
     labels: ['문이 열린다', '방 목록', '주제 카드', '참가자 탐색', '스무고개 로비', '잠깐의 정적', '새 방 알림', '입장 준비', '문제의 기척', '추리의 시작'],
   }),
-  twentyCreate: sceneArrangement({
+  twentyCreate: () => sceneArrangement({
     bars: [2, 4, 2, 4, 5, 2, 4, 4, 4, 5], intensity: 0.72, brightness: 1.18,
     labels: ['비밀을 고르다', '주제 선택', '정답 봉인', '첫 힌트', '방 만들기', '숨을 고르다', '단서 배치', '참가자 대기', '개막 직전', '문제 공개'],
   }),
-  twentyInquiry: sceneArrangement({
+  twentyInquiry: () => sceneArrangement({
     bars: [2, 5, 2, 4, 5, 2, 4, 5, 4, 5], intensity: 0.82, brightness: 1.02,
     labels: ['첫 질문', '가능성을 좁히다', '예와 아니오', '새로운 단서', '추리 진행', '생각의 여백', '가설 수정', '질문의 연쇄', '정답의 윤곽', '다음 질문'],
   }),
-  twentyPending: sceneArrangement({
+  twentyPending: () => sceneArrangement({
     bars: [2, 4, 2, 4, 5, 3, 4, 5, 4, 5], intensity: 0.94, brightness: 0.86,
     labels: ['질문 도착', '방장의 고민', '대답을 기다리다', '판단의 순간', '답변 대기', '초침 소리', '예상과 반전', '선택 직전', '응답 신호', '추리 재개'],
   }),
-  twentyGuess: sceneArrangement({
+  twentyGuess: () => sceneArrangement({
     bars: [2, 5, 2, 4, 6, 3, 4, 5, 5, 6], intensity: 1.14, brightness: 0.9,
     labels: ['도전 선언', '남은 횟수', '단서 총정리', '마지막 가설', '정답 도전', '입력이 멎다', '판정 대기', '운명의 확인', '봉인이 흔들리다', '결과 직전'],
   }),
-  twentyReveal: sceneArrangement({
+  twentyReveal: () => sceneArrangement({
     bars: [2, 4, 2, 3, 4, 2, 4, 4, 5, 6], intensity: 0.92, brightness: 1.32,
     labels: ['종이 울린다', '정답 공개', '추리의 결실', '승자 확인', '비밀이 풀리다', '환호의 여백', '질문 복기', '명장면', '기록에 남기다', '다음 문제로'],
   }),
-  twentySetback: sceneArrangement({
+  twentySetback: () => sceneArrangement({
     bars: [2, 4, 2, 3, 4, 3, 3, 4, 4, 5], intensity: 0.74, brightness: 0.66,
     labels: ['오답 신호', '횟수 소진', '닫힌 가능성', '방 종료', '추리의 끝', '조용한 복기', '놓친 단서', '정답을 돌아보다', '다시 준비하다', '새 문제를 향해'],
   }),
-  academyReady: sceneArrangement({
+  academyReady: () => sceneArrangement({
     bars: [2, 4, 2, 4, 4, 2, 4, 4, 5, 5], intensity: 0.76, brightness: 1.08,
     labels: ['덱 셔플', '첫 패의 예감', '선공 결정', '학생 카드 확인', '필드가 열리다', '드로우 전의 정적', '전술 검토', '듀얼 디스크 점등', '개막 선언', '첫 패의 청춘'],
   }),
-  academyMain: sceneArrangement({
+  academyMain: () => sceneArrangement({
     bars: [2, 5, 2, 4, 5, 2, 4, 5, 5, 6], intensity: 0.94, brightness: 1.12,
     labels: ['메인 페이즈', '카드 전개', '효과 발동', '필드 계산', '에이스 소환', '한 장의 고민', '전술 재배치', '보드 우위', '다음 수를 읽다', '필드 전개'],
   }),
-  academyBattle: sceneArrangement({
+  academyBattle: () => sceneArrangement({
     bars: [2, 5, 2, 4, 6, 3, 4, 5, 6, 7], intensity: 1.08, brightness: 1.08,
     labels: ['배틀 개시', '공격 선언', '대상 지정', '전열 충돌', '연속 공격', '데미지 계산', '반격 준비', '라이프 압박', '결정타', '전투 페이즈'],
   }),
-  academyChain: sceneArrangement({
+  academyChain: () => sceneArrangement({
     bars: [2, 5, 2, 4, 5, 2, 4, 5, 5, 6], intensity: 1.02, brightness: 1.16,
     labels: ['체인 개시', '효과에 응답', '체인 링크', '카운터 준비', '연쇄 발동', '해결 직전', '무효화의 빛', '효과 역전', '체인 해방', '체인 리액션'],
   }),
-  academyDanger: sceneArrangement({
+  academyDanger: () => sceneArrangement({
     bars: [2, 5, 2, 4, 6, 3, 4, 5, 6, 7], intensity: 1.12, brightness: 0.92,
     labels: ['라이프 경보', '붉은 수치', '마지막 드로우', '퇴로 봉쇄', '에이스 강림', '패가 마르다', '한 수의 반전', '최후 방어선', '제로 직전', '라이프 브레이크'],
   }),
-  academyMika: sceneArrangement({
+  academyMika: () => sceneArrangement({
     bars: [2, 5, 2, 4, 5, 2, 4, 5, 5, 6], intensity: 1.06, brightness: 1.24,
     labels: ['별빛 점화', '천진한 미소', '코스트 지불', '심판 준비', '폭발하는 별', '고요한 시선', '무효화 선언', '빛의 궤적', '최후의 일격', '별빛의 심판'],
   }),
-  academyHina: sceneArrangement({
+  academyHina: () => sceneArrangement({
     bars: [2, 5, 2, 4, 6, 3, 4, 5, 6, 7], intensity: 1.12, brightness: 0.98,
     labels: ['규율 선언', '선도부 전개', '조준 완료', '탄막 개시', '압도적 화력', '냉정한 정적', '전열 정리', '집행 명령', '전장 통제', '규율의 포화'],
   }),
-  academyYuuka: sceneArrangement({
+  academyYuuka: () => sceneArrangement({
     bars: [2, 5, 2, 4, 5, 2, 4, 5, 5, 6], intensity: 0.98, brightness: 1.08,
     labels: ['계산 시작', '숫자의 행진', '방벽 전개', '데이터 탐색', '완벽한 수식', '오차 점검', '패를 정리하다', '방어선 재계산', '제로 오차', '계산된 방벽'],
   }),
-  academyVictory: sceneArrangement({
+  academyVictory: () => sceneArrangement({
     bars: [2, 4, 2, 4, 4, 2, 4, 4, 5, 5], intensity: 0.92, brightness: 1.22,
     labels: ['마지막 데미지', '승리 선언', '결과 확인', '덱을 거두다', '승자의 필드', '악수를 나누다', '리플레이의 장면', '환호 속 에이스', '종례의 종', '듀얼의 종례'],
   }),
-  academyDefeat: sceneArrangement({
+  academyDefeat: () => sceneArrangement({
     bars: [2, 3, 2, 3, 3, 2, 3, 3, 3, 4], intensity: 0.56, brightness: 0.78,
     labels: ['카드가 멈추다', '패배 선언', '빈 필드', '남겨진 패', '무너진 전술', '조용한 종례', '기록을 되짚다', '덱을 다시 쌓다', '다음 승부를 향해', '남겨진 카드'],
   }),
-  tonkatsuOpening: sceneArrangement({
+  tonkatsuOpening: () => sceneArrangement({
     bars: [2, 4, 2, 4, 4, 2, 4, 4, 5, 5], intensity: 0.76, brightness: 1.12,
     labels: ['셔터를 올리다', '첫 불을 켜다', '재료 확인', '오늘의 메뉴', '가게가 깨어나다', '개점 전 정적', '테이블 정돈', '주문표 펼치기', '손님맞이', '영업 시작'],
   }),
-  tonkatsuKitchen: sceneArrangement({
+  tonkatsuKitchen: () => sceneArrangement({
     bars: [2, 5, 2, 4, 5, 2, 4, 5, 5, 6], intensity: 0.98, brightness: 1.18,
     labels: ['기름 온도 확인', '칼질의 리듬', '튀김옷 입히기', '팬 위의 박자', '황금빛 한 접시', '잠깐의 식힘', '소스 마무리', '주방의 합주', '완벽한 바삭함', '오늘의 주방'],
   }),
-  tonkatsuService: sceneArrangement({
+  tonkatsuService: () => sceneArrangement({
     bars: [2, 4, 2, 4, 4, 2, 4, 4, 5, 5], intensity: 0.86, brightness: 1.2,
     labels: ['주문 종이 울리다', '접시를 나르다', '학생의 선택', '홀의 분주함', '웃음이 번지다', '빈 테이블', '다음 주문', '배식의 행렬', '만족의 한마디', '점심시간'],
   }),
-  tonkatsuGrowth: sceneArrangement({
+  tonkatsuGrowth: () => sceneArrangement({
     bars: [2, 4, 2, 4, 4, 2, 4, 4, 5, 5], intensity: 0.82, brightness: 1.08,
     labels: ['레시피 노트를 펴다', '새 조합 연구', '시설 점검', '숙련의 손끝', '한 단계 성장', '계산의 시간', '장식을 고르다', '주방 확장', '비법 완성', '내일의 가게'],
   }),
-  tonkatsuContest: sceneArrangement({
+  tonkatsuContest: () => sceneArrangement({
     bars: [2, 5, 2, 4, 6, 3, 4, 5, 6, 7], intensity: 1.12, brightness: 1.04,
     labels: ['대회장 입장', '불꽃 조리', '제한 시간', '점수 경쟁', '승부의 한 접시', '판정 전 정적', '전열 재정비', '끝까지 밀어붙이다', '결정의 순간', '챔피언 테이블'],
   }),
-  tonkatsuJudge: sceneArrangement({
+  tonkatsuJudge: () => sceneArrangement({
     bars: [2, 5, 2, 4, 5, 2, 4, 5, 5, 6], intensity: 0.92, brightness: 1.08,
     labels: ['심사표를 펼치다', '두 접시의 향', '첫인상 기록', '맛의 근거', '판정의 저울', '숙고의 정적', '점수 합산', '정답을 고르다', '망치가 내려오다', '최종 판정'],
   }),
-  tonkatsuCelebration: sceneArrangement({
+  tonkatsuCelebration: () => sceneArrangement({
     bars: [2, 4, 2, 4, 4, 2, 4, 4, 5, 5], intensity: 0.96, brightness: 1.28,
     labels: ['마지막 주문', '박수가 터지다', '매출표 확인', '주방의 환호', '우승 접시', '감사의 인사', '기념 사진', '오늘의 기록', '간판에 불빛', '축하의 만찬'],
   }),
-  tonkatsuSetback: sceneArrangement({
+  tonkatsuSetback: () => sceneArrangement({
     bars: [2, 3, 2, 3, 3, 2, 3, 3, 3, 4], intensity: 0.58, brightness: 0.76,
     labels: ['불이 약해지다', '빈 재료칸', '실패한 한 접시', '주문이 밀리다', '남은 시간', '숨을 고르다', '원인을 찾다', '다시 준비하다', '불을 되살리다', '다음 접시를 위해'],
   }),
-  eternalReady: Object.freeze([
+  eternalReady: () => Object.freeze([
     section('intro', '신호 수신', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.06, energy: 0.24, chords: 'a', strings: 0.38, pulse: 0.04, brightness: 0.72 }),
     section('drift-a', '출전 준비', 5, { lead: 'a', leadSequence: ['a', 'a', 'c', 'a', 'a'], counter: false, bass: true, arp: true, pad: true, drums: 0.18, energy: 0.46, chords: 'a', strings: 0.68, pulse: 0.16 }),
     section('theme-a', '작전 확인', 4, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 0.34, energy: 0.63, chords: 'a', strings: 0.76, pulse: 0.28 }),
@@ -966,7 +979,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '작전 개시', 4, { lead: 'b', leadSequence: ['b', 'c', 'b', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 0.62, energy: 0.9, chords: 'b', keyShift: 1, brightness: 1.12, fill: true }),
     section('finale', '준비 완료', 4, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.5, energy: 0.84, chords: 'a', keyShift: 1, brightness: 1.06, fill: true }),
   ]),
-  eternalDay: Object.freeze([
+  eternalDay: () => Object.freeze([
     section('intro', '여명', 2, { lead: false, counter: true, bass: true, arp: true, pad: true, drums: 0.1, energy: 0.28, chords: 'a', strings: 0.48, pulse: 0.12, brightness: 0.86 }),
     section('theme-a', '루트 탐색', 6, { lead: 'a', leadSequence: ['a', 'a', 'c', 'a', 'c', 'a'], counter: false, bass: true, arp: true, pad: true, drums: 0.46, energy: 0.6, chords: 'a', pulse: 0.48 }),
     section('turn', '발견', 2, { lead: false, counter: true, bass: false, arp: true, pad: false, drums: 0.28, energy: 0.44, chords: 'b', pulse: 0.22 }),
@@ -978,7 +991,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '오브젝트 쟁탈', 6, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'c', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 0.92, energy: 1.04, chords: 'b', keyShift: 1, brightness: 1.24, fill: true }),
     section('finale', '해 질 녘', 6, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.8, energy: 0.94, chords: 'a', keyShift: 1, brightness: 1.12, fill: true }),
   ]),
-  eternalNight: Object.freeze([
+  eternalNight: () => Object.freeze([
     section('intro', '야간 경보', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.12, energy: 0.3, chords: 'a', strings: 0.7, pulse: 0.08, brightness: 0.62 }),
     section('theme-a', '어둠 속 이동', 5, { lead: 'a', leadSequence: ['a', 'c', 'a', 'a', 'c'], counter: false, bass: true, arp: true, pad: true, drums: 0.54, energy: 0.66, chords: 'a', strings: 0.78, pulse: 0.46, brightness: 0.82 }),
     section('turn', '접근 신호', 2, { lead: false, counter: true, bass: false, arp: true, pad: false, drums: 0.42, energy: 0.52, chords: 'b', riser: 0.9, pulse: 0.3 }),
@@ -990,7 +1003,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '위험 구역', 6, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'c', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 1, energy: 1.06, chords: 'b', keyShift: 1, brightness: 1.15, fill: true }),
     section('finale', '새벽 직전', 4, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.76, energy: 0.82, chords: 'a', brightness: 0.88, fill: true }),
   ]),
-  eternalCombat: Object.freeze([
+  eternalCombat: () => Object.freeze([
     section('intro', '교전 개시', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.58, energy: 0.5, chords: 'a', strings: 0.5, pulse: 0.46, brightness: 0.9 }),
     section('theme-a', '선제 압박', 5, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b', 'a'], counter: false, bass: true, arp: true, pad: true, drums: 1, energy: 0.98, chords: 'a', pulse: 0.92 }),
     section('turn', '반격', 1, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.82, energy: 0.76, chords: 'b', riser: 0.95 }),
@@ -1003,7 +1016,7 @@ const ARRANGEMENTS = Object.freeze({
     section('return', '승부처', 4, { lead: 'a', leadSequence: ['a', 'b', 'c', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 1.1, energy: 1.1, chords: 'a', keyShift: 1, brightness: 1.22, fill: true }),
     section('finale', '승부 확정', 7, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'b', 'c', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 1.16, energy: 1.15, chords: 'b', keyShift: 1, brightness: 1.34, fill: true }),
   ]),
-  eternalRift: Object.freeze([
+  eternalRift: () => Object.freeze([
     section('intro', '균열 발생', 2, { lead: false, counter: true, bass: true, arp: true, pad: true, drums: 0.28, energy: 0.3, chords: 'a', pluck: 0.82, pulse: 0.46, brightness: 0.66 }),
     section('theme-a', '차원의 파동', 5, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b', 'c'], counter: false, bass: true, arp: true, pad: true, drums: 0.72, energy: 0.72, chords: 'a', pluck: 0.92, pulse: 0.9, leadStack: 0.48 }),
     section('turn', '진입 신호', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.6, energy: 0.58, chords: 'b', bell: 0.9, pluck: 1, riser: 1 }),
@@ -1015,7 +1028,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '차원 붕괴', 6, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'c', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 1.18, energy: 1.2, chords: 'b', keyShift: 1, leadStack: 1, pluck: 1, guitar: 0.9, timpani: 1, hybrid: 1, brightness: 1.38, choir: 0.9, fill: true }),
     section('finale', '현실 귀환', 7, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a', 'b', 'c', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 1.06, energy: 1.08, chords: 'a', keyShift: 2, leadStack: 1, strings: 1, pulse: 1, brightness: 1.3, fill: true }),
   ]),
-  eternalBoss: Object.freeze([
+  eternalBoss: () => Object.freeze([
     section('intro', '변이 신호', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.54, energy: 0.42, chords: 'a', choir: 0.62, timpani: 0.72, hybrid: 0.72, brightness: 0.66 }),
     section('theme-a', '거대 개체 출현', 5, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b', 'a'], counter: false, bass: true, arp: true, pad: true, drums: 1.02, energy: 0.98, chords: 'a', guitar: 0.82, timpani: 0.92, pulse: 0.82 }),
     section('turn', '포효', 2, { lead: 'c', counter: true, bass: false, arp: false, pad: false, drums: 0.76, energy: 0.72, chords: 'b', brass: 1, timpani: 1, hybrid: 1, riser: 1 }),
@@ -1027,7 +1040,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '임계 변이', 7, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'c', 'b', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 1.24, energy: 1.24, chords: 'b', keyShift: 1, leadStack: 1, guitar: 1, timpani: 1, hybrid: 1, brightness: 1.4, brass: 1, choir: 0.92, fill: true }),
     section('finale', '특수 개체 격파', 8, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a', 'b', 'c', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 1.18, energy: 1.2, chords: 'a', keyShift: 2, leadStack: 1, guitar: 1, timpani: 1, hybrid: 1, strings: 1, brass: 1, choir: 1, brightness: 1.42, fill: true }),
   ]),
-  eternalFinal: Object.freeze([
+  eternalFinal: () => Object.freeze([
     section('intro', '최종 경보', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.62, energy: 0.55, chords: 'a', strings: 0.72, pulse: 0.44, brightness: 0.82 }),
     section('theme-a', '안전지대 수축', 5, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b', 'a'], counter: false, bass: true, arp: true, pad: true, drums: 1, energy: 0.98, chords: 'a', pulse: 0.92 }),
     section('turn', '생존자 포착', 1, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.86, energy: 0.82, chords: 'b', riser: 1 }),
@@ -1040,7 +1053,7 @@ const ARRANGEMENTS = Object.freeze({
     section('return', '최후 생존', 5, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 1.14, energy: 1.12, chords: 'a', keyShift: 1, brightness: 1.28, fill: true }),
     section('finale', '최후의 일격', 9, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'b', 'c', 'b', 'a', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 1.18, energy: 1.17, chords: 'b', keyShift: 2, brightness: 1.38, fill: true }),
   ]),
-  eternalResult: Object.freeze([
+  eternalResult: () => Object.freeze([
     section('intro', '전투 종료', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.03, energy: 0.22, chords: 'a', strings: 0.72, pulse: 0.02, brightness: 0.72 }),
     section('drift-a', '생존 기록', 5, { lead: 'a', leadSequence: ['a', 'a', 'c', 'a', 'c'], counter: false, bass: true, arp: true, pad: true, drums: 0.1, energy: 0.44, chords: 'a', strings: 0.88, pulse: 0.1 }),
     section('theme-a', '귀환', 4, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 0.16, energy: 0.58, chords: 'a', strings: 0.94, pulse: 0.18 }),
@@ -1051,7 +1064,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '생존자의 이름', 3, { lead: 'b', leadSequence: ['b', 'c', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 0.24, energy: 0.78, chords: 'b', keyShift: 1, brightness: 1.08, fill: true }),
     section('finale', '이터널 헝거', 3, { lead: 'a', leadSequence: ['a', 'c', 'a'], counter: true, bass: true, arp: false, pad: true, drums: 0.12, energy: 0.58, chords: 'a', keyShift: 1, strings: 1, pulse: 0.08, fill: true }),
   ]),
-  eternalDefeat: Object.freeze([
+  eternalDefeat: () => Object.freeze([
     section('intro', '신호 두절', 2, { lead: false, counter: false, bass: true, arp: false, pad: true, drums: 0, energy: 0.12, chords: 'a', strings: 0.82, choir: 0.62, brightness: 0.48 }),
     section('drift-a', '빈 안전지대', 4, { lead: 'a', leadSequence: ['a', 'c', 'a', 'a'], counter: false, bass: true, arp: true, pad: true, drums: 0.08, energy: 0.32, chords: 'a', strings: 0.94, pluck: 0.62, brightness: 0.58 }),
     section('interlude', '마지막 무전', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: true, drums: 0, energy: 0.18, chords: 'b', bell: 0.82, strings: 1, brightness: 0.46 }),
@@ -1062,7 +1075,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '다시 출전할 이유', 5, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 0.42, energy: 0.72, chords: 'b', keyShift: 1, strings: 1, choir: 1, brightness: 1.04, fill: true }),
     section('finale', '다음 생존자', 5, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a', 'a'], counter: true, bass: true, arp: false, pad: true, drums: 0.24, energy: 0.54, chords: 'a', keyShift: 1, strings: 1, choir: 0.9, brightness: 0.88, fill: true }),
   ]),
-  archiveSurvival: Object.freeze([
+  archiveSurvival: () => Object.freeze([
     section('intro', '처음 피운 불', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.08, energy: 0.26, chords: 'a', strings: 0.46, pulse: 0.02, brightness: 0.72 }),
     section('drift-a', '새벽의 채집', 5, { lead: 'a', leadSequence: ['a', 'a', 'c', 'a', 'c'], counter: false, bass: true, arp: true, pad: true, drums: 0.34, energy: 0.52, chords: 'a', strings: 0.62, pulse: 0.14 }),
     section('theme-a', '사냥꾼의 발걸음', 3, { lead: 'a', leadSequence: ['a', 'c', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.56, energy: 0.68, chords: 'a', strings: 0.68, pulse: 0.24 }),
@@ -1074,7 +1087,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '살아남은 무리', 4, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.76, energy: 0.94, chords: 'b', keyShift: 1, brightness: 1.1, fill: true }),
     section('finale', '첫 발자국', 4, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.62, energy: 0.82, chords: 'a', keyShift: 1, strings: 0.96, pulse: 0.34, fill: true }),
   ]),
-  archiveFrontier: Object.freeze([
+  archiveFrontier: () => Object.freeze([
     section('intro', '안개 낀 경계', 2, { lead: false, counter: true, bass: true, arp: true, pad: true, drums: 0.08, energy: 0.24, chords: 'a', strings: 0.56, pulse: 0.06, brightness: 0.7 }),
     section('theme-a', '지도 밖의 길', 6, { lead: 'a', leadSequence: ['a', 'a', 'c', 'a', 'b', 'a'], counter: false, bass: true, arp: true, pad: true, drums: 0.42, energy: 0.58, chords: 'a', strings: 0.7, pulse: 0.34 }),
     section('turn', '흔적 발견', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.28, energy: 0.46, chords: 'b', riser: 0.86, bell: 0.82 }),
@@ -1086,7 +1099,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '경계 너머', 6, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'c', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 0.86, energy: 1.02, chords: 'b', keyShift: 1, brightness: 1.2, fill: true }),
     section('finale', '돌아갈 길', 6, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.64, energy: 0.84, chords: 'a', keyShift: 1, strings: 0.96, pulse: 0.42, fill: true }),
   ]),
-  archiveInsight: Object.freeze([
+  archiveInsight: () => Object.freeze([
     section('intro', '숯 위의 기호', 2, { lead: false, counter: true, bass: false, arp: true, pad: true, drums: 0.02, energy: 0.2, chords: 'a', strings: 0.62, pulse: 0.04, brightness: 0.8 }),
     section('drift-a', '질문을 남기다', 5, { lead: 'a', leadSequence: ['a', 'c', 'a', 'a', 'c'], counter: false, bass: true, arp: true, pad: true, drums: 0.18, energy: 0.46, chords: 'a', strings: 0.82, pulse: 0.24 }),
     section('theme-a', '별 아래의 문답', 3, { lead: 'a', leadSequence: ['a', 'c', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 0.26, energy: 0.62, chords: 'a', strings: 0.88, pulse: 0.4 }),
@@ -1098,7 +1111,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '지식의 불꽃', 3, { lead: 'b', leadSequence: ['b', 'c', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 0.58, energy: 0.94, chords: 'b', keyShift: 1, brightness: 1.18, fill: true }),
     section('finale', '다음 장', 3, { lead: 'a', leadSequence: ['a', 'c', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.34, energy: 0.72, chords: 'a', keyShift: 1, strings: 1, pulse: 0.42, fill: true }),
   ]),
-  archiveSettlement: Object.freeze([
+  archiveSettlement: () => Object.freeze([
     section('intro', '망치의 첫 울림', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.16, energy: 0.3, chords: 'a', strings: 0.46, pulse: 0.08 }),
     section('theme-a', '돌과 나무의 노래', 5, { lead: 'a', leadSequence: ['a', 'a', 'c', 'a', 'b'], counter: false, bass: true, arp: true, pad: true, drums: 0.52, energy: 0.64, chords: 'a', strings: 0.68, pulse: 0.26 }),
     section('turn', '일손을 모으다', 3, { lead: 'c', leadSequence: ['c', 'a', 'c'], counter: true, bass: true, arp: false, pad: true, drums: 0.42, energy: 0.58, chords: 'b', brass: 0.66 }),
@@ -1110,7 +1123,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '도시의 맥박', 5, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 0.92, energy: 1.04, chords: 'b', keyShift: 1, brightness: 1.18, fill: true }),
     section('finale', '이어지는 공동체', 4, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.74, energy: 0.9, chords: 'a', keyShift: 1, strings: 0.96, pulse: 0.5, fill: true }),
   ]),
-  archiveCrisis: Object.freeze([
+  archiveCrisis: () => Object.freeze([
     section('intro', '차가운 징조', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.34, energy: 0.38, chords: 'a', strings: 0.68, pulse: 0.3, brightness: 0.62 }),
     section('theme-a', '겨울의 이빨', 5, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b', 'a'], counter: false, bass: true, arp: true, pad: true, drums: 0.88, energy: 0.9, chords: 'a', strings: 0.78, pulse: 0.84 }),
     section('turn', '무너지는 체온', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.66, energy: 0.7, chords: 'b', riser: 0.94, pulse: 0.62 }),
@@ -1122,7 +1135,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '생존의 의지', 6, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'c', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 1.14, energy: 1.16, chords: 'b', keyShift: 1, brightness: 1.2, fill: true }),
     section('finale', '새벽까지', 7, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a', 'b', 'c', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.96, energy: 1, chords: 'a', keyShift: 1, strings: 0.94, pulse: 0.82, fill: true }),
   ]),
-  archiveEra: Object.freeze([
+  archiveEra: () => Object.freeze([
     section('intro', '문이 열리다', 2, { lead: false, counter: true, bass: true, arp: true, pad: true, drums: 0.2, energy: 0.38, chords: 'a', strings: 0.72, pulse: 0.1 }),
     section('theme-a', '쌓여 온 시간', 4, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b'], counter: false, bass: true, arp: true, pad: true, drums: 0.52, energy: 0.66, chords: 'a', strings: 0.84, pulse: 0.34 }),
     section('turn', '발견의 순간', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.46, energy: 0.6, chords: 'b', bell: 1, riser: 1 }),
@@ -1134,7 +1147,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '새 시대의 문', 3, { lead: 'b', leadSequence: ['b', 'c', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 1, energy: 1.1, chords: 'b', keyShift: 1, brightness: 1.24, fill: true }),
     section('finale', '역사는 계속된다', 3, { lead: 'a', leadSequence: ['a', 'c', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.82, energy: 0.96, chords: 'a', keyShift: 1, strings: 1, choir: 0.94, pulse: 0.5, fill: true }),
   ]),
-  archiveLegacy: Object.freeze([
+  archiveLegacy: () => Object.freeze([
     section('intro', '마지막 장을 펴다', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.02, energy: 0.2, chords: 'a', strings: 0.76, pulse: 0, brightness: 0.72 }),
     section('drift-a', '남겨진 불씨', 5, { lead: 'a', leadSequence: ['a', 'a', 'c', 'a', 'c'], counter: false, bass: true, arp: true, pad: true, drums: 0.08, energy: 0.4, chords: 'a', strings: 0.92, pulse: 0.06 }),
     section('theme-a', '기억의 이름', 4, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 0.14, energy: 0.56, chords: 'a', strings: 0.98, choir: 0.72, pulse: 0.12 }),
@@ -1145,7 +1158,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '문명 아카이브', 3, { lead: 'b', leadSequence: ['b', 'c', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 0.3, energy: 0.84, chords: 'b', keyShift: 1, brightness: 1.12, fill: true }),
     section('finale', '기록은 남는다', 3, { lead: 'a', leadSequence: ['a', 'c', 'a'], counter: true, bass: true, arp: false, pad: true, drums: 0.1, energy: 0.58, chords: 'a', keyShift: 1, strings: 1, choir: 1, pulse: 0.06, fill: true }),
   ]),
-  starleagueOffice: Object.freeze([
+  starleagueOffice: () => Object.freeze([
     section('intro', '스튜디오 점등', 2, { lead: false, counter: true, bass: true, arp: true, pad: true, drums: 0.08, energy: 0.26, chords: 'a', strings: 0.42, pulse: 0.14 }),
     section('drift-a', '대진표 정리', 4, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b'], counter: false, bass: true, arp: true, pad: true, drums: 0.34, energy: 0.5, chords: 'a', pulse: 0.38 }),
     section('turn', '콜 사인', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.24, energy: 0.46, chords: 'b', bell: 0.8, riser: 0.72 }),
@@ -1157,7 +1170,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '방송 직전', 3, { lead: 'b', leadSequence: ['b', 'c', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 0.78, energy: 0.94, chords: 'b', keyShift: 1, brightness: 1.16, fill: true }),
     section('finale', '큐 사인', 3, { lead: 'a', leadSequence: ['a', 'c', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.68, energy: 0.84, chords: 'a', keyShift: 1, pulse: 0.62, fill: true }),
   ]),
-  starleagueBroadcast: Object.freeze([
+  starleagueBroadcast: () => Object.freeze([
     section('intro', '오프닝 시그널', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.34, energy: 0.42, chords: 'a', strings: 0.48, pulse: 0.34 }),
     section('theme-a', '오늘의 매치업', 5, { lead: 'a', leadSequence: ['a', 'a', 'c', 'a', 'b'], counter: false, bass: true, arp: true, pad: true, drums: 0.76, energy: 0.82, chords: 'a', pulse: 0.76 }),
     section('turn', '선수 입장', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.62, energy: 0.68, chords: 'b', riser: 0.94, brass: 0.72 }),
@@ -1169,7 +1182,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '승부처', 5, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 1.08, energy: 1.12, chords: 'b', keyShift: 1, brightness: 1.26, fill: true }),
     section('finale', '경기 종료', 6, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.94, energy: 1, chords: 'a', keyShift: 1, strings: 0.94, pulse: 0.82, fill: true }),
   ]),
-  starleaguePersonal: Object.freeze([
+  starleaguePersonal: () => Object.freeze([
     section('intro', '스포트라이트', 2, { lead: false, counter: true, bass: true, arp: true, pad: true, drums: 0.2, energy: 0.36, chords: 'a', bell: 0.72, strings: 0.58 }),
     section('theme-a', '예선의 별들', 5, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b', 'a'], counter: false, bass: true, arp: true, pad: true, drums: 0.62, energy: 0.76, chords: 'a', strings: 0.72, pulse: 0.6 }),
     section('turn', '대진 추첨', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.44, energy: 0.58, chords: 'b', bell: 1, riser: 0.9 }),
@@ -1181,7 +1194,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '마지막 선수', 5, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 1.04, energy: 1.1, chords: 'b', keyShift: 1, brightness: 1.24, fill: true }),
     section('finale', '개인리그 정상', 6, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.9, energy: 0.98, chords: 'a', keyShift: 1, strings: 1, choir: 0.7, fill: true }),
   ]),
-  starleagueWinners: Object.freeze([
+  starleagueWinners: () => Object.freeze([
     section('intro', '승자석 호출', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.42, energy: 0.46, chords: 'a', pulse: 0.38 }),
     section('theme-a', '첫 주자', 5, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b', 'a'], counter: false, bass: true, arp: true, pad: true, drums: 0.86, energy: 0.9, chords: 'a', pulse: 0.88 }),
     section('turn', '다음 상대', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.7, energy: 0.72, chords: 'b', riser: 1 }),
@@ -1193,7 +1206,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '마지막 방어선', 5, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 1.14, energy: 1.16, chords: 'b', keyShift: 1, brightness: 1.26, fill: true }),
     section('finale', '승자만 남는다', 6, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 1.04, energy: 1.08, chords: 'a', keyShift: 1, strings: 0.92, pulse: 0.9, fill: true }),
   ]),
-  starleagueFinals: Object.freeze([
+  starleagueFinals: () => Object.freeze([
     section('intro', '결승전 카운트다운', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.52, energy: 0.5, chords: 'a', strings: 0.76, pulse: 0.4 }),
     section('theme-a', '첫 세트의 압박', 5, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b', 'a'], counter: false, bass: true, arp: true, pad: true, drums: 0.98, energy: 0.98, chords: 'a', pulse: 0.94 }),
     section('turn', '판도 변화', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.88, energy: 0.84, chords: 'b', riser: 1, brass: 0.86 }),
@@ -1205,7 +1218,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '에이스 결정전', 6, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'c', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 1.2, energy: 1.2, chords: 'b', keyShift: 1, brightness: 1.34, fill: true }),
     section('finale', '우승까지 한 걸음', 8, { lead: 'b', leadSequence: ['b', 'c', 'a', 'b', 'c', 'b', 'a', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 1.18, energy: 1.18, chords: 'b', keyShift: 2, brightness: 1.38, strings: 1, choir: 0.9, fill: true }),
   ]),
-  starleagueCeremony: Object.freeze([
+  starleagueCeremony: () => Object.freeze([
     section('intro', '결과 발표', 2, { lead: false, counter: true, bass: true, arp: true, pad: true, drums: 0.24, energy: 0.38, chords: 'a', strings: 0.82, choir: 0.54 }),
     section('theme-a', '승리의 이름', 4, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b'], counter: false, bass: true, arp: true, pad: true, drums: 0.58, energy: 0.72, chords: 'a', brass: 0.78, strings: 0.88 }),
     section('turn', '트로피 입장', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.52, energy: 0.64, chords: 'b', bell: 1, riser: 1 }),
@@ -1217,7 +1230,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '왕좌에 오르다', 4, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 1.06, energy: 1.12, chords: 'b', keyShift: 1, brightness: 1.28, choir: 1, fill: true }),
     section('finale', '다음 시즌까지', 5, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.78, energy: 0.9, chords: 'a', keyShift: 1, strings: 1, choir: 0.94, fill: true }),
   ]),
-  starleagueArchive: Object.freeze([
+  starleagueArchive: () => Object.freeze([
     section('intro', '테이프 재생', 2, { lead: false, counter: true, bass: true, arp: true, pad: true, drums: 0.05, energy: 0.24, chords: 'a', strings: 0.72, pulse: 0.06 }),
     section('drift-a', '지난 시즌', 4, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b'], counter: false, bass: true, arp: true, pad: true, drums: 0.22, energy: 0.46, chords: 'a', strings: 0.86, pulse: 0.22 }),
     section('turn', '명장면 컷', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.28, energy: 0.52, chords: 'b', bell: 0.9, riser: 0.82 }),
@@ -1229,7 +1242,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '다시 보는 결승', 3, { lead: 'b', leadSequence: ['b', 'c', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 0.68, energy: 0.9, chords: 'b', keyShift: 1, brightness: 1.16, fill: true }),
     section('finale', '기록은 남는다', 3, { lead: 'a', leadSequence: ['a', 'c', 'a'], counter: true, bass: true, arp: false, pad: true, drums: 0.34, energy: 0.66, chords: 'a', keyShift: 1, strings: 1, choir: 0.72, fill: true }),
   ]),
-  srpgCommand: Object.freeze([
+  srpgCommand: () => Object.freeze([
     section('intro', '작전망 접속', 2, { lead: false, counter: true, bass: true, arp: true, pad: true, drums: 0.12, energy: 0.24, chords: 'a', strings: 0.68, pulse: 0.16 }),
     section('drift-a', '푸른 전파', 4, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b'], counter: false, bass: true, arp: true, pad: true, drums: 0.32, energy: 0.5, chords: 'a', strings: 0.82, pulse: 0.42 }),
     section('turn', '정보 갱신', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.38, energy: 0.54, chords: 'b', bell: 0.82, riser: 0.86 }),
@@ -1241,7 +1254,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '작전 승인', 5, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'c'], counter: true, bass: true, arp: true, pad: true, drums: 0.82, energy: 0.96, chords: 'b', keyShift: 1, brightness: 1.2, fill: true }),
     section('finale', '출정 명령', 5, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.68, energy: 0.82, chords: 'a', keyShift: 1, strings: 1, pulse: 0.78, fill: true }),
   ]),
-  srpgDeployment: Object.freeze([
+  srpgDeployment: () => Object.freeze([
     section('intro', '편성표 전개', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.28, energy: 0.34, chords: 'a', strings: 0.62, pulse: 0.3 }),
     section('theme-a', '학생 호출', 5, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b', 'a'], counter: false, bass: true, arp: true, pad: true, drums: 0.66, energy: 0.76, chords: 'a', brass: 0.62, pulse: 0.68 }),
     section('turn', '장비 확인', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.64, energy: 0.68, chords: 'b', bell: 0.82, riser: 0.94 }),
@@ -1253,7 +1266,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '작전 개시', 5, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'c'], counter: true, bass: true, arp: true, pad: true, drums: 1.08, energy: 1.12, chords: 'b', keyShift: 1, brightness: 1.26, fill: true }),
     section('finale', '현장으로', 6, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.86, energy: 0.94, chords: 'a', keyShift: 1, strings: 1, brass: 0.86, fill: true }),
   ]),
-  srpgTown: Object.freeze([
+  srpgTown: () => Object.freeze([
     section('intro', '거점 도착', 2, { lead: false, counter: true, bass: true, arp: true, pad: true, drums: 0.08, energy: 0.22, chords: 'a', strings: 0.72, pulse: 0.1 }),
     section('drift-a', '상점가 산책', 4, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b'], counter: false, bass: true, arp: true, pad: true, drums: 0.3, energy: 0.5, chords: 'a', bell: 0.68, strings: 0.84 }),
     section('turn', '키오스크 알림', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.34, energy: 0.52, chords: 'b', bell: 0.92, riser: 0.72 }),
@@ -1265,7 +1278,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '거점 확장', 4, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.72, energy: 0.9, chords: 'b', keyShift: 1, brightness: 1.16, brass: 0.78, fill: true }),
     section('finale', '다음 의뢰', 5, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.5, energy: 0.7, chords: 'a', keyShift: 1, strings: 1, bell: 0.82, fill: true }),
   ]),
-  srpgBattle: Object.freeze([
+  srpgBattle: () => Object.freeze([
     section('intro', '교전 개시', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.58, energy: 0.52, chords: 'a', strings: 0.58, pulse: 0.52 }),
     section('theme-a', '격자 위의 교전', 5, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b', 'a'], counter: false, bass: true, arp: true, pad: true, drums: 1, energy: 1, chords: 'a', pulse: 0.98 }),
     section('turn', '사거리 확보', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.84, energy: 0.8, chords: 'b', riser: 1, brass: 0.76 }),
@@ -1277,7 +1290,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '목표 확보', 6, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'c', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 1.18, energy: 1.18, chords: 'b', keyShift: 1, brightness: 1.32, bell: 0.86, fill: true }),
     section('finale', '최후 돌입', 7, { lead: 'b', leadSequence: ['b', 'c', 'a', 'b', 'c', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 1.16, energy: 1.16, chords: 'b', keyShift: 2, strings: 1, brass: 1, fill: true }),
   ]),
-  srpgCrisis: Object.freeze([
+  srpgCrisis: () => Object.freeze([
     section('intro', '경보 발생', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.66, energy: 0.58, chords: 'a', strings: 0.64, pulse: 0.6 }),
     section('theme-a', '붉은 경계선', 5, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b', 'a'], counter: false, bass: true, arp: true, pad: true, drums: 1.08, energy: 1.06, chords: 'a', pulse: 1 }),
     section('turn', '적 패턴 감지', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.94, energy: 0.9, chords: 'b', bell: 0.74, riser: 1 }),
@@ -1289,7 +1302,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '전멸 직전', 6, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'c', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 1.24, energy: 1.24, chords: 'b', keyShift: 1, brightness: 1.36, choir: 0.92, fill: true }),
     section('finale', '작전 한계선', 8, { lead: 'b', leadSequence: ['b', 'c', 'a', 'b', 'c', 'b', 'a', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 1.22, energy: 1.22, chords: 'b', keyShift: 2, strings: 1, brass: 1, choir: 1, fill: true }),
   ]),
-  srpgVictory: Object.freeze([
+  srpgVictory: () => Object.freeze([
     section('intro', '교전 종료', 2, { lead: false, counter: true, bass: true, arp: true, pad: true, drums: 0.24, energy: 0.36, chords: 'a', strings: 0.8, choir: 0.5 }),
     section('theme-a', '목표 구역 확보', 4, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b'], counter: false, bass: true, arp: true, pad: true, drums: 0.64, energy: 0.76, chords: 'a', brass: 0.8, strings: 0.92 }),
     section('turn', '임무 완료', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.6, energy: 0.7, chords: 'b', bell: 1, riser: 1 }),
@@ -1301,7 +1314,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '별 세 개', 4, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 1.1, energy: 1.14, chords: 'b', keyShift: 1, brightness: 1.3, choir: 1, fill: true }),
     section('finale', '다음 작전까지', 5, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.82, energy: 0.92, chords: 'a', keyShift: 1, strings: 1, choir: 0.96, fill: true }),
   ]),
-  srpgDefeat: Object.freeze([
+  srpgDefeat: () => Object.freeze([
     section('intro', '신호가 끊기다', 2, { lead: false, counter: true, bass: true, arp: true, pad: true, drums: 0.04, energy: 0.18, chords: 'a', strings: 0.86, pulse: 0 }),
     section('drift-a', '철수 명령', 3, { lead: 'a', leadSequence: ['a', 'c', 'a'], counter: false, bass: true, arp: true, pad: true, drums: 0.12, energy: 0.34, chords: 'a', strings: 0.96, choir: 0.5 }),
     section('turn', '마지막 교신', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.18, energy: 0.38, chords: 'b', bell: 0.68, riser: 0.54 }),
@@ -1313,7 +1326,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '다시 편성할 이유', 3, { lead: 'b', leadSequence: ['b', 'c', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 0.48, energy: 0.72, chords: 'b', keyShift: 1, brightness: 1.04, choir: 0.88, fill: true }),
     section('finale', '다음 출정', 4, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a'], counter: true, bass: true, arp: false, pad: true, drums: 0.32, energy: 0.58, chords: 'a', keyShift: 1, strings: 1, choir: 0.82, fill: true }),
   ]),
-  vanguardReady: Object.freeze([
+  vanguardReady: () => Object.freeze([
     section('intro', '덱 케이스를 열다', 2, { lead: false, counter: true, bass: true, arp: true, pad: true, drums: 0.08, energy: 0.24, chords: 'a', strings: 0.68, pulse: 0.08 }),
     section('drift-a', '첫 패의 예감', 4, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b'], counter: false, bass: true, arp: true, pad: true, drums: 0.28, energy: 0.5, chords: 'a', strings: 0.82, pulse: 0.28 }),
     section('turn', '셔플', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.34, energy: 0.52, chords: 'b', bell: 0.72, riser: 0.78 }),
@@ -1325,7 +1338,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '스탠드 업 선언', 5, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 0.78, energy: 0.94, chords: 'b', keyShift: 1, brightness: 1.18, fill: true }),
     section('finale', '듀얼 준비 완료', 5, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.58, energy: 0.76, chords: 'a', keyShift: 1, strings: 0.96, pulse: 0.52, fill: true }),
   ]),
-  vanguardRide: Object.freeze([
+  vanguardRide: () => Object.freeze([
     section('intro', '스탠드 페이즈', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.24, energy: 0.34, chords: 'a', strings: 0.58, pulse: 0.24 }),
     section('theme-a', '그레이드 원', 5, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b', 'a'], counter: false, bass: true, arp: true, pad: true, drums: 0.64, energy: 0.74, chords: 'a', pulse: 0.64 }),
     section('turn', '라이드', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.62, energy: 0.68, chords: 'b', bell: 0.82, riser: 0.95 }),
@@ -1337,7 +1350,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '라이드 더 뱅가드', 5, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'c'], counter: true, bass: true, arp: true, pad: true, drums: 1.04, energy: 1.08, chords: 'b', keyShift: 1, brightness: 1.24, fill: true }),
     section('finale', '다음 페이즈로', 6, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.82, energy: 0.9, chords: 'a', keyShift: 1, strings: 0.94, pulse: 0.8, fill: true }),
   ]),
-  vanguardBattle: Object.freeze([
+  vanguardBattle: () => Object.freeze([
     section('intro', '배틀 페이즈', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.56, energy: 0.52, chords: 'a', strings: 0.56, pulse: 0.5 }),
     section('theme-a', '전열 공격', 5, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b', 'a'], counter: false, bass: true, arp: true, pad: true, drums: 1, energy: 0.98, chords: 'a', pulse: 0.96 }),
     section('turn', '부스트', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.86, energy: 0.8, chords: 'b', riser: 1, brass: 0.78 }),
@@ -1349,7 +1362,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '크리티컬 압박', 6, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'c', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 1.18, energy: 1.18, chords: 'b', keyShift: 1, brightness: 1.32, fill: true }),
     section('finale', '마지막 어택', 7, { lead: 'b', leadSequence: ['b', 'c', 'a', 'b', 'c', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 1.16, energy: 1.16, chords: 'b', keyShift: 2, strings: 1, brass: 1, fill: true }),
   ]),
-  vanguardGuard: Object.freeze([
+  vanguardGuard: () => Object.freeze([
     section('intro', '가드 스텝', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.28, energy: 0.38, chords: 'a', strings: 0.76, pulse: 0.2 }),
     section('theme-a', '실드 계산', 4, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b'], counter: false, bass: true, arp: true, pad: true, drums: 0.58, energy: 0.68, chords: 'a', strings: 0.86, pulse: 0.5 }),
     section('turn', '인터셉트', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.62, energy: 0.7, chords: 'b', riser: 0.92, brass: 0.58 }),
@@ -1361,7 +1374,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '완전 가드', 5, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'c'], counter: true, bass: true, arp: true, pad: true, drums: 1.04, energy: 1.1, chords: 'b', keyShift: 1, brightness: 1.28, bell: 1, fill: true }),
     section('finale', '방어선 유지', 6, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.76, energy: 0.88, chords: 'a', keyShift: 1, strings: 1, choir: 0.82, fill: true }),
   ]),
-  vanguardTrigger: Object.freeze([
+  vanguardTrigger: () => Object.freeze([
     section('intro', '체크 개시', 2, { lead: false, counter: false, bass: true, arp: true, pad: true, drums: 0.62, energy: 0.54, chords: 'a', strings: 0.62, pulse: 0.56 }),
     section('theme-a', '드라이브 체크', 5, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b', 'a'], counter: false, bass: true, arp: true, pad: true, drums: 1.04, energy: 1.02, chords: 'a', pulse: 1 }),
     section('turn', '카드 공개', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.9, energy: 0.86, chords: 'b', bell: 0.92, riser: 1 }),
@@ -1373,7 +1386,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '힐과 크리티컬', 6, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a', 'c', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 1.22, energy: 1.22, chords: 'b', keyShift: 1, brightness: 1.36, choir: 0.9, fill: true }),
     section('finale', '파이널 턴', 8, { lead: 'b', leadSequence: ['b', 'c', 'a', 'b', 'c', 'b', 'a', 'b'], counter: true, bass: true, arp: true, pad: true, drums: 1.2, energy: 1.2, chords: 'b', keyShift: 2, strings: 1, brass: 1, choir: 1, fill: true }),
   ]),
-  vanguardVictory: Object.freeze([
+  vanguardVictory: () => Object.freeze([
     section('intro', '결과 확인', 2, { lead: false, counter: true, bass: true, arp: true, pad: true, drums: 0.24, energy: 0.36, chords: 'a', strings: 0.8, choir: 0.5 }),
     section('theme-a', '여섯 번째 데미지', 4, { lead: 'a', leadSequence: ['a', 'c', 'a', 'b'], counter: false, bass: true, arp: true, pad: true, drums: 0.62, energy: 0.74, chords: 'a', brass: 0.78, strings: 0.9 }),
     section('turn', '승리 선언', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.58, energy: 0.68, chords: 'b', bell: 1, riser: 1 }),
@@ -1385,7 +1398,7 @@ const ARRANGEMENTS = Object.freeze({
     section('climax', '파이트를 기억하다', 4, { lead: 'b', leadSequence: ['b', 'c', 'b', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 1.08, energy: 1.12, chords: 'b', keyShift: 1, brightness: 1.28, choir: 1, fill: true }),
     section('finale', '다음 듀얼까지', 5, { lead: 'a', leadSequence: ['a', 'c', 'b', 'a', 'a'], counter: true, bass: true, arp: true, pad: true, drums: 0.8, energy: 0.9, chords: 'a', keyShift: 1, strings: 1, choir: 0.94, fill: true }),
   ]),
-  vanguardDefeat: Object.freeze([
+  vanguardDefeat: () => Object.freeze([
     section('intro', '카드가 멈추다', 2, { lead: false, counter: true, bass: true, arp: true, pad: true, drums: 0.04, energy: 0.18, chords: 'a', strings: 0.84, pulse: 0 }),
     section('drift-a', '엔드 페이즈', 3, { lead: 'a', leadSequence: ['a', 'c', 'a'], counter: false, bass: true, arp: true, pad: true, drums: 0.12, energy: 0.34, chords: 'a', strings: 0.94, choir: 0.48 }),
     section('turn', '마지막 데미지', 2, { lead: 'c', counter: true, bass: false, arp: true, pad: false, drums: 0.18, energy: 0.38, chords: 'b', bell: 0.66, riser: 0.54 }),
@@ -1990,9 +2003,11 @@ function twentySceneProfile(options) {
 }
 
 // All motifs and arrangements are original procedural material. No samples or quoted music are used.
-export const GAME_BGM_PROFILES = Object.freeze({
-  default: profile({
-    label: '게임개발소', icon: 'music', bpm: 86, rootFrequency: 110, mode: MODES.majorPentatonic,
+export const DEFAULT_BGM_BADGE = Object.freeze({ label: '게임개발소', icon: 'music' });
+
+export const GAME_BGM_PROFILES = lazyCatalog({
+  default: () => profile({
+    ...DEFAULT_BGM_BADGE, bpm: 86, rootFrequency: 110, mode: MODES.majorPentatonic,
     arrangement: 'steady', drumStyle: 'curious', swing: 0.04,
     lead: [0, null, 2, null, 3, null, 2, null, 1, null, 3, null, 4, 3, 2, null],
     leadB: [0, 2, 3, null, 4, 3, 2, 1, 2, 3, 4, null, 5, 4, 3, 2],
@@ -2000,7 +2015,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     bass: [0, null, null, null, 3, null, null, null, 1, null, null, null, 4, null, null, null],
     chordRoots: [0, 3, 1, 4], chordRootsB: [1, 4, 3, 0],
   }),
-  battle: profile({
+  battle: () => profile({
     label: '이터널 헝거', icon: 'combat', bpm: 104, rootFrequency: 73.42, mode: MODES.minor,
     arrangement: 'action', drumStyle: 'cinematic', leadWave: 'sawtooth', counterWave: 'triangle',
     leadGain: 0.085, counterGain: 0.042, filterFrequency: 1450, filterPeak: 0.82,
@@ -2012,7 +2027,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     arp: [0, 2, 4, 2, 0, 2, 5, 2, 0, 3, 5, 3, 1, 3, 5, 4],
     chordRoots: [0, 5, 3, 4], chordRootsB: [0, 3, 5, 4],
   }),
-  'eternal-ready': profile({
+  'eternal-ready': () => profile({
     label: '이터널 헝거 OST · 출전 대기', icon: 'target', bpm: 82, rootFrequency: 73.42, mode: MODES.dorian,
     arrangement: 'eternalReady', drumStyle: 'ambient', orchestrationStyle: 'eternalAmbient',
     leadWave: 'sine', counterWave: 'triangle', bassWave: 'sine', padWave: 'triangle',
@@ -2033,7 +2048,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
     orchestration: { bellGain: 0.03, choirGain: 0.034, ostinatoGain: 0.017 },
   }),
-  'eternal-day': profile({
+  'eternal-day': () => profile({
     label: '이터널 헝거 OST · 루미아의 낮', icon: 'map', bpm: 106, rootFrequency: 82.41, mode: MODES.dorian,
     arrangement: 'eternalDay', drumStyle: 'curious', orchestrationStyle: 'eternalField', swing: 0.035,
     leadWave: 'triangle', counterWave: 'sine', bassWave: 'triangle', arpWave: 'triangle',
@@ -2054,7 +2069,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
     orchestration: { ostinatoGain: 0.029, bellGain: 0.026, brassGain: 0.026 },
   }),
-  'eternal-night': profile({
+  'eternal-night': () => profile({
     label: '이터널 헝거 OST · 금지구역 경보', icon: 'warning', bpm: 114, rootFrequency: 73.42, mode: MODES.minor,
     arrangement: 'eternalNight', drumStyle: 'cinematic', orchestrationStyle: 'eternalThreat',
     leadWave: 'sawtooth', counterWave: 'triangle', bassWave: 'sine', arpWave: 'square',
@@ -2075,7 +2090,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
     orchestration: { ostinatoGain: 0.038, brassGain: 0.044, choirGain: 0.025, subGain: 0.058 },
   }),
-  'eternal-combat': profile({
+  'eternal-combat': () => profile({
     label: '이터널 헝거 OST · 교전 개시', icon: 'combat', bpm: 149, rootFrequency: 73.42, mode: MODES.harmonicMinor,
     arrangement: 'eternalCombat', drumStyle: 'assault', orchestrationStyle: 'eternalAssault', swing: 0.012,
     leadWave: 'sawtooth', counterWave: 'square', bassWave: 'sawtooth', arpWave: 'square',
@@ -2096,7 +2111,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
     orchestration: { ostinatoGain: 0.046, brassGain: 0.048, subGain: 0.066, tomGain: 0.052 },
   }),
-  'eternal-rift': profile({
+  'eternal-rift': () => profile({
     label: '이터널 헝거 OST · 차원의 틈', icon: 'rift-open', bpm: 138, rootFrequency: 69.3, mode: MODES.harmonicMinor,
     arrangement: 'eternalRift', drumStyle: 'digital', orchestrationStyle: 'eternalRift', swing: 0.018,
     leadWave: 'square', counterWave: 'triangle', bassWave: 'sawtooth', arpWave: 'square', padWave: 'triangle',
@@ -2117,7 +2132,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordVoicing: [0, 2, 4, 6], chordExtension: 9, harmonyInterval: 2,
     orchestration: { bellGain: 0.046, choirGain: 0.044, pulseGain: 0.068, pluckGain: 0.038, hybridGain: 0.038 },
   }),
-  'eternal-boss': profile({
+  'eternal-boss': () => profile({
     label: '이터널 헝거 OST · 변이체 강림', icon: 'boss-spawn', bpm: 152, rootFrequency: 61.74, mode: MODES.harmonicMinor,
     arrangement: 'eternalBoss', drumStyle: 'assault', orchestrationStyle: 'eternalBoss',
     leadWave: 'sawtooth', counterWave: 'square', bassWave: 'sawtooth', arpWave: 'triangle', padWave: 'sawtooth',
@@ -2138,7 +2153,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordVoicing: [0, 2, 4, 6], chordExtension: 9, harmonyInterval: 2,
     orchestration: { brassGain: 0.076, choirGain: 0.056, subGain: 0.09, tomGain: 0.082, guitarGain: 0.044, timpaniGain: 0.05, hybridGain: 0.058 },
   }),
-  'eternal-final': profile({
+  'eternal-final': () => profile({
     label: '이터널 헝거 OST · 마지막 안전지대', icon: 'sudden-death', bpm: 154, rootFrequency: 65.41, mode: MODES.harmonicMinor,
     arrangement: 'eternalFinal', drumStyle: 'assault', orchestrationStyle: 'eternalFinale',
     leadWave: 'sawtooth', counterWave: 'triangle', bassWave: 'sawtooth', arpWave: 'square',
@@ -2159,7 +2174,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
     orchestration: { ostinatoGain: 0.05, brassGain: 0.055, bellGain: 0.024, choirGain: 0.032, subGain: 0.07, tomGain: 0.06 },
   }),
-  'eternal-result': profile({
+  'eternal-result': () => profile({
     label: '이터널 헝거 OST · 생존 기록', icon: 'archive', bpm: 78, rootFrequency: 82.41, mode: MODES.majorPentatonic,
     arrangement: 'eternalResult', drumStyle: 'ambient', orchestrationStyle: 'eternalMemory',
     leadWave: 'sine', counterWave: 'triangle', bassWave: 'sine', arpWave: 'triangle', padWave: 'sine',
@@ -2180,7 +2195,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
     orchestration: { ostinatoGain: 0.012, brassGain: 0.008, bellGain: 0.034, choirGain: 0.04, subGain: 0.026, tomGain: 0.012 },
   }),
-  'eternal-defeat': profile({
+  'eternal-defeat': () => profile({
     label: '이터널 헝거 OST · 전멸 기록', icon: 'defeat', bpm: 80, rootFrequency: 73.42, mode: MODES.minor,
     arrangement: 'eternalDefeat', drumStyle: 'ambient', orchestrationStyle: 'eternalDefeat',
     leadWave: 'sine', counterWave: 'triangle', bassWave: 'sine', arpWave: 'triangle', padWave: 'sine',
@@ -2201,7 +2216,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
     orchestration: { choirGain: 0.056, stringGain: 0.064, bellGain: 0.034, pluckGain: 0.02 },
   }),
-  'archive-survival': profile({
+  'archive-survival': () => profile({
     label: '문명 아카이브 OST · 불씨와 첫 발자국', icon: 'survival', bpm: 78,
     rootFrequency: 73.42, mode: MODES.minorPentatonic,
     arrangement: 'archiveSurvival', drumStyle: 'tribal', orchestrationStyle: 'archiveEarth',
@@ -2222,7 +2237,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRootsB: [3, 1, 0, 4, 2, 4, 0, 3],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'archive-frontier': profile({
+  'archive-frontier': () => profile({
     label: '문명 아카이브 OST · 경계 너머', icon: 'discover', bpm: 94,
     rootFrequency: 82.41, mode: MODES.dorian,
     arrangement: 'archiveFrontier', drumStyle: 'tribal', orchestrationStyle: 'archiveFrontier',
@@ -2243,7 +2258,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRootsB: [3, 5, 1, 4, 0, 5, 4, 3],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'archive-insight': profile({
+  'archive-insight': () => profile({
     label: '문명 아카이브 OST · 별 아래의 문답', icon: 'research', bpm: 88,
     rootFrequency: 98, mode: MODES.majorPentatonic,
     arrangement: 'archiveInsight', drumStyle: 'ambient', orchestrationStyle: 'archiveInsight',
@@ -2264,7 +2279,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRootsB: [1, 4, 0, 3, 2, 4, 1, 0],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'archive-settlement': profile({
+  'archive-settlement': () => profile({
     label: '문명 아카이브 OST · 돌과 나무의 노래', icon: 'camp', bpm: 104,
     rootFrequency: 110, mode: MODES.mixolydian,
     arrangement: 'archiveSettlement', drumStyle: 'tribal', orchestrationStyle: 'archiveSettlement',
@@ -2285,7 +2300,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRootsB: [1, 5, 0, 4, 3, 5, 1, 4],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'archive-crisis': profile({
+  'archive-crisis': () => profile({
     label: '문명 아카이브 OST · 겨울의 이빨', icon: 'warning', bpm: 126,
     rootFrequency: 73.42, mode: MODES.harmonicMinor,
     arrangement: 'archiveCrisis', drumStyle: 'assault', orchestrationStyle: 'archiveCrisis',
@@ -2306,7 +2321,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRootsB: [0, 3, 5, 4, 2, 5, 3, 4],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'archive-era': profile({
+  'archive-era': () => profile({
     label: '문명 아카이브 OST · 새 시대의 문', icon: 'primitive-era', bpm: 112,
     rootFrequency: 98, mode: MODES.major,
     arrangement: 'archiveEra', drumStyle: 'cinematic', orchestrationStyle: 'archiveEra',
@@ -2327,7 +2342,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRootsB: [1, 5, 0, 4, 3, 5, 1, 4],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'archive-legacy': profile({
+  'archive-legacy': () => profile({
     label: '문명 아카이브 OST · 기록은 남는다', icon: 'archive', bpm: 72,
     rootFrequency: 82.41, mode: MODES.majorPentatonic,
     arrangement: 'archiveLegacy', drumStyle: 'ambient', orchestrationStyle: 'archiveLegacy',
@@ -2348,7 +2363,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRootsB: [3, 1, 0, 4, 2, 4, 0, 3],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'twenty-lobby': twentySceneProfile({
+  'twenty-lobby': () => twentySceneProfile({
     label: 'Twenty Questions OST · 열린 문제집', icon: 'room', bpm: 92,
     rootFrequency: 130.81, mode: MODES.majorPentatonic,
     arrangement: 'twentyLobby', drumStyle: 'ambient', swing: 0.045,
@@ -2359,7 +2374,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, null, 6, null, 5, null, 4, null, 3, null, 5, null, 4],
     orchestration: { stringGain: 0.058, bellGain: 0.068, choirGain: 0.032, pluckGain: 0.046 },
   }),
-  'twenty-create': twentySceneProfile({
+  'twenty-create': () => twentySceneProfile({
     label: 'Twenty Questions OST · 비밀을 봉인하다', icon: 'room-active', bpm: 108,
     rootFrequency: 130.81, mode: MODES.mixolydian,
     arrangement: 'twentyCreate', drumStyle: 'curious', swing: 0.055,
@@ -2370,7 +2385,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 5, null, 7, null, 6, null, 5, null, 4, null, 6, null, 5],
     orchestration: { pluckGain: 0.064, bellGain: 0.06, stringGain: 0.048, pulseGain: 0.034 },
   }),
-  'twenty-inquiry': twentySceneProfile({
+  'twenty-inquiry': () => twentySceneProfile({
     label: 'Twenty Questions OST · 단서의 연쇄', icon: 'question', bpm: 104,
     rootFrequency: 110, mode: MODES.dorian,
     arrangement: 'twentyInquiry', drumStyle: 'curious', swing: 0.04,
@@ -2381,7 +2396,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, null, 6, null, 5, null, 4, null, 6, null, 5, null, 3],
     orchestration: { stringGain: 0.056, pluckGain: 0.058, bellGain: 0.052, choirGain: 0.028 },
   }),
-  'twenty-pending': twentySceneProfile({
+  'twenty-pending': () => twentySceneProfile({
     label: 'Twenty Questions OST · 대답을 기다리며', icon: 'answer-pending', bpm: 120,
     rootFrequency: 98, mode: MODES.dorian,
     arrangement: 'twentyPending', drumStyle: 'cinematic', swing: 0.02,
@@ -2392,7 +2407,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 5, null, 7, null, 6, null, 5, null, 4, null, 6, null, 5],
     orchestration: { stringGain: 0.064, brassGain: 0.032, choirGain: 0.038, timpaniGain: 0.026, bellGain: 0.04 },
   }),
-  'twenty-guess': twentySceneProfile({
+  'twenty-guess': () => twentySceneProfile({
     label: 'Twenty Questions OST · 마지막 가설', icon: 'guess', bpm: 136,
     rootFrequency: 73.42, mode: MODES.harmonicMinor,
     arrangement: 'twentyGuess', drumStyle: 'assault', swing: 0.012,
@@ -2405,7 +2420,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 7, null, 6, null, 8, null, 7, null, 6, null, 9, null, 8, null, 6],
     orchestration: { stringGain: 0.064, brassGain: 0.07, choirGain: 0.046, timpaniGain: 0.06, cymbalGain: 0.054, hybridGain: 0.052 },
   }),
-  'twenty-reveal': twentySceneProfile({
+  'twenty-reveal': () => twentySceneProfile({
     label: 'Twenty Questions OST · 비밀이 풀리다', icon: 'guess-correct', bpm: 116,
     rootFrequency: 130.81, mode: MODES.majorPentatonic,
     arrangement: 'twentyReveal', drumStyle: 'cinematic', swing: 0.03,
@@ -2416,7 +2431,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 5, null, 7, null, 6, null, 5, null, 7, null, 6, null, 4],
     orchestration: { stringGain: 0.064, bellGain: 0.072, choirGain: 0.052, brassGain: 0.044, cymbalGain: 0.04, pluckGain: 0.048 },
   }),
-  'twenty-setback': twentySceneProfile({
+  'twenty-setback': () => twentySceneProfile({
     label: 'Twenty Questions OST · 닫힌 가능성', icon: 'attempt-limit', bpm: 88,
     rootFrequency: 82.41, mode: MODES.minor,
     arrangement: 'twentySetback', drumStyle: 'ambient',
@@ -2428,7 +2443,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, null, 6, null, 5, null, 4, null, 3, null, 5, null, 4],
     orchestration: { stringGain: 0.066, choirGain: 0.046, brassGain: 0.032, ghostGain: 0.032, timpaniGain: 0.026, bellGain: 0.03 },
   }),
-  twenty: profile({
+  twenty: () => profile({
     label: '스무고개', icon: 'question', bpm: 112, rootFrequency: 130.81, mode: MODES.majorPentatonic,
     arrangement: 'playful', drumStyle: 'curious', swing: 0.08, filterFrequency: 2500,
     delayMix: 0.09, delayTime: 0.19, reverbMix: 0.045,
@@ -2438,7 +2453,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     bass: [0, null, null, null, 3, null, null, null, 1, null, null, null, 4, null, null, null],
     chordRoots: [0, 3, 1, 4], chordRootsB: [1, 4, 0, 3],
   }),
-  card: profile({
+  card: () => profile({
     label: '카드 듀얼', icon: 'cards', bpm: 98, rootFrequency: 110, mode: MODES.minor,
     arrangement: 'action', drumStyle: 'duel', filterFrequency: 1850,
     delayMix: 0.08, delayTime: 0.22, reverbMix: 0.08,
@@ -2449,7 +2464,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     arp: [0, 4, 2, 4, 1, 5, 3, 5, 0, 4, 2, 6, 1, 5, 3, 4],
     chordRoots: [0, 4, 5, 3], chordRootsB: [0, 5, 4, 3],
   }),
-  'academy-duel': academyDuelProfile({
+  'academy-duel': () => academyDuelProfile({
     label: 'Dual Academy TCG', icon: 'academy-ready', bpm: 96,
     rootFrequency: 110, mode: MODES.majorPentatonic,
     arrangement: 'academyReady', drumStyle: 'shuffle', orchestrationStyle: 'academyReady', swing: 0.05,
@@ -2459,7 +2474,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     lead: [0, null, 2, 4, 3, null, 2, 1, 0, 2, null, 4, 5, 4, 2, null],
     chordRoots: [0, 4, 1, 5, 0, 3, 4, 1], chordRootsB: [1, 5, 0, 4, 3, 5, 1, 4],
   }),
-  'academy-ready': academyDuelProfile({
+  'academy-ready': () => academyDuelProfile({
     label: 'Dual Academy TCG OST · 첫 패의 청춘', icon: 'academy-ready', bpm: 96,
     rootFrequency: 110, mode: MODES.majorPentatonic,
     arrangement: 'academyReady', drumStyle: 'shuffle', orchestrationStyle: 'academyReady', swing: 0.05,
@@ -2469,7 +2484,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     lead: [0, null, 2, 4, 3, null, 2, 1, 0, 2, null, 4, 5, 4, 2, null],
     chordRoots: [0, 4, 1, 5, 0, 3, 4, 1], chordRootsB: [1, 5, 0, 4, 3, 5, 1, 4],
   }),
-  'academy-main': academyDuelProfile({
+  'academy-main': () => academyDuelProfile({
     label: 'Dual Academy TCG OST · 필드 전개', icon: 'academy-main', bpm: 124,
     rootFrequency: 110, mode: MODES.mixolydian,
     arrangement: 'academyMain', drumStyle: 'digital', orchestrationStyle: 'academyMain', swing: 0.025,
@@ -2478,7 +2493,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     lead: [0, 2, 3, 5, 4, 3, 2, null, 1, 3, 5, 6, 5, 4, 2, 1],
     chordRoots: [0, 3, 4, 5, 0, 6, 3, 4], chordRootsB: [3, 5, 0, 4, 1, 6, 5, 3],
   }),
-  'academy-battle': academyDuelProfile({
+  'academy-battle': () => academyDuelProfile({
     label: 'Dual Academy TCG OST · 전투 페이즈', icon: 'academy-battle', bpm: 148,
     rootFrequency: 73.42, mode: MODES.harmonicMinor,
     arrangement: 'academyBattle', drumStyle: 'assault', orchestrationStyle: 'academyBattle',
@@ -2491,7 +2506,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     lead: [0, 2, 3, 4, 3, 2, 0, 2, 4, 5, 4, 3, 2, 3, 4, 6],
     chordRoots: [0, 3, 4, 2, 0, 5, 3, 4], chordRootsB: [0, 4, 3, 2, 1, 4, 5, 3],
   }),
-  'academy-chain': academyDuelProfile({
+  'academy-chain': () => academyDuelProfile({
     label: 'Dual Academy TCG OST · 체인 리액션', icon: 'academy-chain', bpm: 144,
     rootFrequency: 82.41, mode: MODES.dorian,
     arrangement: 'academyChain', drumStyle: 'digital', orchestrationStyle: 'academyChain', swing: 0.018,
@@ -2505,7 +2520,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     pulse: [0, 0, 3, null, 5, 5, 2, null, 1, 1, 4, null, 6, 6, 3, 2],
     chordRoots: [0, 5, 2, 4, 1, 6, 3, 5], chordRootsB: [2, 4, 0, 6, 3, 5, 1, 4],
   }),
-  'academy-danger': academyDuelProfile({
+  'academy-danger': () => academyDuelProfile({
     label: 'Dual Academy TCG OST · 라이프 브레이크', icon: 'academy-danger', bpm: 156,
     rootFrequency: 65.41, mode: MODES.harmonicMinor,
     arrangement: 'academyDanger', drumStyle: 'assault', orchestrationStyle: 'academyDanger',
@@ -2518,7 +2533,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     lead: [0, 2, 3, 4, 5, 4, 3, 1, 0, 3, 5, 4, 3, 2, 1, 0],
     chordRoots: [0, 5, 4, 3, 0, 6, 5, 4], chordRootsB: [0, 3, 5, 4, 1, 6, 4, 5],
   }),
-  'academy-mika': academyDuelProfile({
+  'academy-mika': () => academyDuelProfile({
     label: 'Dual Academy TCG OST · 별빛의 심판', icon: 'academy-mika', bpm: 136,
     rootFrequency: 98, mode: MODES.major,
     arrangement: 'academyMika', drumStyle: 'assault', orchestrationStyle: 'academyMika', swing: 0.018,
@@ -2529,7 +2544,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     lead: [0, 2, 4, 6, 5, 4, 2, null, 3, 5, 7, 8, 7, 5, 4, 2],
     chordRoots: [0, 4, 5, 3, 0, 6, 4, 5], chordRootsB: [3, 5, 0, 4, 2, 6, 1, 5],
   }),
-  'academy-hina': academyDuelProfile({
+  'academy-hina': () => academyDuelProfile({
     label: 'Dual Academy TCG OST · 규율의 포화', icon: 'academy-hina', bpm: 150,
     rootFrequency: 73.42, mode: MODES.harmonicMinor,
     arrangement: 'academyHina', drumStyle: 'assault', orchestrationStyle: 'academyHina',
@@ -2542,7 +2557,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     lead: [0, 2, 3, 5, 4, 3, 2, 0, 5, 4, 3, 6, 5, 4, 2, 0],
     chordRoots: [0, 3, 5, 2, 0, 4, 3, 5], chordRootsB: [0, 5, 3, 2, 1, 4, 5, 3],
   }),
-  'academy-yuuka': academyDuelProfile({
+  'academy-yuuka': () => academyDuelProfile({
     label: 'Dual Academy TCG OST · 계산된 방벽', icon: 'academy-yuuka', bpm: 128,
     rootFrequency: 82.41, mode: MODES.dorian,
     arrangement: 'academyYuuka', drumStyle: 'duel', orchestrationStyle: 'academyYuuka',
@@ -2554,7 +2569,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     lead: [0, null, 3, 4, 2, null, 5, 3, 0, 2, 3, null, 6, 5, 4, null],
     chordRoots: [0, 4, 5, 3, 0, 2, 4, 5], chordRootsB: [0, 5, 4, 3, 1, 5, 3, 4],
   }),
-  'academy-victory': academyDuelProfile({
+  'academy-victory': () => academyDuelProfile({
     label: 'Dual Academy TCG OST · 듀얼의 종례', icon: 'academy-victory', bpm: 124,
     rootFrequency: 98, mode: MODES.major,
     arrangement: 'academyVictory', drumStyle: 'cinematic', orchestrationStyle: 'academyVictory',
@@ -2566,7 +2581,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     lead: [0, 2, 4, 5, 4, 2, 1, null, 3, 5, 6, 5, 4, 2, 1, 0],
     chordRoots: [0, 4, 5, 3, 0, 6, 4, 5], chordRootsB: [3, 5, 0, 4, 2, 6, 1, 5],
   }),
-  'academy-defeat': academyDuelProfile({
+  'academy-defeat': () => academyDuelProfile({
     label: 'Dual Academy TCG OST · 남겨진 카드', icon: 'academy-defeat', bpm: 78,
     rootFrequency: 87.31, mode: MODES.minorPentatonic,
     arrangement: 'academyDefeat', drumStyle: 'ambient', orchestrationStyle: 'academyDefeat',
@@ -2580,7 +2595,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     pulse: [0, null, null, null, 2, null, null, null, 4, null, null, null, 3, null, null, null],
     chordRoots: [0, 3, 4, 1, 0, 4, 2, 3], chordRootsB: [1, 4, 0, 3, 2, 4, 1, 0],
   }),
-  vanguard: profile({
+  vanguard: () => profile({
     label: 'BA Vanguard', icon: 'cards', bpm: 96, rootFrequency: 110, mode: MODES.majorPentatonic,
     arrangement: 'vanguardReady', drumStyle: 'shuffle', orchestrationStyle: 'vanguardReady', swing: 0.045,
     leadWave: 'triangle', counterWave: 'sine', bassWave: 'triangle', padWave: 'sine',
@@ -2599,7 +2614,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 4, 1, 5, 0, 3, 4, 1], chordRootsB: [1, 5, 0, 4, 3, 5, 1, 4],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'vanguard-ready': profile({
+  'vanguard-ready': () => profile({
     label: 'BA Vanguard OST · 셔플 전의 정적', icon: 'deck', bpm: 96,
     rootFrequency: 110, mode: MODES.majorPentatonic,
     arrangement: 'vanguardReady', drumStyle: 'shuffle', orchestrationStyle: 'vanguardReady', swing: 0.045,
@@ -2619,7 +2634,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 4, 1, 5, 0, 3, 4, 1], chordRootsB: [1, 5, 0, 4, 3, 5, 1, 4],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'vanguard-ride': profile({
+  'vanguard-ride': () => profile({
     label: 'BA Vanguard OST · 라이드 더 뱅가드', icon: 'vanguard-ride', bpm: 124,
     rootFrequency: 110, mode: MODES.dorian,
     arrangement: 'vanguardRide', drumStyle: 'digital', orchestrationStyle: 'vanguardRide', swing: 0.025,
@@ -2639,7 +2654,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 3, 4, 5, 0, 6, 3, 4], chordRootsB: [3, 5, 0, 4, 1, 6, 5, 3],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'vanguard-battle': profile({
+  'vanguard-battle': () => profile({
     label: 'BA Vanguard OST · 트윈 드라이브', icon: 'vanguard-attack', bpm: 148,
     rootFrequency: 73.42, mode: MODES.harmonicMinor,
     arrangement: 'vanguardBattle', drumStyle: 'assault', orchestrationStyle: 'vanguardBattle',
@@ -2659,7 +2674,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 3, 4, 2, 0, 5, 3, 4], chordRootsB: [0, 4, 3, 2, 1, 4, 5, 3],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'vanguard-guard': profile({
+  'vanguard-guard': () => profile({
     label: 'BA Vanguard OST · 실드 인터셉트', icon: 'vanguard-perfect-guard', bpm: 132,
     rootFrequency: 82.41, mode: MODES.minor,
     arrangement: 'vanguardGuard', drumStyle: 'duel', orchestrationStyle: 'vanguardGuard',
@@ -2679,7 +2694,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 4, 5, 3, 0, 2, 4, 5], chordRootsB: [0, 5, 4, 3, 1, 5, 3, 4],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'vanguard-trigger': profile({
+  'vanguard-trigger': () => profile({
     label: 'BA Vanguard OST · 체크 더 트리거', icon: 'vanguard-trigger', bpm: 156,
     rootFrequency: 82.41, mode: MODES.harmonicMinor,
     arrangement: 'vanguardTrigger', drumStyle: 'assault', orchestrationStyle: 'vanguardTrigger',
@@ -2699,7 +2714,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 5, 3, 4, 0, 6, 5, 4], chordRootsB: [0, 3, 5, 4, 1, 6, 3, 5],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'vanguard-victory': profile({
+  'vanguard-victory': () => profile({
     label: 'BA Vanguard OST · 스탠드 업, 빅토리', icon: 'vanguard-victory', bpm: 126,
     rootFrequency: 98, mode: MODES.major,
     arrangement: 'vanguardVictory', drumStyle: 'cinematic', orchestrationStyle: 'vanguardVictory',
@@ -2719,7 +2734,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 4, 5, 3, 0, 6, 4, 5], chordRootsB: [3, 5, 0, 4, 2, 6, 1, 5],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'vanguard-defeat': profile({
+  'vanguard-defeat': () => profile({
     label: 'BA Vanguard OST · 엔드 페이즈', icon: 'vanguard-defeat', bpm: 78,
     rootFrequency: 98, mode: MODES.minorPentatonic,
     arrangement: 'vanguardDefeat', drumStyle: 'ambient', orchestrationStyle: 'vanguardDefeat',
@@ -2739,7 +2754,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 3, 4, 1, 0, 4, 2, 3], chordRootsB: [1, 4, 0, 3, 2, 4, 1, 0],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  survival: profile({
+  survival: () => profile({
     label: '문명 아카이브', icon: 'survival', bpm: 76, rootFrequency: 73.42, mode: MODES.minorPentatonic,
     arrangement: 'ambient', drumStyle: 'tribal', leadWave: 'sine', counterWave: 'triangle',
     leadGain: 0.1, padGain: 0.035, drumGain: 0.085, filterFrequency: 1250,
@@ -2751,7 +2766,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     arp: [0, null, 2, null, 4, null, 2, null, 1, null, 3, null, 5, null, 3, null],
     chordRoots: [0, 3, 1, 4], chordRootsB: [0, 4, 3, 1],
   }),
-  kitchen: profile({
+  kitchen: () => profile({
     label: '돈가스 선생', icon: 'cook', bpm: 122, rootFrequency: 130.81, mode: MODES.mixolydian,
     arrangement: 'playful', drumStyle: 'shuffle', swing: 0.11, filterFrequency: 2850,
     delayMix: 0.045, reverbMix: 0.04,
@@ -2761,7 +2776,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     bass: [0, null, 0, null, 4, null, 4, null, 1, null, 1, null, 5, null, 4, null],
     chordRoots: [0, 4, 1, 5], chordRootsB: [1, 5, 0, 4],
   }),
-  'tonkatsu-opening': tonkatsuSceneProfile({
+  'tonkatsu-opening': () => tonkatsuSceneProfile({
     label: '돈까스 선생님 OST · 가게 불을 켜다', icon: 'tonkatsu-opening', bpm: 104,
     rootFrequency: 130.81, mode: MODES.majorPentatonic,
     arrangement: 'tonkatsuOpening', drumStyle: 'shuffle', orchestrationStyle: 'tonkatsuOpening', swing: 0.07,
@@ -2770,7 +2785,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     lead: [0, null, 2, 4, 3, null, 2, 1, 0, 2, null, 4, 5, 4, 2, null],
     chordRoots: [0, 4, 1, 5, 0, 3, 4, 1], chordRootsB: [1, 5, 0, 4, 3, 5, 1, 4],
   }),
-  'tonkatsu-kitchen': tonkatsuSceneProfile({
+  'tonkatsu-kitchen': () => tonkatsuSceneProfile({
     label: '돈까스 선생님 OST · 바삭한 주방', icon: 'tonkatsu-kitchen', bpm: 132,
     rootFrequency: 130.81, mode: MODES.mixolydian,
     arrangement: 'tonkatsuKitchen', drumStyle: 'drive', orchestrationStyle: 'tonkatsuKitchen', swing: 0.055,
@@ -2780,7 +2795,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     lead: [0, 2, 4, 5, 4, 2, 1, null, 3, 5, 6, 5, 4, 2, 1, 0],
     chordRoots: [0, 4, 1, 5, 0, 6, 4, 5], chordRootsB: [3, 5, 0, 4, 2, 6, 1, 5],
   }),
-  'tonkatsu-service': tonkatsuSceneProfile({
+  'tonkatsu-service': () => tonkatsuSceneProfile({
     label: '돈까스 선생님 OST · 점심시간의 행진', icon: 'tonkatsu-service', bpm: 118,
     rootFrequency: 146.83, mode: MODES.major,
     arrangement: 'tonkatsuService', drumStyle: 'shuffle', orchestrationStyle: 'tonkatsuService', swing: 0.09,
@@ -2789,7 +2804,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     lead: [0, 2, 3, null, 5, 4, 2, 1, 0, 3, 4, null, 6, 5, 3, 2],
     chordRoots: [0, 3, 4, 1, 0, 5, 3, 4], chordRootsB: [1, 4, 0, 5, 2, 6, 4, 3],
   }),
-  'tonkatsu-growth': tonkatsuSceneProfile({
+  'tonkatsu-growth': () => tonkatsuSceneProfile({
     label: '돈까스 선생님 OST · 비법 연구 노트', icon: 'tonkatsu-growth', bpm: 108,
     rootFrequency: 110, mode: MODES.dorian,
     arrangement: 'tonkatsuGrowth', drumStyle: 'curious', orchestrationStyle: 'tonkatsuGrowth', swing: 0.035,
@@ -2799,7 +2814,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     lead: [0, null, 2, 3, 5, null, 4, 2, 1, null, 3, 5, 6, 4, 2, null],
     chordRoots: [0, 3, 5, 4, 0, 6, 3, 4], chordRootsB: [3, 5, 0, 4, 1, 6, 4, 3],
   }),
-  'tonkatsu-contest': tonkatsuSceneProfile({
+  'tonkatsu-contest': () => tonkatsuSceneProfile({
     label: '돈까스 선생님 OST · 챔피언 테이블', icon: 'tonkatsu-contest', bpm: 148,
     rootFrequency: 87.31, mode: MODES.harmonicMinor,
     arrangement: 'tonkatsuContest', drumStyle: 'assault', orchestrationStyle: 'tonkatsuContest',
@@ -2812,7 +2827,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     lead: [0, 2, 3, 5, 4, 3, 2, 0, 5, 4, 3, 6, 5, 4, 2, 0],
     chordRoots: [0, 3, 5, 2, 0, 4, 3, 5], chordRootsB: [0, 5, 3, 2, 1, 4, 5, 3],
   }),
-  'tonkatsu-judge': tonkatsuSceneProfile({
+  'tonkatsu-judge': () => tonkatsuSceneProfile({
     label: '돈까스 선생님 OST · 맛의 판정', icon: 'tonkatsu-judge', bpm: 126,
     rootFrequency: 98, mode: MODES.dorian,
     arrangement: 'tonkatsuJudge', drumStyle: 'digital', orchestrationStyle: 'tonkatsuJudge', swing: 0.025,
@@ -2822,7 +2837,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     lead: [0, null, 3, 4, 2, null, 5, 3, 0, 2, 3, null, 6, 5, 4, null],
     chordRoots: [0, 4, 5, 3, 0, 2, 4, 5], chordRootsB: [0, 5, 4, 3, 1, 5, 3, 4],
   }),
-  'tonkatsu-celebration': tonkatsuSceneProfile({
+  'tonkatsu-celebration': () => tonkatsuSceneProfile({
     label: '돈까스 선생님 OST · 축하의 만찬', icon: 'tonkatsu-celebration', bpm: 124,
     rootFrequency: 130.81, mode: MODES.major,
     arrangement: 'tonkatsuCelebration', drumStyle: 'cinematic', orchestrationStyle: 'tonkatsuCelebration',
@@ -2833,7 +2848,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     lead: [0, 2, 4, 5, 4, 2, 1, null, 3, 5, 6, 5, 4, 2, 1, 0],
     chordRoots: [0, 4, 5, 3, 0, 6, 4, 5], chordRootsB: [3, 5, 0, 4, 2, 6, 1, 5],
   }),
-  'tonkatsu-setback': tonkatsuSceneProfile({
+  'tonkatsu-setback': () => tonkatsuSceneProfile({
     label: '돈까스 선생님 OST · 다시 불을 지피다', icon: 'tonkatsu-setback', bpm: 78,
     rootFrequency: 98, mode: MODES.minorPentatonic,
     arrangement: 'tonkatsuSetback', drumStyle: 'ambient', orchestrationStyle: 'tonkatsuSetback',
@@ -2846,7 +2861,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     lead: [0, null, 2, null, 3, 2, 1, null, 0, null, 3, 4, 3, 2, 1, null],
     chordRoots: [0, 3, 4, 1, 0, 4, 2, 3], chordRootsB: [1, 4, 0, 3, 2, 4, 1, 0],
   }),
-  'idle-briefing': idleSceneProfile({
+  'idle-briefing': () => idleSceneProfile({
     label: 'Schale Idle RPG OST · 샬레 브리핑', icon: 'settings', bpm: 84,
     rootFrequency: 110, mode: MODES.majorPentatonic,
     arrangement: 'idleBriefing', drumStyle: 'ambient', swing: 0.035,
@@ -2857,7 +2872,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, null, 6, null, 5, null, 4, null, 3, null, 5, null, 4],
     orchestration: { stringGain: 0.058, bellGain: 0.058, choirGain: 0.038, pluckGain: 0.04 },
   }),
-  'idle-patrol': idleSceneProfile({
+  'idle-patrol': () => idleSceneProfile({
     label: 'Schale Idle RPG OST · 오늘의 당직', icon: 'training', bpm: 118,
     rootFrequency: 110, mode: MODES.dorian,
     arrangement: 'idlePatrol', drumStyle: 'curious', swing: 0.03,
@@ -2868,7 +2883,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 5, null, 7, null, 6, null, 5, null, 4, null, 6, null, 5],
     orchestration: { stringGain: 0.052, pluckGain: 0.052, bellGain: 0.04, pulseGain: 0.032, cymbalGain: 0.03 },
   }),
-  'idle-workshop': idleSceneProfile({
+  'idle-workshop': () => idleSceneProfile({
     label: 'Schale Idle RPG OST · 장비 공방', icon: 'craft', bpm: 126,
     rootFrequency: 130.81, mode: MODES.majorPentatonic,
     arrangement: 'idleWorkshop', drumStyle: 'shuffle', swing: 0.045,
@@ -2879,7 +2894,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 5, null, 7, null, 6, null, 5, null, 7, null, 6, null, 4],
     orchestration: { pluckGain: 0.064, bellGain: 0.052, stringGain: 0.048, ghostGain: 0.024, hybridGain: 0.026 },
   }),
-  'idle-tower': idleSceneProfile({
+  'idle-tower': () => idleSceneProfile({
     label: 'Schale Idle RPG OST · 시련의 탑', icon: 'tower', bpm: 148,
     rootFrequency: 73.42, mode: MODES.harmonicMinor,
     arrangement: 'idleTower', drumStyle: 'assault', swing: 0.012,
@@ -2892,7 +2907,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 7, null, 6, null, 8, null, 7, null, 6, null, 9, null, 8, null, 6],
     orchestration: { stringGain: 0.06, brassGain: 0.068, choirGain: 0.044, timpaniGain: 0.058, cymbalGain: 0.052, hybridGain: 0.05 },
   }),
-  'idle-breakthrough': idleSceneProfile({
+  'idle-breakthrough': () => idleSceneProfile({
     label: 'Schale Idle RPG OST · 전력 돌파', icon: 'research', bpm: 124,
     rootFrequency: 130.81, mode: MODES.mixolydian,
     arrangement: 'idleBreakthrough', drumStyle: 'cinematic', swing: 0.022,
@@ -2903,7 +2918,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 7, null, 5, null, 6, null, 7, null, 8, null, 6, null, 5],
     orchestration: { stringGain: 0.06, bellGain: 0.058, brassGain: 0.044, choirGain: 0.046, pluckGain: 0.042, timpaniGain: 0.034 },
   }),
-  'idle-reward': idleSceneProfile({
+  'idle-reward': () => idleSceneProfile({
     label: 'Schale Idle RPG OST · 빛나는 전리품', icon: 'reward', bpm: 108,
     rootFrequency: 130.81, mode: MODES.majorPentatonic,
     arrangement: 'idleReward', drumStyle: 'cinematic', swing: 0.03,
@@ -2914,7 +2929,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 5, null, 7, null, 6, null, 5, null, 7, null, 6, null, 4],
     orchestration: { stringGain: 0.062, bellGain: 0.068, choirGain: 0.05, brassGain: 0.04, cymbalGain: 0.038, pluckGain: 0.046 },
   }),
-  'idle-setback': idleSceneProfile({
+  'idle-setback': () => idleSceneProfile({
     label: 'Schale Idle RPG OST · 당직 위기', icon: 'warning', bpm: 112,
     rootFrequency: 73.42, mode: MODES.minor,
     arrangement: 'idleSetback', drumStyle: 'cinematic',
@@ -2925,7 +2940,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, null, 6, null, 5, null, 4, null, 3, null, 5, null, 4],
     orchestration: { stringGain: 0.062, choirGain: 0.044, brassGain: 0.046, ghostGain: 0.04, timpaniGain: 0.04, bellGain: 0.026 },
   }),
-  idle: profile({
+  idle: () => profile({
     label: '샬레 방치형 RPG', icon: 'growth', bpm: 70, rootFrequency: 98, mode: MODES.majorPentatonic,
     arrangement: 'ambient', drumStyle: 'ambient', leadWave: 'sine', counterWave: 'sine',
     leadGain: 0.095, padGain: 0.04, filterFrequency: 1650,
@@ -2936,7 +2951,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     bass: [0, null, null, null, 3, null, null, null, 1, null, null, null, 4, null, null, null],
     chordRoots: [0, 3, 1, 4], chordRootsB: [1, 4, 0, 3],
   }),
-  tactical: profile({
+  tactical: () => profile({
     label: 'BA SRPG', icon: 'tactics', bpm: 108, rootFrequency: 82.41, mode: MODES.dorian,
     arrangement: 'action', drumStyle: 'march', leadWave: 'square', counterWave: 'triangle',
     leadGain: 0.06, counterGain: 0.04, filterFrequency: 1350, filterPeak: 0.95,
@@ -2948,7 +2963,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     arp: [0, 2, 4, 2, 1, 3, 5, 3, 0, 3, 5, 3, 1, 4, 5, 4],
     chordRoots: [0, 5, 3, 4], chordRootsB: [0, 3, 5, 4],
   }),
-  'srpg-command': profile({
+  'srpg-command': () => profile({
     label: 'BA SRPG OST · 작전실의 푸른 전파', icon: 'srpg-command', bpm: 102,
     rootFrequency: 98, mode: MODES.dorian,
     arrangement: 'srpgCommand', drumStyle: 'digital', orchestrationStyle: 'srpgCommand', swing: 0.024,
@@ -2968,7 +2983,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 3, 5, 4, 0, 6, 3, 4], chordRootsB: [3, 5, 0, 4, 1, 6, 4, 3],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'srpg-deployment': profile({
+  'srpg-deployment': () => profile({
     label: 'BA SRPG OST · 출정 준비 완료', icon: 'srpg-deployment', bpm: 126,
     rootFrequency: 87.31, mode: MODES.mixolydian,
     arrangement: 'srpgDeployment', drumStyle: 'march', orchestrationStyle: 'srpgDeployment',
@@ -2988,7 +3003,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 4, 5, 3, 0, 6, 4, 5], chordRootsB: [3, 5, 0, 4, 2, 6, 1, 5],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'srpg-town': profile({
+  'srpg-town': () => profile({
     label: 'BA SRPG OST · 거점의 오후', icon: 'srpg-town', bpm: 96,
     rootFrequency: 130.81, mode: MODES.majorPentatonic,
     arrangement: 'srpgTown', drumStyle: 'shuffle', orchestrationStyle: 'srpgTown', swing: 0.06,
@@ -3008,7 +3023,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 4, 1, 5, 0, 3, 4, 1], chordRootsB: [1, 5, 0, 4, 2, 5, 3, 0],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'srpg-battle': profile({
+  'srpg-battle': () => profile({
     label: 'BA SRPG OST · 격자 위의 교전', icon: 'srpg-battle', bpm: 148,
     rootFrequency: 73.42, mode: MODES.dorian,
     arrangement: 'srpgBattle', drumStyle: 'assault', orchestrationStyle: 'srpgBattle',
@@ -3028,7 +3043,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 5, 3, 4, 0, 6, 5, 4], chordRootsB: [0, 3, 5, 4, 1, 6, 3, 5],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'srpg-crisis': profile({
+  'srpg-crisis': () => profile({
     label: 'BA SRPG OST · 붉은 경계선', icon: 'srpg-crisis', bpm: 156,
     rootFrequency: 65.41, mode: MODES.harmonicMinor,
     arrangement: 'srpgCrisis', drumStyle: 'assault', orchestrationStyle: 'srpgCrisis',
@@ -3048,7 +3063,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 5, 4, 3, 0, 6, 5, 4], chordRootsB: [0, 3, 5, 4, 1, 6, 4, 5],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'srpg-victory': profile({
+  'srpg-victory': () => profile({
     label: 'BA SRPG OST · 임무 완료 보고', icon: 'srpg-victory', bpm: 124,
     rootFrequency: 98, mode: MODES.major,
     arrangement: 'srpgVictory', drumStyle: 'cinematic', orchestrationStyle: 'srpgVictory',
@@ -3068,7 +3083,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 4, 5, 3, 0, 6, 4, 5], chordRootsB: [3, 5, 0, 4, 2, 6, 1, 5],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'srpg-defeat': profile({
+  'srpg-defeat': () => profile({
     label: 'BA SRPG OST · 귀환하지 못한 신호', icon: 'srpg-defeat', bpm: 78,
     rootFrequency: 87.31, mode: MODES.minorPentatonic,
     arrangement: 'srpgDefeat', drumStyle: 'ambient', orchestrationStyle: 'srpgDefeat',
@@ -3088,7 +3103,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 3, 4, 1, 0, 4, 2, 3], chordRootsB: [1, 4, 0, 3, 2, 4, 1, 0],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'starleague-office': profile({
+  'starleague-office': () => profile({
     label: '스타리그 OST · 프런트 데스크', icon: 'sponsor', bpm: 112,
     rootFrequency: 110, mode: MODES.majorPentatonic,
     arrangement: 'starleagueOffice', drumStyle: 'shuffle', orchestrationStyle: 'starleagueOffice', swing: 0.055,
@@ -3107,7 +3122,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 4, 1, 5, 0, 3, 4, 1], chordRootsB: [1, 5, 0, 4, 3, 5, 1, 4],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'starleague-broadcast': profile({
+  'starleague-broadcast': () => profile({
     label: '스타리그 OST · ON AIR', icon: 'match', bpm: 132,
     rootFrequency: 110, mode: MODES.mixolydian,
     arrangement: 'starleagueBroadcast', drumStyle: 'drive', orchestrationStyle: 'starleagueBroadcast', swing: 0.02,
@@ -3127,7 +3142,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 4, 1, 5, 0, 6, 4, 5], chordRootsB: [1, 5, 0, 4, 2, 6, 1, 5],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'starleague-personal': profile({
+  'starleague-personal': () => profile({
     label: '스타리그 OST · 별들의 무대', icon: 'cup', bpm: 138,
     rootFrequency: 123.47, mode: MODES.dorian,
     arrangement: 'starleaguePersonal', drumStyle: 'digital', orchestrationStyle: 'starleaguePersonal', swing: 0.028,
@@ -3147,7 +3162,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 3, 4, 5, 0, 6, 3, 4], chordRootsB: [3, 5, 0, 4, 1, 6, 5, 3],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'starleague-winners': profile({
+  'starleague-winners': () => profile({
     label: '스타리그 OST · 승자연전', icon: 'winners', bpm: 146,
     rootFrequency: 82.41, mode: MODES.minor,
     arrangement: 'starleagueWinners', drumStyle: 'assault', orchestrationStyle: 'starleagueWinners',
@@ -3167,7 +3182,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 3, 4, 2, 0, 5, 3, 4], chordRootsB: [0, 4, 3, 2, 1, 4, 5, 3],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'starleague-finals': profile({
+  'starleague-finals': () => profile({
     label: '스타리그 OST · 마지막 한 세트', icon: 'verdict', bpm: 154,
     rootFrequency: 73.42, mode: MODES.harmonicMinor,
     arrangement: 'starleagueFinals', drumStyle: 'assault', orchestrationStyle: 'starleagueFinals',
@@ -3187,7 +3202,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 5, 3, 4, 0, 6, 5, 4], chordRootsB: [0, 3, 5, 4, 1, 6, 3, 5],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'starleague-ceremony': profile({
+  'starleague-ceremony': () => profile({
     label: '스타리그 OST · 챔피언의 밤', icon: 'champion', bpm: 120,
     rootFrequency: 98, mode: MODES.major,
     arrangement: 'starleagueCeremony', drumStyle: 'cinematic', orchestrationStyle: 'starleagueCeremony',
@@ -3207,7 +3222,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 4, 5, 3, 0, 6, 4, 5], chordRootsB: [3, 5, 0, 4, 2, 6, 1, 5],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  'starleague-archive': profile({
+  'starleague-archive': () => profile({
     label: '스타리그 OST · 명승부 필름', icon: 'archive', bpm: 84,
     rootFrequency: 98, mode: MODES.majorPentatonic,
     arrangement: 'starleagueArchive', drumStyle: 'ambient', orchestrationStyle: 'starleagueArchive',
@@ -3227,7 +3242,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     chordRoots: [0, 3, 4, 1, 0, 4, 2, 3], chordRootsB: [1, 4, 0, 3, 2, 4, 1, 0],
     chordVoicing: [0, 2, 4, 6], chordExtension: 8, harmonyInterval: 2,
   }),
-  broadcast: profile({
+  broadcast: () => profile({
     label: '스타리그', icon: 'match', bpm: 126, rootFrequency: 110, mode: MODES.mixolydian,
     arrangement: 'action', drumStyle: 'drive', filterFrequency: 3100,
     leadGain: 0.105, delayMix: 0.07, delayTime: 0.18, reverbMix: 0.055,
@@ -3237,7 +3252,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     bass: [0, null, 0, null, 4, null, 4, null, 1, null, 1, null, 5, null, 4, null],
     chordRoots: [0, 4, 1, 5], chordRootsB: [1, 5, 0, 4],
   }),
-  'school-morning': schoolSceneProfile({
+  'school-morning': () => schoolSceneProfile({
     label: '학교 시뮬레이터 OST · 아침 조회', icon: 'school-new', bpm: 104,
     rootFrequency: 130.81, mode: MODES.major,
     arrangement: 'schoolMorning', drumStyle: 'shuffle', swing: 0.045,
@@ -3247,7 +3262,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, null, 6, null, 5, null, 4, null, 6, null, 5, null, 3],
     orchestration: { bellGain: 0.044, pluckGain: 0.038, stringGain: 0.042 },
   }),
-  'school-classroom': schoolSceneProfile({
+  'school-classroom': () => schoolSceneProfile({
     label: '학교 시뮬레이터 OST · 교실의 리듬', icon: 'school-lesson', bpm: 118,
     rootFrequency: 146.83, mode: MODES.major,
     arrangement: 'schoolClassroom', drumStyle: 'shuffle', swing: 0.052,
@@ -3257,7 +3272,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 5, null, 7, null, 6, null, 5, null, 7, null, 6, null, 4],
     orchestration: { bellGain: 0.04, pluckGain: 0.046, pulseGain: 0.03, guitarGain: 0.022, stringGain: 0.044 },
   }),
-  'school-counseling-room': schoolSceneProfile({
+  'school-counseling-room': () => schoolSceneProfile({
     label: '학교 시뮬레이터 OST · 상담실의 오후', icon: 'school-counseling', bpm: 82,
     rootFrequency: 110, mode: MODES.majorPentatonic,
     arrangement: 'schoolCounseling', drumStyle: 'ambient',
@@ -3267,7 +3282,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, null, 6, null, 5, null, 4, null, 3, null, 5, null, 4],
     orchestration: { stringGain: 0.056, pulseGain: 0.01, bellGain: 0.04, choirGain: 0.034, ghostGain: 0.008 },
   }),
-  'school-campus': schoolSceneProfile({
+  'school-campus': () => schoolSceneProfile({
     label: '학교 시뮬레이터 OST · 캠퍼스 산책', icon: 'school-operation', bpm: 108,
     rootFrequency: 123.47, mode: MODES.mixolydian,
     arrangement: 'schoolCampus', drumStyle: 'curious', swing: 0.038,
@@ -3277,7 +3292,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 6, null, 4, null, 5, null, 6, null, 7, null, 5, null, 4],
     orchestration: { pluckGain: 0.04, bellGain: 0.036, stringGain: 0.046, guitarGain: 0.022 },
   }),
-  'school-festival': schoolSceneProfile({
+  'school-festival': () => schoolSceneProfile({
     label: '학교 시뮬레이터 OST · 축제 준비', icon: 'school-festival-start', bpm: 132,
     rootFrequency: 130.81, mode: MODES.major,
     arrangement: 'schoolFestival', drumStyle: 'drive', swing: 0.02,
@@ -3287,7 +3302,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 7, null, 5, null, 6, null, 7, null, 8, null, 6, null, 5],
     orchestration: { brassGain: 0.046, bellGain: 0.048, pulseGain: 0.04, cymbalGain: 0.04, guitarGain: 0.034, stringGain: 0.05 },
   }),
-  'school-incident-alert': schoolSceneProfile({
+  'school-incident-alert': () => schoolSceneProfile({
     label: '학교 시뮬레이터 OST · 비상 방송', icon: 'school-incident', bpm: 142,
     rootFrequency: 87.31, mode: MODES.harmonicMinor,
     arrangement: 'schoolIncident', drumStyle: 'assault',
@@ -3297,7 +3312,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, 6, null, 5, null, 4, null, 7, null, 6, null, 5, 3],
     orchestration: { stringGain: 0.052, pulseGain: 0.054, brassGain: 0.05, cymbalGain: 0.044, ghostGain: 0.034, timpaniGain: 0.04, hybridGain: 0.034 },
   }),
-  'school-semester-finale': schoolSceneProfile({
+  'school-semester-finale': () => schoolSceneProfile({
     label: '학교 시뮬레이터 OST · 학기의 끝', icon: 'school-semester', bpm: 112,
     rootFrequency: 130.81, mode: MODES.majorPentatonic,
     arrangement: 'schoolSemester', drumStyle: 'cinematic', swing: 0.025,
@@ -3307,7 +3322,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 5, null, 7, null, 6, null, 5, null, 7, null, 6, null, 4],
     orchestration: { stringGain: 0.056, brassGain: 0.04, bellGain: 0.05, choirGain: 0.04, cymbalGain: 0.034, timpaniGain: 0.028 },
   }),
-  'school-afterschool': schoolSceneProfile({
+  'school-afterschool': () => schoolSceneProfile({
     label: '학교 시뮬레이터 OST · 방과 후 기록', icon: 'archive', bpm: 78,
     rootFrequency: 110, mode: MODES.dorian,
     arrangement: 'schoolAfterschool', drumStyle: 'ambient',
@@ -3317,7 +3332,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, null, 6, null, 5, null, 4, null, 3, null, 5, null, 4],
     orchestration: { stringGain: 0.058, pulseGain: 0.008, bellGain: 0.044, choirGain: 0.036, ghostGain: 0.006 },
   }),
-  school: profile({
+  school: () => profile({
     label: '학교 시뮬레이터', icon: 'school', bpm: 110, rootFrequency: 130.81, mode: MODES.major,
     arrangement: 'playful', drumStyle: 'shuffle', swing: 0.055, filterFrequency: 2650,
     delayMix: 0.055, reverbMix: 0.06,
@@ -3327,7 +3342,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     bass: [0, null, null, null, 3, null, null, null, 4, null, null, null, 1, null, null, null],
     chordRoots: [0, 3, 4, 1], chordRootsB: [1, 4, 3, 0],
   }),
-  'coding-focus': codingSceneProfile({
+  'coding-focus': () => codingSceneProfile({
     label: 'SI Coding Sim OST · 집중 모드', icon: 'coding-ready', bpm: 104,
     rootFrequency: 110, mode: MODES.dorian,
     arrangement: 'codingFocus', drumStyle: 'curious', swing: 0.025,
@@ -3337,7 +3352,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     leadC: [4, null, 5, 3, 2, 4, 3, null, 1, 3, 4, 6, 5, 3, 2, null],
     counter: [null, 5, null, 4, null, 6, null, 5, null, 4, null, 7, null, 6, null, 4],
   }),
-  'coding-docs': codingSceneProfile({
+  'coding-docs': () => codingSceneProfile({
     label: 'SI Coding Sim OST · 명세의 여백', icon: 'document-review', bpm: 88,
     rootFrequency: 130.81, mode: MODES.majorPentatonic,
     arrangement: 'codingDocs', drumStyle: 'ambient', swing: 0.018,
@@ -3351,7 +3366,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, null, 6, null, 5, null, 4, null, 3, null, 5, null, 4],
     orchestration: { stringGain: 0.06, pluckGain: 0.036, bellGain: 0.044, pulseGain: 0.008, choirGain: 0.03 },
   }),
-  'coding-execution': codingSceneProfile({
+  'coding-execution': () => codingSceneProfile({
     label: 'SI Coding Sim OST · 실행 파이프라인', icon: 'coding-submit', bpm: 132,
     rootFrequency: 98, mode: MODES.mixolydian,
     arrangement: 'codingExecution', drumStyle: 'drive', swing: 0.012,
@@ -3366,7 +3381,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 6, null, 4, null, 5, null, 6, null, 7, null, 5, null, 4],
     orchestration: { pulseGain: 0.046, pluckGain: 0.034, leadStackGain: 0.024, guitarGain: 0.026, hybridGain: 0.028 },
   }),
-  'coding-audit': codingSceneProfile({
+  'coding-audit': () => codingSceneProfile({
     label: 'SI Coding Sim OST · 리뷰 대기열', icon: 'coding-audit', bpm: 112,
     rootFrequency: 98, mode: MODES.dorian,
     arrangement: 'codingAudit', drumStyle: 'digital', swing: 0.018,
@@ -3377,7 +3392,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 5, null, 7, null, 6, null, 5, null, 8, null, 7, null, 5],
     orchestration: { stringGain: 0.054, pulseGain: 0.022, pluckGain: 0.044, bellGain: 0.038, ghostGain: 0.026 },
   }),
-  'coding-risk': codingSceneProfile({
+  'coding-risk': () => codingSceneProfile({
     label: 'SI Coding Sim OST · 장애 대응', icon: 'coding-blocked', bpm: 146,
     rootFrequency: 73.42, mode: MODES.harmonicMinor,
     arrangement: 'codingRisk', drumStyle: 'assault',
@@ -3392,7 +3407,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 7, null, 6, null, 8, null, 7, null, 6, null, 9, null, 8, null, 6],
     orchestration: { stringGain: 0.058, pulseGain: 0.056, brassGain: 0.058, cymbalGain: 0.058, ghostGain: 0.048, timpaniGain: 0.052, hybridGain: 0.05 },
   }),
-  'coding-success': codingSceneProfile({
+  'coding-success': () => codingSceneProfile({
     label: 'SI Coding Sim OST · 그린 빌드', icon: 'coding-test-pass', bpm: 120,
     rootFrequency: 130.81, mode: MODES.majorPentatonic,
     arrangement: 'codingSuccess', drumStyle: 'cinematic', swing: 0.025,
@@ -3405,7 +3420,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 6, null, 7, null, 5, null, 6, null, 8, null, 7, null, 5],
     orchestration: { stringGain: 0.062, brassGain: 0.056, bellGain: 0.054, choirGain: 0.046, cymbalGain: 0.046, pluckGain: 0.042, timpaniGain: 0.036 },
   }),
-  'coding-delivery': codingSceneProfile({
+  'coding-delivery': () => codingSceneProfile({
     label: 'SI Coding Sim OST · 릴리스 완료', icon: 'project', bpm: 126,
     rootFrequency: 110, mode: MODES.major,
     arrangement: 'codingDelivery', drumStyle: 'cinematic', swing: 0.02,
@@ -3418,7 +3433,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 5, null, 7, null, 6, null, 5, null, 7, null, 6, null, 4],
     orchestration: { stringGain: 0.062, brassGain: 0.066, bellGain: 0.052, choirGain: 0.052, cymbalGain: 0.052, pluckGain: 0.042, guitarGain: 0.032, timpaniGain: 0.042, hybridGain: 0.036 },
   }),
-  coding: profile({
+  coding: () => profile({
     label: 'SI 코딩', icon: 'code', bpm: 118, rootFrequency: 110, mode: MODES.dorian,
     arrangement: 'steady', drumStyle: 'digital', leadWave: 'square', counterWave: 'triangle',
     leadGain: 0.055, counterGain: 0.035, arpWave: 'square', arpGain: 0.025,
@@ -3430,7 +3445,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     arp: [0, 2, 4, 6, 1, 3, 5, 3, 0, 2, 5, 2, 1, 4, 6, 4],
     chordRoots: [0, 5, 3, 4], chordRootsB: [0, 3, 5, 4],
   }),
-  'rail-yard': railSceneProfile({
+  'rail-yard': () => railSceneProfile({
     label: 'Rail3D OST · 첫차 준비', icon: 'station', bpm: 96,
     rootFrequency: 87.31, mode: MODES.dorian,
     arrangement: 'railYard', drumStyle: 'rail', swing: 0.025,
@@ -3439,7 +3454,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     leadB: [0, 2, 3, 4, 3, 2, 1, 0, 2, 4, 5, 4, 3, 2, 1, 0],
     counter: [null, 5, null, 4, null, 6, null, 5, null, 4, null, 3, null, 5, null, 4],
   }),
-  'rail-mainline': railSceneProfile({
+  'rail-mainline': () => railSceneProfile({
     label: 'Rail3D OST · 푸른 본선', icon: 'dispatch', bpm: 126,
     rootFrequency: 82.41, mode: MODES.dorian,
     arrangement: 'railMainline', drumStyle: 'rail', swing: 0.018,
@@ -3448,7 +3463,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 6, null, 4, null, 5, null, 6, null, 7, null, 5, null, 4],
     orchestration: { pulseGain: 0.034, pluckGain: 0.028, stringGain: 0.042 },
   }),
-  'rail-dispatch': railSceneProfile({
+  'rail-dispatch': () => railSceneProfile({
     label: 'Rail3D OST · 관제의 손', icon: 'rail-junction', bpm: 138,
     rootFrequency: 87.31, mode: MODES.dorian,
     arrangement: 'railDispatch', drumStyle: 'digital', swing: 0.012,
@@ -3458,7 +3473,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 5, null, 7, null, 6, null, 5, null, 8, null, 7, null, 5],
     orchestration: { pulseGain: 0.042, leadStackGain: 0.026, hybridGain: 0.026 },
   }),
-  'rail-congestion': railSceneProfile({
+  'rail-congestion': () => railSceneProfile({
     label: 'Rail3D OST · 붉은 신호', icon: 'signal', bpm: 152,
     rootFrequency: 73.42, mode: MODES.minor,
     arrangement: 'railCongestion', drumStyle: 'assault',
@@ -3468,7 +3483,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, 6, null, 5, null, 4, null, 7, null, 6, null, 5, 3],
     orchestration: { stringGain: 0.046, pulseGain: 0.052, cymbalGain: 0.04, ghostGain: 0.032, guitarGain: 0.028, timpaniGain: 0.036 },
   }),
-  'rail-arrival': railSceneProfile({
+  'rail-arrival': () => railSceneProfile({
     label: 'Rail3D OST · 종착의 불빛', icon: 'rail-clear', bpm: 118,
     rootFrequency: 98, mode: MODES.majorPentatonic,
     arrangement: 'railArrival', drumStyle: 'cinematic', swing: 0.02,
@@ -3478,7 +3493,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 5, null, 7, null, 6, null, 5, null, 7, null, 6, null, 4],
     orchestration: { stringGain: 0.052, brassGain: 0.04, bellGain: 0.034, choirGain: 0.028, cymbalGain: 0.034 },
   }),
-  'rail-archive': railSceneProfile({
+  'rail-archive': () => railSceneProfile({
     label: 'Rail3D OST · 막차 이후', icon: 'archive', bpm: 82,
     rootFrequency: 87.31, mode: MODES.dorian,
     arrangement: 'railArchive', drumStyle: 'ambient',
@@ -3489,7 +3504,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, null, 6, null, 5, null, 4, null, 3, null, 5, null, 4],
     orchestration: { stringGain: 0.05, pulseGain: 0.012, bellGain: 0.038, choirGain: 0.034, ghostGain: 0.01 },
   }),
-  'company-board': companySceneProfile({
+  'company-board': () => companySceneProfile({
     label: '회사 리포트 OST · 개장 전 브리핑', icon: 'finance', bpm: 96,
     rootFrequency: 98, mode: MODES.majorPentatonic,
     arrangement: 'companyBoard', drumStyle: 'curious', swing: 0.035,
@@ -3499,7 +3514,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, null, 6, null, 5, null, 4, null, 6, null, 5, null, 3],
     orchestration: { bellGain: 0.032, pluckGain: 0.034, stringGain: 0.038 },
   }),
-  'company-trade': companySceneProfile({
+  'company-trade': () => companySceneProfile({
     label: '회사 리포트 OST · 주문 흐름', icon: 'trade', bpm: 118,
     rootFrequency: 110, mode: MODES.mixolydian,
     arrangement: 'companyTrade', drumStyle: 'digital', swing: 0.026,
@@ -3509,7 +3524,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 5, null, 7, null, 6, null, 5, null, 7, null, 6, null, 4],
     orchestration: { pulseGain: 0.044, pluckGain: 0.04, cymbalGain: 0.03, leadStackGain: 0.02 },
   }),
-  'company-closing': companySceneProfile({
+  'company-closing': () => companySceneProfile({
     label: '회사 리포트 OST · 월말의 숫자', icon: 'closing', bpm: 104,
     rootFrequency: 87.31, mode: MODES.dorian,
     arrangement: 'companyClosing', drumStyle: 'cinematic',
@@ -3519,7 +3534,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, null, 6, null, 5, null, 4, null, 3, null, 5, null, 4],
     orchestration: { stringGain: 0.05, bellGain: 0.036, choirGain: 0.026, timpaniGain: 0.026 },
   }),
-  'company-global': companySceneProfile({
+  'company-global': () => companySceneProfile({
     label: '회사 리포트 OST · 환율의 파도', icon: 'contract', bpm: 126,
     rootFrequency: 92.5, mode: MODES.dorian,
     arrangement: 'companyGlobal', drumStyle: 'drive', swing: 0.018,
@@ -3529,7 +3544,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 5, null, 7, null, 6, null, 5, null, 8, null, 7, null, 5],
     orchestration: { pulseGain: 0.048, pluckGain: 0.042, stringGain: 0.044, hybridGain: 0.026 },
   }),
-  'company-capital': companySceneProfile({
+  'company-capital': () => companySceneProfile({
     label: '회사 리포트 OST · 시장 개장', icon: 'capital', bpm: 132,
     rootFrequency: 98, mode: MODES.mixolydian,
     arrangement: 'companyCapital', drumStyle: 'drive', swing: 0.012,
@@ -3539,7 +3554,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 7, null, 5, null, 6, null, 7, null, 8, null, 6, null, 5],
     orchestration: { brassGain: 0.052, pulseGain: 0.052, cymbalGain: 0.04, leadStackGain: 0.03, hybridGain: 0.03 },
   }),
-  'company-audit': companySceneProfile({
+  'company-audit': () => companySceneProfile({
     label: '회사 리포트 OST · 원장의 잔향', icon: 'snapshot', bpm: 82,
     rootFrequency: 87.31, mode: MODES.majorPentatonic,
     arrangement: 'companyAudit', drumStyle: 'ambient',
@@ -3549,7 +3564,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, null, 6, null, 5, null, 4, null, 3, null, 5, null, 4],
     orchestration: { stringGain: 0.056, pulseGain: 0.01, bellGain: 0.044, choirGain: 0.038, ghostGain: 0.008 },
   }),
-  'company-crisis': companySceneProfile({
+  'company-crisis': () => companySceneProfile({
     label: '회사 리포트 OST · 현금 경보', icon: 'warning', bpm: 142,
     rootFrequency: 73.42, mode: MODES.harmonicMinor,
     arrangement: 'companyCrisis', drumStyle: 'assault',
@@ -3559,7 +3574,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, 6, null, 5, null, 4, null, 7, null, 6, null, 5, 3],
     orchestration: { stringGain: 0.054, pulseGain: 0.06, brassGain: 0.052, cymbalGain: 0.046, ghostGain: 0.036, guitarGain: 0.032, timpaniGain: 0.042, hybridGain: 0.036 },
   }),
-  'racing-garage': racingSceneProfile({
+  'racing-garage': () => racingSceneProfile({
     label: '레이싱 로고 OST · 피트 개장', icon: 'settings', bpm: 106,
     rootFrequency: 82.41, mode: MODES.dorian,
     arrangement: 'racingGarage', drumStyle: 'drive', swing: 0.018,
@@ -3569,7 +3584,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, null, 6, null, 5, null, 4, null, 6, null, 5, null, 3],
     orchestration: { pulseGain: 0.034, guitarGain: 0.024, pluckGain: 0.032, stringGain: 0.038 },
   }),
-  'racing-telemetry': racingSceneProfile({
+  'racing-telemetry': () => racingSceneProfile({
     label: '레이싱 로고 OST · 텔레메트리 라인', icon: 'analysis', bpm: 124,
     rootFrequency: 92.5, mode: MODES.dorian,
     arrangement: 'racingTelemetry', drumStyle: 'digital', swing: 0.012,
@@ -3579,7 +3594,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 5, null, 7, null, 6, null, 5, null, 7, null, 6, null, 4],
     orchestration: { pulseGain: 0.056, pluckGain: 0.042, leadStackGain: 0.03, hybridGain: 0.034 },
   }),
-  'racing-grid': racingSceneProfile({
+  'racing-grid': () => racingSceneProfile({
     label: '레이싱 로고 OST · 스타팅 그리드', icon: 'calendar', bpm: 138,
     rootFrequency: 110, mode: MODES.mixolydian,
     arrangement: 'racingGrid', drumStyle: 'drive', swing: 0.01,
@@ -3589,7 +3604,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 7, null, 5, null, 6, null, 7, null, 8, null, 6, null, 5],
     orchestration: { pulseGain: 0.058, brassGain: 0.042, cymbalGain: 0.042, guitarGain: 0.036, hybridGain: 0.038 },
   }),
-  'racing-circuit': racingSceneProfile({
+  'racing-circuit': () => racingSceneProfile({
     label: '레이싱 로고 OST · 풀 스로틀', icon: 'race-card', bpm: 156,
     rootFrequency: 82.41, mode: MODES.minorPentatonic,
     arrangement: 'racingCircuit', drumStyle: 'drive', swing: 0.006,
@@ -3599,7 +3614,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, null, 6, null, 5, null, 4, null, 7, null, 6, null, 5],
     orchestration: { pulseGain: 0.064, leadStackGain: 0.04, cymbalGain: 0.048, ghostGain: 0.04, guitarGain: 0.052, hybridGain: 0.048 },
   }),
-  'racing-red-flag': racingSceneProfile({
+  'racing-red-flag': () => racingSceneProfile({
     label: '레이싱 로고 OST · 레드 플래그', icon: 'warning', bpm: 148,
     rootFrequency: 73.42, mode: MODES.harmonicMinor,
     arrangement: 'racingRedFlag', drumStyle: 'assault',
@@ -3609,7 +3624,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, 6, null, 5, null, 4, null, 7, null, 6, null, 5, 3],
     orchestration: { stringGain: 0.052, pulseGain: 0.064, brassGain: 0.054, cymbalGain: 0.046, ghostGain: 0.04, guitarGain: 0.042, timpaniGain: 0.042, hybridGain: 0.046 },
   }),
-  'racing-podium': racingSceneProfile({
+  'racing-podium': () => racingSceneProfile({
     label: '레이싱 로고 OST · 체커드 플래그', icon: 'trophy', bpm: 126,
     rootFrequency: 98, mode: MODES.majorPentatonic,
     arrangement: 'racingPodium', drumStyle: 'cinematic', swing: 0.016,
@@ -3619,7 +3634,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 6, null, 5, null, 7, null, 6, null, 5, null, 7, null, 6, null, 4],
     orchestration: { stringGain: 0.054, brassGain: 0.052, bellGain: 0.042, choirGain: 0.036, cymbalGain: 0.042, timpaniGain: 0.034 },
   }),
-  'racing-archive': racingSceneProfile({
+  'racing-archive': () => racingSceneProfile({
     label: '레이싱 로고 OST · 경기 후 리포트', icon: 'archive', bpm: 86,
     rootFrequency: 82.41, mode: MODES.dorian,
     arrangement: 'racingArchive', drumStyle: 'ambient',
@@ -3630,7 +3645,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     counter: [null, 5, null, 4, null, 6, null, 5, null, 4, null, 3, null, 5, null, 4],
     orchestration: { stringGain: 0.056, pulseGain: 0.012, bellGain: 0.04, choirGain: 0.034, ghostGain: 0.01, guitarGain: 0.014 },
   }),
-  rail: profile({
+  rail: () => profile({
     label: 'Rail3D', icon: 'dispatch', bpm: 108, rootFrequency: 87.31, mode: MODES.dorian,
     arrangement: 'steady', drumStyle: 'rail', filterFrequency: 1950,
     delayMix: 0.075, delayTime: 0.28, reverbMix: 0.07,
@@ -3640,7 +3655,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     bass: [0, null, 0, null, 3, null, 3, null, 4, null, 4, null, 1, null, 1, null],
     chordRoots: [0, 3, 4, 1], chordRootsB: [1, 4, 3, 0],
   }),
-  ledger: profile({
+  ledger: () => profile({
     label: '회사 리포트', icon: 'finance', bpm: 84, rootFrequency: 98, mode: MODES.majorPentatonic,
     arrangement: 'ambient', drumStyle: 'ambient', leadWave: 'sine', counterWave: 'triangle',
     filterFrequency: 1550, delayMix: 0.065, delayTime: 0.3, reverbMix: 0.09,
@@ -3650,7 +3665,7 @@ export const GAME_BGM_PROFILES = Object.freeze({
     bass: [0, null, null, null, 3, null, null, null, 1, null, null, null, 4, null, null, null],
     chordRoots: [0, 3, 1, 4], chordRootsB: [1, 4, 3, 0],
   }),
-  racing: profile({
+  racing: () => profile({
     label: '레이싱 로고', icon: 'race-card', bpm: 144, rootFrequency: 82.41, mode: MODES.minorPentatonic,
     arrangement: 'action', drumStyle: 'drive', leadWave: 'sawtooth', counterWave: 'square',
     leadGain: 0.065, counterGain: 0.03, filterFrequency: 2100, filterPeak: 0.9,

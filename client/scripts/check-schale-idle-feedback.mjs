@@ -1,3 +1,5 @@
+import { themeCues } from '../src/app/games/_lib/gameSfxProfiles.js';
+import { readEngineSources } from './lib/read-engine-sources.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
@@ -6,9 +8,7 @@ const componentRootUrl = new URL('../src/app/games/schale-idle-rpg/_components/'
 const sharedComponentRootUrl = new URL('../src/app/games/_components/', import.meta.url);
 const sharedLibRootUrl = new URL('../src/app/games/_lib/', import.meta.url);
 
-const engineSource = (await Promise.all(['schaleIdleEngine.js', 'schaleIdleState.js'].map(
-  name => readFile(new URL(name, libRootUrl), 'utf8'),
-))).join('\n');
+const engineSource = readEngineSources(new URL('schaleIdleEngine.js', libRootUrl), ['schaleIdleState.js']);
 const engine = await import(new URL('schaleIdleEngine.js', libRootUrl));
 const feedbackSource = await readFile(new URL('schaleIdleFeedback.js', libRootUrl), 'utf8');
 const feedback = await import(new URL('schaleIdleFeedback.js', libRootUrl));
@@ -23,7 +23,7 @@ const visualsSource = await readFile(new URL('SchaleIdleVisuals.js', componentRo
 const featureSource = await readFile(new URL('SchaleIdleFeatureTabs.js', componentRootUrl), 'utf8');
 const pageSource = await readFile(new URL('../src/app/games/schale-idle-rpg/play/page.js', import.meta.url), 'utf8');
 const iconSource = await readFile(new URL('GameActionIcon.js', sharedComponentRootUrl), 'utf8');
-const sfxSource = await readFile(new URL('useGameSfx.js', sharedLibRootUrl), 'utf8');
+const sfxSource = await readFile(new URL('gameSfxProfiles.js', sharedLibRootUrl), 'utf8');
 const styleSource = await readFile(new URL('../src/styles/AppShell.css', import.meta.url), 'utf8');
 
 const base = engine.createNewState({ now: '2026-07-12T00:00:00.000Z', runId: 'schale-check' });
@@ -495,12 +495,13 @@ assert.match(visualsSource, /aria-label="최근 성장 변화량"/, '변화량 �
 assert.match(styleSource, /\.schale-idle-impact-strip\s*\{[\s\S]*grid-template-columns:/, '변화량 스트립은 안정적인 그리드 폭을 사용해야 합니다.');
 assert.match(styleSource, /\.schale-idle-impact-chip\.is-danger/, '위험 결과 변화량은 별도 색상 톤을 사용해야 합니다.');
 assert.match(styleSource, /@media \(max-width: 760px\)[\s\S]*\.schale-idle-impact-strip/, '모바일에서는 변화량 칩을 두 열로 재배치해야 합니다.');
-const idleThemeSource = sfxSource.match(/idle:\s*\{([\s\S]*?)\n  \},\n  tactical:/)?.[1] || '';
+const idleCues = themeCues('idle');
 ['settle', 'dutyComplete', 'dutyPartial', 'dutyDefeat', 'towerClear', 'towerPartial', 'towerFail', 'craftComplete', 'enhanceSuccess', 'enhancePity', 'enhanceProtected', 'enhanceDowngrade', 'enhanceDestroyed', 'reward'].forEach((cue) => {
-  assert.match(idleThemeSource, new RegExp(`${cue}:\\s*\\[`), `샬레 idle 테마에 ${cue} 전용 음색이 있어야 합니다.`);
+  assert.ok(idleCues[cue]?.length, `샬레 idle 테마에 ${cue} 전용 음색이 있어야 합니다.`);
 });
-assert.ok((idleThemeSource.match(/source: 'noise'/g) || []).length >= 12, '샬레 결과음은 타격과 반짝임을 위한 노이즈 레이어를 충분히 사용해야 합니다.');
-assert.ok((idleThemeSource.match(/reverb:/g) || []).length >= 20, '샬레 결과음은 공간감을 위한 리버브 레이어를 충분히 사용해야 합니다.');
+const idleLayers = Object.values(idleCues).flat();
+assert.ok(idleLayers.filter((layer) => layer.source === 'noise').length >= 12, '샬레 결과음은 타격과 반짝임을 위한 노이즈 레이어를 충분히 사용해야 합니다.');
+assert.ok(idleLayers.filter((layer) => 'reverb' in layer).length >= 20, '샬레 결과음은 공간감을 위한 리버브 레이어를 충분히 사용해야 합니다.');
 const visualTabSource = [dutySource, gearSource, planSource, seasonSource, recordsSource, syncSource].join('\n');
 assert.ok((visualTabSource.match(/<SchaleIdlePanelTitle/g) || []).length >= 31, '샬레의 주요 패널 제목 31곳에 의미 아이콘이 있어야 합니다.');
 assert.ok((visualTabSource.match(/<SchaleIdleIconRow/g) || []).length >= 14, '핵심 판단 행에는 상태별 의미 아이콘이 있어야 합니다.');
@@ -518,7 +519,7 @@ console.log(JSON.stringify({
   presetRestored: presetApplied.equipment.WEAPON === reserveUid,
   feedbackCues: 26,
   impactRows: dutyImpacts.length,
-  idleThemeCues: (idleThemeSource.match(/^    [a-zA-Z]+:\s*\[/gm) || []).length,
+  idleThemeCues: Object.keys(idleCues).length,
   semanticPanelTitles: (visualTabSource.match(/<SchaleIdlePanelTitle/g) || []).length,
   semanticIconRows: (visualTabSource.match(/<SchaleIdleIconRow/g) || []).length,
 }, null, 2));

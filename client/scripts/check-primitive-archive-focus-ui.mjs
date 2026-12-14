@@ -9,6 +9,7 @@ import './lib/register-simulation-modules.mjs';
 globalThis.__primitiveArchiveFocusReact = React;
 globalThis.__primitiveArchiveFocusButtons = [];
 
+const { expectedZoneGains } = await import('../src/app/games/primitive-archive/_lib/engine/regions.js');
 const engine = await import('../src/app/games/primitive-archive/_lib/primitiveArchiveEngine.js');
 const focus = await import('../src/app/games/primitive-archive/_lib/primitiveArchiveFocus.js');
 const runtime = await import('../src/app/games/primitive-archive/_lib/primitiveArchivePageRuntime.js');
@@ -703,12 +704,9 @@ check('fresh gather forecast labels the unchanged average in both actual UI surf
   assert.ok(resultLog, 'The actual paid action must retain its successful gather explanation.');
   assert.doesNotMatch(resultLog, /1회 평균:/, 'Actual payout logs must not be relabeled as forecasts.');
 
-  const engineSource = readFileSync(new URL('../src/app/games/primitive-archive/_lib/primitiveArchiveEngine.js', import.meta.url), 'utf8');
-  const expectedSource = engineSource.slice(engineSource.indexOf('function expectedZoneGains('), engineSource.indexOf('const SPECIALIZED_ACTION_DEFS', engineSource.indexOf('function expectedZoneGains(')));
-  assert.match(expectedSource, /successChance \* regionWeight \* zoneEntryChance\(state, chance, context\) \* \(Number\(qty \|\| 0\) \+ bonusChance\)/, 'The existing expectation formula must retain its success, drop, and bonus probabilities.');
-  const gatherStart = engineSource.indexOf('export function runGatherAction(');
-  const gatherEnd = engineSource.indexOf('export function runHuntAction(', gatherStart);
-  const gatherSource = engineSource.slice(gatherStart, gatherEnd);
+  const expectedSource = expectedZoneGains.toString();
+  assert.match(expectedSource, /successChance \* regionWeight \* zoneEntryChance\(state, chance, context\) \* \(Number\(qty \|\| 0\) \+ bonusChance\)/, 'Preserve the expected gather yield formula.');
+  const gatherSource = engine.runGatherAction.toString();
   assert.match(gatherSource, /rollZoneGains\([\s\S]*?inventory: addItems\(next\.inventory, gains\)[\s\S]*?formatGains\(gains\)/, 'Actual payouts and logs must remain on the existing randomized integer-gain path.');
 });
 

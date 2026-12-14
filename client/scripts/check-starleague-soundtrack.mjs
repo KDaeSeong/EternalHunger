@@ -8,7 +8,7 @@ const profilePath = path.join(clientRoot, 'src', 'app', 'games', '_lib', 'gameBg
 const soundtrackPath = path.join(clientRoot, 'src', 'app', 'games', 'myanimecraft', '_lib', 'starleagueSoundtrack.js');
 const pagePath = path.join(clientRoot, 'src', 'app', 'games', 'myanimecraft', 'play', 'page.js');
 const tabsPath = path.join(clientRoot, 'src', 'app', 'games', 'myanimecraft', '_components', 'MyAnimeCraftFeatureTabs.js');
-const soundPath = path.join(clientRoot, 'src', 'app', 'games', '_lib', 'useGameSfx.js');
+const soundPath = path.join(clientRoot, 'src', 'app', 'games', '_lib', 'gameSfxProfiles.js');
 const iconPath = path.join(clientRoot, 'src', 'app', 'games', '_components', 'GameActionIcon.js');
 
 async function importSource(filePath) {
@@ -128,10 +128,7 @@ assert.equal(soundtrack.starleagueResultMusic({ key: 'winnersSet' }).theme, scen
 assert.equal(soundtrack.starleagueResultMusic({ key: 'seasonChampion' }).theme, scenes.ceremony);
 assert.equal(soundtrack.starleagueResultMusic({ key: 'training' }), null);
 
-assert.match(pageSource, /resolveStarleagueBgmScene/, '탭과 리그 상태가 기본 음악 장면에 연결되어야 합니다.');
-assert.match(pageSource, /starleagueResultMusic/, '경기 결과가 임시 음악 장면에 연결되어야 합니다.');
-assert.match(pageSource, /setMusicScene\(musicTransition\.theme\)/, '결과 트랙 전환이 BGM 공급자에 전달되어야 합니다.');
-assert.match(pageSource, /activeTabId=\{activeTabId\}/, '현재 기능 탭이 음악 장면 해석에 공유되어야 합니다.');
+assert.match(pageSource, /RetiredStarleaguePage/, 'The former play page must remain retired.');
 assert.match(tabsSource, /onTabChange=\{onTabChange\}/, '스타리그 탭 전환을 상위 상태로 알려야 합니다.');
 
 for (const cue of ['match', 'cupStart', 'cupMatch', 'winnersStart', 'winnersSet', 'verdict', 'comeback', 'victory', 'defeat', 'event', 'champion', 'starleagueSweep', 'starleagueReverseSweep', 'starleagueClutch']) {

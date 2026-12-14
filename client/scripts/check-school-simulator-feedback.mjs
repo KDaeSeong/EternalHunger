@@ -1,10 +1,10 @@
+import { themeCues } from '../src/app/games/_lib/gameSfxProfiles.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import './lib/register-simulation-modules.mjs';
 
 const sourceUrl = new URL('../src/app/games/school-simulator/_lib/schoolSimulatorFeedback.js', import.meta.url);
 const iconSourceUrl = new URL('../src/app/games/_components/GameActionIcon.js', import.meta.url);
-const sfxSourceUrl = new URL('../src/app/games/_lib/useGameSfx.js', import.meta.url);
 const resultSourceUrl = new URL('../src/app/games/school-simulator/_components/SchoolSimulatorActionResult.js', import.meta.url);
 const pageSourceUrl = new URL('../src/app/games/school-simulator/play/page.js', import.meta.url);
 const visualSourceUrl = new URL('../src/app/games/school-simulator/_components/SchoolSimulatorVisuals.js', import.meta.url);
@@ -21,7 +21,6 @@ const componentSourceUrls = [
 const [
   source,
   iconSource,
-  sfxSource,
   resultSource,
   pageSource,
   visualSource,
@@ -31,7 +30,6 @@ const [
 ] = await Promise.all([
   readFile(sourceUrl, 'utf8'),
   readFile(iconSourceUrl, 'utf8'),
-  readFile(sfxSourceUrl, 'utf8'),
   readFile(resultSourceUrl, 'utf8'),
   readFile(pageSourceUrl, 'utf8'),
   readFile(visualSourceUrl, 'utf8'),
@@ -283,19 +281,19 @@ const dedicatedProfiles = [
   ['school-operation', 'schoolOperation'],
 ];
 
-const schoolThemeMatch = sfxSource.match(/\n  school: \{([\s\S]*?)\n  \},\n  coding: \{/);
-assert.ok(schoolThemeMatch, '학교 전용 사운드 테마를 찾을 수 있어야 합니다.');
-const schoolThemeSource = schoolThemeMatch[1];
+const schoolCues = themeCues('school');
+assert.ok(schoolCues, '학교 전용 사운드 테마를 찾을 수 있어야 합니다.');
 let layeredCueCount = 0;
 for (const [action, cueId] of dedicatedProfiles) {
   assert.match(iconSource, new RegExp(`['"]${action}['"]\\s*:`), `${action} 전용 아이콘이 등록되어야 합니다.`);
-  const cueMatch = schoolThemeSource.match(new RegExp(`\\n\\s*${cueId}\\s*:\\s*\\[([\\s\\S]*?)\\n\\s*\\]`));
+  const cueMatch = schoolCues[cueId];
   assert.ok(cueMatch, `${cueId}가 학교 테마 안에 등록되어야 합니다.`);
-  assert.ok((cueMatch[1].match(/\{/g) || []).length >= 3, `${cueId}는 3개 이상의 레이어를 사용해야 합니다.`);
+  assert.ok(cueMatch.length >= 3, `${cueId}는 3개 이상의 레이어를 사용해야 합니다.`);
   layeredCueCount += 1;
 }
-const schoolNoiseLayerCount = (schoolThemeSource.match(/source: 'noise'/g) || []).length;
-const schoolReverbLayerCount = (schoolThemeSource.match(/reverb:/g) || []).length;
+const schoolLayers = Object.values(schoolCues).flat();
+const schoolNoiseLayerCount = schoolLayers.filter((layer) => layer.source === 'noise').length;
+const schoolReverbLayerCount = schoolLayers.filter((layer) => 'reverb' in layer).length;
 assert.ok(schoolNoiseLayerCount >= 20, '학교 테마는 행동별 질감을 위한 노이즈 레이어를 충분히 사용해야 합니다.');
 assert.ok(schoolReverbLayerCount >= 24, '학교 테마는 공간감을 위한 잔향 레이어를 충분히 사용해야 합니다.');
 

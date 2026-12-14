@@ -1,10 +1,6 @@
 ﻿import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-function dataModule(source) {
-  return `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
-}
-
 const feedbackUrl = new URL('../src/app/games/dual-academy-tcg/_lib/dualAcademyTcgFeedback.js', import.meta.url);
 const catalogUrl = new URL('../src/app/games/dual-academy-tcg/_lib/tcgCatalog.js', import.meta.url);
 const engineUrl = new URL('../src/app/games/dual-academy-tcg/_lib/tcgDuelEngine.js', import.meta.url);
@@ -17,13 +13,10 @@ const handUrl = new URL('../src/app/games/dual-academy-tcg/_components/DualAcade
 const deckUrl = new URL('../src/app/games/dual-academy-tcg/deck/page.js', import.meta.url);
 const playUrl = new URL('../src/app/games/dual-academy-tcg/play/page.js', import.meta.url);
 const iconUrl = new URL('../src/app/games/_components/GameActionIcon.js', import.meta.url);
-const sfxUrl = new URL('../src/app/games/_lib/useGameSfx.js', import.meta.url);
+const sfxUrl = new URL('../src/app/games/_lib/gameSfxProfiles.js', import.meta.url);
 const styleUrl = new URL('../src/styles/AppShell.css', import.meta.url);
 
 const [
-  feedbackSource,
-  catalogSource,
-  rawEngineSource,
   boardSource,
   advisorSource,
   inspectSource,
@@ -36,9 +29,6 @@ const [
   sfxSource,
   styleSource,
 ] = await Promise.all([
-  readFile(feedbackUrl, 'utf8'),
-  readFile(catalogUrl, 'utf8'),
-  readFile(engineUrl, 'utf8'),
   readFile(boardUrl, 'utf8'),
   readFile(advisorUrl, 'utf8'),
   readFile(inspectUrl, 'utf8'),
@@ -52,14 +42,8 @@ const [
   readFile(styleUrl, 'utf8'),
 ]);
 
-const catalogModuleUrl = dataModule(catalogSource);
-const engineSource = rawEngineSource.replace("from './tcgCatalog.js';", `from '${catalogModuleUrl}';`);
-assert.notEqual(engineSource, rawEngineSource, 'TCG engine catalog import replacement failed');
-
 const [feedback, catalog, engine] = await Promise.all([
-  import(dataModule(feedbackSource)),
-  import(catalogModuleUrl),
-  import(dataModule(engineSource)),
+  import(feedbackUrl), import(catalogUrl), import(engineUrl),
 ]);
 
 function duel(overrides = {}) {

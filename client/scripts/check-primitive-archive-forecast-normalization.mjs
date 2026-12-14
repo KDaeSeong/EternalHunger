@@ -1,39 +1,37 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
-import { readFile, unlink, writeFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import './lib/register-simulation-modules.mjs';
 
-const engineUrl = new URL('../src/app/games/primitive-archive/_lib/primitiveArchiveEngine.js', import.meta.url);
-const enginePath = fileURLToPath(engineUrl);
-const source = await readFile(enginePath, 'utf8');
+const root = new URL('../src/app/games/primitive-archive/_lib/engine/', import.meta.url);
+const stateUrl = new URL('state.js', root);
+const forecastUrl = new URL('forecast.js', root);
+const legacyUrl = new URL('forecast.js?legacy', root);
+const source = readFileSync(forecastUrl, 'utf8').replaceAll('\r', '');
+const stateSource = readFileSync(stateUrl, 'utf8').replaceAll('\r', '');
 const counterHook = '  globalThis.__paForecastNormalizeCount = (globalThis.__paForecastNormalizeCount || 0) + 1;\n';
 const normalizeMarker = 'export function normalizeState(value) {\n';
 const gatherMarker = "  const gatherChance = regionalActionChanceForNormalizedState(current, actorId, 'gather', requestedRegionId);";
 const huntMarker = "  const huntChance = regionalActionChanceForNormalizedState(current, actorId, 'hunt', requestedRegionId);";
-assert.ok(source.includes(normalizeMarker), 'normalizeState instrumentation anchor exists');
+assert.ok(stateSource.includes(normalizeMarker), 'normalizeState instrumentation anchor exists');
 assert.ok(source.includes(gatherMarker) && source.includes(huntMarker), 'forecast helper anchors exist');
 
-const instrumentedOptimized = source.replace(normalizeMarker, `${normalizeMarker}${counterHook}`);
-const instrumentedLegacy = instrumentedOptimized
+const instrumentedState = stateSource.replace(normalizeMarker, `${normalizeMarker}${counterHook}`);
+const instrumentedLegacy = source
   .replace(gatherMarker, "  const gatherChance = regionalActionChance(current, actorId, 'gather', requestedRegionId);")
   .replace(huntMarker, "  const huntChance = regionalActionChance(current, actorId, 'hunt', requestedRegionId);");
-assert.notEqual(instrumentedLegacy, instrumentedOptimized, 'legacy wrapper oracle must use both public calls');
-
-const nonce = randomUUID();
-const optimizedPath = new URL(`../src/app/games/primitive-archive/_lib/.forecast-optimized-${nonce}.mjs`, import.meta.url);
-const legacyPath = new URL(`../src/app/games/primitive-archive/_lib/.forecast-legacy-${nonce}.mjs`, import.meta.url);
+assert.notEqual(instrumentedLegacy, source, 'legacy wrapper oracle must use both public calls');
+const hooks = registerHooks({ load(url, context, nextLoad) {
+  if (url === stateUrl.href) return { format: 'module', shortCircuit: true, source: instrumentedState };
+  if (url === legacyUrl.href) return { format: 'module', shortCircuit: true,
+    source: "import { regionalActionChance } from './regions.js';\n" + instrumentedLegacy };
+  return nextLoad(url, context);
+} });
 try {
-  await Promise.all([
-    writeFile(optimizedPath, instrumentedOptimized, 'utf8'),
-    writeFile(legacyPath, instrumentedLegacy, 'utf8'),
-  ]);
-  const [engine, optimized, legacy, data] = await Promise.all([
-    import('../src/app/games/primitive-archive/_lib/primitiveArchiveEngine.js'),
-    import(optimizedPath.href),
-    import(legacyPath.href),
-    import('../src/app/games/primitive-archive/_lib/primitiveArchiveData.js'),
-  ]);
+  const engine = await import('../src/app/games/primitive-archive/_lib/primitiveArchiveEngine.js');
+  const optimized = engine;
+  const legacy = await import(legacyUrl);
+  const data = await import('../src/app/games/primitive-archive/_lib/primitiveArchiveData.js');
 
   const firstActorId = (state) => state.party[0]?.id || '';
   const normalState = (runId, difficulty = 'normal', lineageMode = 'hybrid') => engine.createNewState({
@@ -138,6 +136,6 @@ try {
   const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
   console.log(`TIMING targeted forecast only: 5x20 calls, optimized median ${median(optimizedMs).toFixed(2)}ms; legacy-wrapper median ${median(legacyMs).toFixed(2)}ms (not browser/UI timing)`);
 } finally {
-  await Promise.allSettled([unlink(optimizedPath), unlink(legacyPath)]);
+  hooks.deregister();
   delete globalThis.__paForecastNormalizeCount;
 }

@@ -7,7 +7,7 @@ const clientRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '.
 const profilePath = path.join(clientRoot, 'src', 'app', 'games', '_lib', 'gameBgmProfiles.js');
 const soundtrackPath = path.join(clientRoot, 'src', 'app', 'games', 'dual-academy-tcg', '_lib', 'dualAcademyTcgSoundtrack.js');
 const pagePath = path.join(clientRoot, 'src', 'app', 'games', 'dual-academy-tcg', 'play', 'page.js');
-const soundPath = path.join(clientRoot, 'src', 'app', 'games', '_lib', 'useGameSfx.js');
+const soundPath = path.join(clientRoot, 'src', 'app', 'games', '_lib', 'gameSfxProfiles.js');
 const themePath = path.join(clientRoot, 'src', 'app', 'games', '_lib', 'gameAudioThemes.js');
 const iconPath = path.join(clientRoot, 'src', 'app', 'games', '_components', 'GameActionIcon.js');
 

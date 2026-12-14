@@ -13,16 +13,16 @@ const useBaseline = process.env.PA_AUTO_GOALS_BASELINE === '1';
 const compareOriginal = useBaseline || process.env.PA_AUTO_GOALS_COMPARE_ORIGINAL === '1';
 const baseline = compareOriginal
   ? readFileSync(path.join(root, '.local/code-audit/archive-auto-goals-baseline-sources', relative), 'utf8') : null;
-const current = readFileSync(path.join(root, relative), 'utf8');
-const oldUrl = `${engineUrl}?auto-goals-baseline`;
-const stepUrl = `${engineUrl}?auto-goals-single-step`;
-registerHooks({ load(url, context, nextLoad) {
-  if (url !== oldUrl && url !== stepUrl) return nextLoad(url, context);
+const oldUrl = engineUrl + '?auto-goals-baseline';
+if (compareOriginal) registerHooks({ load(url, context, nextLoad) {
+  if (url !== oldUrl) return nextLoad(url, context);
   return { format: 'module', shortCircuit: true,
-    source: (url === oldUrl || useBaseline ? baseline : current) + '\nexport { runNextAutoArchiveAction as testSingleStep };\n' };
+    source: baseline + '\nexport { runNextAutoArchiveAction as testSingleStep };\n' };
 } });
 const engine = await import(useBaseline ? oldUrl : engineUrl);
-const single = await import(stepUrl);
+const single = useBaseline ? engine : { ...engine,
+  testSingleStep: (await import(new URL('engine/autoDay.js', engineUrl))).runNextAutoArchiveAction,
+};
 const old = compareOriginal ? await import(oldUrl) : single;
 const lineage = await import('../src/app/games/primitive-archive/_lib/primitiveArchiveLineage.js');
 const goals = await import('../src/app/games/primitive-archive/_lib/primitiveArchiveAutoDayGoals.js');

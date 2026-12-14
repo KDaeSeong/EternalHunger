@@ -1,3 +1,4 @@
+import { readEngineSources } from './lib/read-engine-sources.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import './lib/register-simulation-modules.mjs';
@@ -16,7 +17,7 @@ const engine = await import('../src/app/games/primitive-archive/_lib/primitiveAr
 const routeUrl = new URL('../src/app/games/primitive-archive/', import.meta.url);
 const componentUrl = new URL('_components/', routeUrl);
 const playSource = await readFile(new URL('PrimitiveArchivePlayContent.js', componentUrl), 'utf8');
-const engineSource = await readFile(new URL('_lib/primitiveArchiveEngine.js', routeUrl), 'utf8');
+const engineSource = readEngineSources(new URL('_lib/primitiveArchiveEngine.js', routeUrl));
 const dataSource = await readFile(new URL('_lib/primitiveArchiveData.js', routeUrl), 'utf8');
 const actionSource = await readFile(new URL('PrimitiveArchiveActionWorkspace.js', componentUrl), 'utf8');
 const developerSource = await readFile(new URL('PrimitiveArchiveDeveloperTab.js', componentUrl), 'utf8');
@@ -34,7 +35,7 @@ const visualSource = await readFile(new URL('PrimitiveArchiveVisuals.js', compon
 const worldMapSource = await readFile(new URL('PrimitiveArchiveWorldMap.js', componentUrl), 'utf8');
 const primitiveSource = await readFile(new URL('../src/app/games/_components/GamePlayPrimitives.js', import.meta.url), 'utf8');
 const iconSource = await readFile(new URL('../src/app/games/_components/GameActionIcon.js', import.meta.url), 'utf8');
-const soundSource = await readFile(new URL('../src/app/games/_lib/useGameSfx.js', import.meta.url), 'utf8');
+const soundSource = await readFile(new URL('../src/app/games/_lib/gameSfxProfiles.js', import.meta.url), 'utf8');
 const audioThemeSource = await readFile(new URL('../src/app/games/_lib/gameAudioThemes.js', import.meta.url), 'utf8');
 const styleSource = await readFile(new URL('../src/styles/AppShell.css', import.meta.url), 'utf8');
 

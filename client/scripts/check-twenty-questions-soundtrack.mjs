@@ -102,7 +102,7 @@ for (const arrangement of [
   'twentyReveal',
   'twentySetback',
 ]) {
-  assert.ok(profileSource.includes(`${arrangement}: sceneArrangement`), `${arrangement} 장편 편곡이 필요합니다.`);
+  assert.ok(profileSource.includes(`${arrangement}: () => sceneArrangement`), `${arrangement} 장편 편곡이 필요합니다.`);
 }
 
 for (const action of TWENTY_QUESTIONS_SOUNDTRACK.map((row) => row.icon)) {

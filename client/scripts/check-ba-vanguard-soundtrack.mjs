@@ -8,7 +8,7 @@ const profilePath = path.join(clientRoot, 'src', 'app', 'games', '_lib', 'gameBg
 const soundtrackPath = path.join(clientRoot, 'src', 'app', 'games', 'ba-vanguard', '_lib', 'baVanguardSoundtrack.js');
 const pagePath = path.join(clientRoot, 'src', 'app', 'games', 'ba-vanguard', '_components', 'BaVanguardPlayContent.js');
 const tabsPath = path.join(clientRoot, 'src', 'app', 'games', 'ba-vanguard', '_components', 'BaVanguardFeatureTabs.js');
-const soundPath = path.join(clientRoot, 'src', 'app', 'games', '_lib', 'useGameSfx.js');
+const soundPath = path.join(clientRoot, 'src', 'app', 'games', '_lib', 'gameSfxProfiles.js');
 const themePath = path.join(clientRoot, 'src', 'app', 'games', '_lib', 'gameAudioThemes.js');
 const iconPath = path.join(clientRoot, 'src', 'app', 'games', '_components', 'GameActionIcon.js');
 

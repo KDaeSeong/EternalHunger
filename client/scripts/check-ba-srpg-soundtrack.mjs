@@ -8,7 +8,7 @@ const profilePath = path.join(clientRoot, 'src', 'app', 'games', '_lib', 'gameBg
 const soundtrackPath = path.join(clientRoot, 'src', 'app', 'games', 'ba-srpg', '_lib', 'baSrpgSoundtrack.js');
 const pagePath = path.join(clientRoot, 'src', 'app', 'games', 'ba-srpg', 'play', 'page.js');
 const tabsPath = path.join(clientRoot, 'src', 'app', 'games', 'ba-srpg', '_components', 'BaSrpgFeatureTabs.js');
-const soundPath = path.join(clientRoot, 'src', 'app', 'games', '_lib', 'useGameSfx.js');
+const soundPath = path.join(clientRoot, 'src', 'app', 'games', '_lib', 'gameSfxProfiles.js');
 const iconPath = path.join(clientRoot, 'src', 'app', 'games', '_components', 'GameActionIcon.js');
 
 async function importSource(filePath) {

@@ -1,3 +1,4 @@
+import { themeCues } from '../src/app/games/_lib/gameSfxProfiles.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
@@ -6,7 +7,6 @@ const source = await readFile(sourceUrl, 'utf8');
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
 const feedback = await import(moduleUrl);
 const iconSource = await readFile(new URL('../src/app/games/_components/GameActionIcon.js', import.meta.url), 'utf8');
-const sfxSource = await readFile(new URL('../src/app/games/_lib/useGameSfx.js', import.meta.url), 'utf8');
 const panelSource = await readFile(new URL('../src/app/games/rail3d-sim/_components/Rail3dPlayPanels.js', import.meta.url), 'utf8');
 const mapTabSource = await readFile(new URL('../src/app/games/rail3d-sim/_components/Rail3dMapTab.js', import.meta.url), 'utf8');
 const operationsSource = await readFile(new URL('../src/app/games/rail3d-sim/_components/Rail3dOperationsTab.js', import.meta.url), 'utf8');
@@ -198,19 +198,19 @@ const railCueIds = [
   'railDelay',
   'railStep',
 ];
-const railThemeMatch = sfxSource.match(/\n  rail: \{([\s\S]*?)\n  \},\n  ledger: \{/);
-assert.ok(railThemeMatch, 'Rail3D 전용 사운드 테마를 찾을 수 있어야 합니다.');
-const railThemeSource = railThemeMatch[1];
+const railCues = themeCues('rail');
+assert.ok(railCues, 'Rail3D 전용 사운드 테마를 찾을 수 있어야 합니다.');
 let layeredRailCueCount = 0;
 for (const cueId of railCueIds) {
-  const cueMatch = railThemeSource.match(new RegExp(`\\n\\s*${cueId}\\s*:\\s*\\[([\\s\\S]*?)\\n\\s*\\]`));
+  const cueMatch = railCues[cueId];
   assert.ok(cueMatch, `${cueId}가 Rail3D 테마 안에 등록되어야 합니다.`);
-  assert.ok((cueMatch[1].match(/\{/g) || []).length >= 3, `${cueId}는 3개 이상의 레이어를 사용해야 합니다.`);
+  assert.ok(cueMatch.length >= 3, `${cueId}는 3개 이상의 레이어를 사용해야 합니다.`);
   layeredRailCueCount += 1;
 }
-const railNoiseLayerCount = (railThemeSource.match(/source: 'noise'/g) || []).length;
-const railReverbLayerCount = (railThemeSource.match(/reverb:/g) || []).length;
-const railPanLayerCount = (railThemeSource.match(/pan:/g) || []).length;
+const railLayers = Object.values(railCues).flat();
+const railNoiseLayerCount = railLayers.filter((layer) => layer.source === 'noise').length;
+const railReverbLayerCount = railLayers.filter((layer) => 'reverb' in layer).length;
+const railPanLayerCount = railLayers.filter((layer) => 'pan' in layer).length;
 assert.ok(railNoiseLayerCount >= 17, 'Rail3D 테마는 레일·신호 질감을 위한 노이즈 레이어를 충분히 사용해야 합니다.');
 assert.ok(railReverbLayerCount >= 15, 'Rail3D 테마는 역과 선로 공간감을 위한 잔향 레이어를 충분히 사용해야 합니다.');
 assert.ok(railPanLayerCount >= 45, 'Rail3D 테마는 좌우 운행감을 위한 스테레오 레이어를 충분히 사용해야 합니다.');

@@ -1,17 +1,11 @@
+import { baseCues, themeCues } from '../src/app/games/_lib/gameSfxProfiles.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const rootUrl = new URL('../src/app/games/tonkatsu-teacher/', import.meta.url);
 const libUrl = new URL('_lib/', rootUrl);
-const dataSource = await readFile(new URL('tonkatsuTeacherData.js', libUrl), 'utf8');
-const dataUrl = `data:text/javascript;base64,${Buffer.from(dataSource).toString('base64')}`;
-const engineSource = (await readFile(new URL('tonkatsuTeacherEngine.js', libUrl), 'utf8'))
-  .replaceAll("} from './tonkatsuTeacherData';", `} from '${dataUrl}';`);
-const engineUrl = `data:text/javascript;base64,${Buffer.from(engineSource).toString('base64')}`;
-const engine = await import(engineUrl);
-const feedbackSource = await readFile(new URL('tonkatsuTeacherFeedback.js', libUrl), 'utf8');
-const feedbackUrl = `data:text/javascript;base64,${Buffer.from(feedbackSource).toString('base64')}`;
-const feedback = await import(feedbackUrl);
+const engine = await import(new URL('tonkatsuTeacherEngine.js', libUrl));
+const feedback = await import(new URL('tonkatsuTeacherFeedback.js', libUrl));
 const componentUrl = new URL('_components/', rootUrl);
 const methodStripSource = await readFile(new URL('TonkatsuMethodStrip.js', componentUrl), 'utf8');
 const kitchenSource = await readFile(new URL('TonkatsuKitchenTab.js', componentUrl), 'utf8');
@@ -26,7 +20,6 @@ const tutorialSource = await readFile(new URL('TonkatsuTutorialTab.js', componen
 const visualsSource = await readFile(new URL('TonkatsuVisuals.js', componentUrl), 'utf8');
 const pageSource = await readFile(new URL('play/page.js', rootUrl), 'utf8');
 const iconSource = await readFile(new URL('../src/app/games/_components/GameActionIcon.js', import.meta.url), 'utf8');
-const soundSource = await readFile(new URL('../src/app/games/_lib/useGameSfx.js', import.meta.url), 'utf8');
 const styleSource = await readFile(new URL('../src/styles/AppShell.css', import.meta.url), 'utf8');
 
 assert.equal(engine.INGREDIENTS.length, 18, '원본 재료 18종을 유지해야 합니다.');
@@ -199,7 +192,7 @@ const resultCues = [
   'champion', 'warning', 'start',
 ];
 for (const cue of resultCues) {
-  assert.match(soundSource, new RegExp(`\\n  ${cue}: \\[`), `${cue} 효과음 프로필이 있어야 합니다.`);
+  assert.ok(baseCues()[cue]?.length, `${cue} 효과음 프로필이 있어야 합니다.`);
 }
 for (const icon of [
   'fry', 'grill', 'boil', 'simmer', 'sauce', 'dessert', 'trade', 'sales', 'order',
@@ -226,7 +219,7 @@ const navigationCues = [
 ];
 for (const cue of navigationCues) {
   assert.ok(featureTabsSource.includes(`cue: '${cue}'`), `${cue} 기능 탭 전용 효과음 연결이 필요합니다.`);
-  assert.match(soundSource, new RegExp(`\\n    ${cue}: \\[`), `${cue} 주방 테마 효과음 프로필이 필요합니다.`);
+  assert.ok(themeCues('kitchen')[cue]?.length, `${cue} 주방 테마 효과음 프로필이 필요합니다.`);
 }
 const selectorCues = [
   'tonkatsuRecipeSelect',
@@ -236,7 +229,7 @@ const selectorCues = [
   'tonkatsuJudgeSelect',
 ];
 for (const cue of selectorCues) {
-  assert.match(soundSource, new RegExp(`\\n    ${cue}: \\[`), `${cue} 선택 전용 효과음 프로필이 필요합니다.`);
+  assert.ok(themeCues('kitchen')[cue]?.length, `${cue} 선택 전용 효과음 프로필이 필요합니다.`);
 }
 assert.match(kitchenSource, /data-game-sfx-change="tonkatsuRecipeSelect"/, '주방 메뉴 선택은 전용 메뉴 선택음을 사용해야 합니다.');
 assert.match(kitchenSource, /data-game-sfx-change="tonkatsuIngredientSelect"/, '주방 재료 선택은 전용 재료 선택음을 사용해야 합니다.');
