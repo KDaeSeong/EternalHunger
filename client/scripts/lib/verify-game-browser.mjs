@@ -49,7 +49,8 @@ export async function checkObserverLayout(browser, origin, open, watchRoute) {
   for (const route of ['/eternalhunger', '/eternalhunger/evaluate', watchRoute]) {
     const { page, context, check } = await open(browser, origin, route);
     const control = page.getByLabel('관전 배속', { exact: true }).first();
-    assert.equal(await control.inputValue(), route === '/eternalhunger' ? '4' : '32');
+    assert.equal(await control.inputValue(), 'auto');
+    await page.locator('.observer-pace').first().waitFor();
     assert.deepEqual(await control.locator('option').evaluateAll(options => options.map(o => o.value)),
       ['auto', '1', '2', '4', '8', '16', '32']);
     const dimensions = [];
@@ -103,7 +104,12 @@ export async function checkObserverDirector(browser, origin, open) {
   const control = page.getByLabel('관전 배속', { exact: true }).first();
   const start = page.getByRole('button', { name: '평가 시작', exact: true }).first();
   const replay = page.getByRole('button', { name: '동일 조건으로 재경기', exact: true }).first();
-  assert.equal(await control.inputValue(), '32');
+  assert.equal(await control.inputValue(), 'auto');
+  for (const speed of ['1', '2', '4', '8', '16', '32']) {
+    await control.selectOption(speed);
+    assert.equal(await control.inputValue(), speed);
+    assert.equal(await page.locator('.observer-pace').count(), 0);
+  }
   await start.click();
   await replay.waitFor({ timeout: 240000 });
   await replay.click();

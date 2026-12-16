@@ -1,8 +1,9 @@
 import './lib/register-simulation-modules.mjs';
 import assert from 'node:assert/strict';
-const { chooseObserverPace, orderObserverCues } = await import('../src/app/simulation/_components/observerPace.js');
+const { chooseObserverPace, finalFightCues, orderObserverCues, stabilizeObserverPace } =
+  await import('../src/app/simulation/_components/observerPace.js');
 const { describeObserverGoal } = await import('../src/app/simulation/_components/observerBrief.js');
-const { observeContact } = await import('../src/app/simulation/_components/observerContact.js');
+const { finalContact, observeContact } = await import('../src/app/simulation/_components/observerContact.js');
 const { describeLastClash } = await import('../src/app/simulation/_components/observerClash.js');
 const { createTeamObserverEventProjection } = await import('../src/app/simulation/_components/teamObserverEventProjection.js');
 const { buildObserverRoster } = await import('../src/app/simulation/_lib/teamObserverRuntime.js');
@@ -27,7 +28,8 @@ const tests = [
   ['normal play, crafting, approach, combat, regrouping and idle', () => {
     assert.equal(pace([]), 8);
     assert.equal(pace([event('craft', 4)]), 4);
-    assert.equal(pace([], 5, { contact: { visible: true } }), 2);
+    assert.equal(pace([], 5, { contact: { visible: true } }), 4);
+    assert.equal(pace([], 5, { contact: { visible: true, imminent: true } }), 2);
     assert.equal(pace([clash]), 2);
     assert.equal(pace([clash], 9), 4);
     assert.equal(pace([], 20), 16);
@@ -35,11 +37,90 @@ const tests = [
   ['turning points take priority and expire on the game clock', () => {
     for (const kind of ['death', 'revive', 'elimination', 'team_status', 'dimension_rift_defeat']) {
       assert.equal(pace([event(kind, 5), clash]), 1);
-      assert.equal(pace([event(kind, 5)], 8), 8);
+      assert.equal(pace([event(kind, 5)], 8), ['elimination', 'dimension_rift_defeat'].includes(kind) ? 4 : 8);
+      assert.equal(pace([event(kind, 5)], 16), 8);
     }
     assert.equal(pace([], 15, { endgame: { stage: 'approach' } }), 2);
     assert.equal(pace([], 15, { endgame: { stage: 'final' } }), 1);
     assert.equal(pace([], 15, { endgame: { stage: 'closed' } }), 1);
+  }],
+  ['only a targeted approach close to reach calls for immediate slow motion', () => {
+    const input = { living: [lead], day: 2, phase: 'morning' };
+    const approach = { zoneId: '숲', targetId: 'A', reason: 'approach' };
+    const contact = (motion, x = 5) => observeContact({ ...input, survivors: [lead,
+      { ...other, _spatial: { ...other._spatial, x }, _spatialMotion: motion }] });
+    assert.equal(contact(null).imminent, false);
+    assert.equal(contact(approach, 24).imminent, false);
+    assert.equal(contact({ ...approach, reason: 'last_seen' }).imminent, false);
+    assert.equal(contact({ ...approach, targetId: 'B' }).imminent, false);
+    assert.equal(contact(approach).imminent, true);
+    assert.equal(pace([], 5, { contact: contact(approach) }), 2);
+  }],
+  ['minimum hold, transient contact, pause, urgent override, rewind and mode reset', () => {
+    let state = null;
+    const step = (speed, sec, team = 'a') => {
+      state = stabilizeObserverPace(state, speed, sec, team);
+      return state?.speed;
+    };
+    assert.equal(step(8, 0), 8);
+    assert.equal(step(4, 6), 8);
+    assert.equal(step(4, 9), 8);
+    assert.equal(step(4, 12), 4);
+    assert.equal(step(8, 16), 4);
+    assert.equal(step(8, 16), 4);
+    assert.equal(step(8, 18), 8);
+    assert.equal(step(4, 38), 8);
+    assert.equal(step(8, 39), 8);
+    assert.equal(step(4, 42), 8);
+    assert.equal(step(2, 42.25), 2);
+    assert.equal(step(1, 42.5), 1);
+    assert.equal(step(16, 43), 1);
+    assert.equal(step(8, 43, 'b'), 8);
+    assert.equal(step(4, 2, 'b'), 4);
+    assert.equal(step(null, 2.25, 'b'), undefined);
+    assert.equal(step(16, 2.5, 'b'), 16);
+  }],
+  ['recap is readable before acceleration even if the observed team is gone', () => {
+    const rows = project([clash, kill]);
+    const decision = matchSec => chooseObserverPace({ rows, matchSec, living: [] });
+    assert.equal(decision(5).speed, 1);
+    assert.equal(decision(8).speed, 4);
+    assert.deepEqual(decision(11), { speed: 4, reason: '교전 결과' });
+    assert.equal(decision(14.75).speed, 4);
+    assert.equal(decision(15.25).speed, 16);
+    assert.equal(pace([clash, kill, event('team_engagement', 12)], 12), 2);
+  }],
+  ['the last two teams get 1x without switching away from an eliminated team', () => {
+    const events = [clash, event('battle', 7, { a: 'A', b: 'B' }),
+      event('team_engagement', 10, { teams: [['C'], ['D']] }), event('battle', 15, { a: 'D', b: 'C' })];
+    assert.deepEqual(finalFightCues(events, [['A'], ['C'], ['D']]), []);
+    const finalFights = finalFightCues(events, [['C'], ['D']]);
+    assert.deepEqual(finalFights.map(row => row.sec), [10, 15]);
+    const view = { finalFights, living: [] };
+    assert.equal(pace([], 9, view), 16);
+    assert.equal(pace([], 10, view), 1);
+    assert.equal(pace([], 14, view), 16);
+    assert.equal(pace([], 16, view), 1);
+    assert.equal(pace([], 19, view), 16);
+  }],
+  ['final approach uses the two live teams, not the watcher, and never crosses maps or rifts', () => {
+    const edges = [['숲', '호텔']];
+    const contact = (b, a = lead, day = 2) => finalContact([{ members: [a] }, { members: [b] }], edges, day, 'morning');
+    const far = { ...other, zoneId: '부두' };
+    const adjacent = { ...other, zoneId: '호텔' };
+    assert.equal(contact(far), null);
+    assert.equal(contact(other, lead, 1), null);
+    assert.equal(contact({ ...other, hp: 0 }), null);
+    assert.equal(contact({ ...other, mapId: 'elsewhere' }), null);
+    assert.equal(contact({ ...other, _combatSpaceId: 'dimension_rift:r' }), null);
+    assert.equal(contact(adjacent), 'nearby');
+    assert.equal(contact(lead, adjacent), 'nearby');
+    assert.equal(contact({ ...other, _spatial: { ...other._spatial, x: 24, y: 24 } }), 'nearby');
+    assert.equal(contact(other), 'visible');
+    assert.equal(pace([], 10, { living: [], finalProximity: contact(adjacent) }), 2);
+    assert.equal(pace([], 10, { living: [], finalProximity: contact(other) }), 1);
+    const finalFights = finalFightCues([event('chase', 12, { who: 'C', chaserId: 'D' })], [['C'], ['D']]);
+    assert.equal(pace([], 12, { living: [], finalFights }), 1);
   }],
   ['timeline ignores future, unrelated and malformed events', () => {
     const events = [kill, event('death', 3, { who: 'C' }), event('revive', null), event('craft', 3)];

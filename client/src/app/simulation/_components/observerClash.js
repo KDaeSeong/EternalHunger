@@ -2,7 +2,7 @@ import { formatClock } from '../_lib/simulationFormattingRuntime.js';
 
 // These are observer segments, not match victories. Group local exchanges only
 // after six game seconds without another strike. Never inspect a future row.
-const quietSeconds = 6;
+export const CLASH_QUIET_SECONDS = 6;
 const resultKinds = new Set(['battle', 'elimination', 'dimension_rift_defeat']);
 
 function participants(event) {
@@ -26,7 +26,7 @@ export function describeLastClash({ rows, members, matchSec, isGameOver, zoneNam
   for (let i = rows.length - 1; i >= 0; i--) {
     const { event, sec } = rows[i];
     if (sec > matchSec) continue;
-    if (first ? first.sec - sec > quietSeconds : !isGameOver && matchSec - sec > 45) break;
+    if (first ? first.sec - sec > CLASH_QUIET_SECONDS : !isGameOver && matchSec - sec > 45) break;
     if (event.kind === 'gain' && event.source === 'pvp' && watched(event.who) && event.qty > 0 && Number.isFinite(event.qty)) {
       loot.push({ event, sec });
       continue;
@@ -34,7 +34,7 @@ export function describeLastClash({ rows, members, matchSec, isGameOver, zoneNam
     if (!resultKinds.has(event.kind) || !event.zoneId) continue;
     const [attacker, target] = participants(event);
     if (!attacker || !target || watched(attacker) === watched(target)) continue;
-    if (!last && !isGameOver && matchSec - sec < quietSeconds) return null;
+    if (!last && !isGameOver && matchSec - sec < CLASH_QUIET_SECONDS) return null;
     if (last && last.event.zoneId !== event.zoneId) continue;
     first = rows[i];
     last ||= first;

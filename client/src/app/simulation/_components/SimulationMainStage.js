@@ -2,12 +2,12 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { buildTeamObserverEventWindow, buildTeamObserverModel } from '../_lib/teamObserverRuntime';
-import { chooseObserverPace, orderObserverCues } from './observerPace.js';
+import { chooseObserverPace, finalFightCues, orderObserverCues, stabilizeObserverPace } from './observerPace.js';
 import { createTeamObserverEventProjection } from './teamObserverEventProjection';
 import { measureObserverWork } from '../_lib/observerWorkMeasurementRuntime';
 import { buildObserverRoster, buildObserverObjectives } from '../_lib/teamObserverRuntime';
 import { describeLastClash } from './observerClash.js';
-import { observeContact } from './observerContact.js';
+import { finalContact, observeContact } from './observerContact.js';
 import { describeObserverGoal } from './observerBrief.js';
 import SimulationObserverBrief from './SimulationObserverBrief';
 import SimulationTeamObserverPanel from './SimulationTeamObserverPanel';
@@ -119,7 +119,8 @@ export default function SimulationMainStage({
   zonePos,
 }) {
   const [observedTeamId, setObservedTeamId] = useState('');
-  const [adaptive, setAdaptive] = useState(false);
+  const [adaptive, setAdaptive] = useState(true);
+  const paceHistory = useRef(null);
   const [observerTab, setObserverTab] = useState('team');
   const observerId = useId();
   const observerTabsRef = useRef({});
@@ -158,14 +159,29 @@ export default function SimulationMainStage({
   const contact = useMemo(() => isGameOver ? null : observeContact({
     living, survivors, day, phase, settings, ruleset, zoneName: getZoneName,
   }), [isGameOver, living, survivors, day, phase, settings, ruleset, getZoneName]);
-  const pace = adaptive && !isGameOver ? chooseObserverPace({
-    rows: cues, matchSec, endgame: spawnState?.endgame, living, contact,
+  const { finalProximity, finalistKey } = useMemo(() => {
+    if (!adaptive || isGameOver || aliveTeamCount !== 2) return {};
+    const finalists = roster.teams.filter(team => team.alive);
+    return {
+      finalProximity: finalContact(finalists, zoneEdges, day, phase),
+      finalistKey: JSON.stringify(finalists.map(team => team.members.map(getObserverActorId).sort())),
+    };
+  }, [adaptive, isGameOver, aliveTeamCount, roster.teams, zoneEdges, day, phase]);
+  const finalFights = useMemo(() => finalistKey ? finalFightCues(runEvents, JSON.parse(finalistKey)) : [],
+    [finalistKey, runEvents]);
+  const target = adaptive && !isGameOver ? chooseObserverPace({
+    rows: cues, matchSec, endgame: spawnState?.endgame, living, contact, finalFights, finalProximity,
   }) : null;
-  const nextSpeed = pace?.speed;
+  const requested = target?.speed;
+  const watchedId = roster.team?.id;
   useEffect(() => {
-    if (nextSpeed && nextSpeed !== autoSpeed) updateAutoSpeed?.(nextSpeed);
-  }, [nextSpeed, autoSpeed, updateAutoSpeed]);
+    const current = stabilizeObserverPace(paceHistory.current, requested, matchSec, watchedId);
+    paceHistory.current = current;
+    if (current && current.speed !== autoSpeed) updateAutoSpeed?.(current.speed);
+  }, [requested, matchSec, watchedId, autoSpeed, updateAutoSpeed]);
+  const pace = target && (autoSpeed === requested ? target : { speed: autoSpeed, reason: '배속 유지' });
   const changeSpeed = (value) => {
+    paceHistory.current = null;
     setAdaptive(value === 'auto');
     if (value !== 'auto') updateAutoSpeed?.(value);
   };
@@ -402,7 +418,7 @@ export default function SimulationMainStage({
         onToggleAutoPlay={() => setAutoPlay((v) => !v)}
         autoDisabled={Boolean(mapPreparation) || loading || isGameOver || startBlocked}
         autoSpeed={autoSpeed}
-        adaptiveReason={pace?.reason}
+        adaptiveReason={adaptive ? pace?.reason || '경기 종료' : undefined}
         onAutoSpeedChange={changeSpeed}
         speedDisabled={Boolean(mapPreparation) || loading || isGameOver}
       />
