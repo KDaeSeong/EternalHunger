@@ -17,7 +17,7 @@ function checkSlot(row, gameSlug, slotKey, version, id) {
 
 // Only adopt a revision after its payload has passed the game's checks and
 // the same editor has accepted it. Reading a stale reply is not a restore.
-async function readQuickSave({ gameSlug, slotKey, version }, canApply, applySave, missing) {
+async function readQuickSave({ gameSlug, slotKey, version, prepareLoad }, canApply, applySave, missing) {
   const list = await apiGet('/game-saves?gameSlug=' + gameSlug, { timeoutMs: 12000 });
   if (!canApply()) return;
   const slot = Array.isArray(list?.saves) && list.saves.find(row => row?.slotKey === slotKey);
@@ -27,13 +27,19 @@ async function readQuickSave({ gameSlug, slotKey, version }, canApply, applySave
   if (!canApply()) return;
   checkSlot(save, gameSlug, slotKey, version, slot.id);
   if (!isObject(save.payload)) throw new Error('저장 데이터가 올바르지 않습니다. 현재 진행을 유지합니다.');
+  if (prepareLoad) {
+    // Optional assets may take longer than the save request. Recheck the
+    // session and editor before publishing state or accepting its revision.
+    await prepareLoad(save.payload);
+    if (!canApply()) return;
+  }
   applySave(save.payload, save);
   acceptRevision?.();
 }
 
 export default function useGamePersistence({
   gameSlug, slotKey, version, token, state, showToast, publish, login, empty,
-  buildSave, onSaved, applySave, buildRecord, onRecorded, onStart,
+  buildSave, onSaved, prepareLoad, applySave, buildRecord, onRecorded, onStart,
 }) {
   const [busy, setBusy] = useState('');
   const request = useRef(null);
@@ -71,7 +77,7 @@ export default function useGamePersistence({
     setBusy(kind);
     try {
       if (kind === 'load') {
-        await readQuickSave({ gameSlug, slotKey, version }, canApply, applySave, () => publish(empty));
+        await readQuickSave({ gameSlug, slotKey, version, prepareLoad }, canApply, applySave, () => publish(empty));
       } else if (kind === 'save') {
         const savedAt = new Date().toISOString();
         const body = buildSave(savedAt);

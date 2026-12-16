@@ -81,7 +81,7 @@ export function taskPackRows(state) {
     label: pack.label,
     title: pack.title,
     version: pack.version,
-    taskCount: pack.tasks.length,
+    taskCount: pack.taskCount,
     rewardScore: pack.rewardScore,
     selected: pack.id === activePackId,
   }));

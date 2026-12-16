@@ -8,7 +8,7 @@ import { runPhaseWorldResolution } from './phaseWorldResolutionRuntime';
 import { runDimensionRiftPhase } from './phaseDimensionRiftRuntime';
 import { createPhaseActionTimeline } from './phaseActionTimelineRuntime';
 import { advanceSpatialMovement, syncSpatialPositions } from './combatSpatialRuntime.js';
-import { applyActorPhaseStatusTick } from './phaseActorStatusRuntime';
+import { applyActorPhaseStatusTick, createElapsedActorBoundary } from './phaseActorStatusRuntime';
 import { runDetonationTickPhase } from './phaseDetonationTickRuntime';
 import { advanceEndgamePressure } from './suddenDeathRuntime';
 import { getMatchEndState } from './matchEndRuntime';
@@ -360,12 +360,14 @@ function* simulationPhaseSteps({
     observeWorldStep('world_step_before', step);
     return step;
   };
+  const elapsedActors = createElapsedActorBoundary();
   const timeline = createPhaseActionTimeline({
     durationSec: phaseDurationSec,
     // Observe individual deadlines on the same one-second world clock. The
     // pipeline skips recipe/team planning when every field actor is held.
     intervalSec: 1,
     onGrowthSteps: function* (offset) {
+      elapsedActors.clear();
       timelineActionSec = Math.round((phaseStartSec + offset) * 1e6) / 1e6;
       const observedStep = beginObservedWorldStep('growth', timelineActionSec, timelineActionSec);
       // Admission/closure and damaged saved memberships are boundaries at this
@@ -394,7 +396,7 @@ function* simulationPhaseSteps({
       for (const actor of liveMap.values()) {
         if (Number(actor.hp) <= 0 || timelineDeadIds.includes(actor._id)) continue;
         const result = applyActorPhaseStatusTick({
-          state: { actor, elapsedSec, startSec: phaseStartSec + offset, canReviveThisMatch, phaseIdxNow, reviveCutoffIdx },
+          state: { actor, elapsedActors, elapsedSec, startSec: phaseStartSec + offset, canReviveThisMatch, phaseIdxNow, reviveCutoffIdx },
           actions: { addLog, emitDeathRunEventOnce, setDeathMetadata, emitRunEvent, atNow },
         });
         (result.died ? statusDeaths : statusActors).push(result.actor);
@@ -412,6 +414,7 @@ function* simulationPhaseSteps({
         },
         actions: { addLog, atNow, emitDeathRunEventOnce, getZoneName, setDeathMetadata },
       });
+      elapsedActors.accept(detonation.updatedSurvivors);
       commitTimelineActors(detonation.updatedSurvivors, [...statusDeaths, ...detonation.newlyDead]);
       // Resolve the elapsed interval with its existing zones, then announce the
       // boundary change before movement/growth at that exact same second.

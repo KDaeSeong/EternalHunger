@@ -145,6 +145,8 @@ test('SI career counts a project once and keeps its grade when a new project sta
   }
   assert.equal(unpacked.projectEvaluations.length, 0);
   assert.equal(unpacked.archivedProjectGrades.FAIL, 1);
+  const { prepareTaskPack } = await game('si-coding-sim/_lib/siCodingTaskPacks.js');
+  await prepareTaskPack(engine.TASK_PACKS[1].id);
   const packSwitch = engine.selectTaskPackAction(restored, engine.TASK_PACKS[1].id);
   assert.equal(engine.playerProfileSummary(packSwitch).career.failProjects, 1);
 });

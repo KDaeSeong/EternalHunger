@@ -2,7 +2,7 @@
 // local production build only. Never attach to an existing browser profile.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -11,9 +11,17 @@ import { gzipSync } from 'node:zlib';
 
 const args = process.argv.slice(2);
 const routeCheck = args.length === 1 && args[0] === '--routes';
-const speeds = args.length === 1 && /^--watch=(?:1|8|32)(?:,(?:1|8|32)){0,8}$/.test(args[0])
-  ? args[0].slice(8).split(',').map(Number) : [];
-assert.ok(routeCheck || speeds.length, 'Use --routes or --watch=32,32,32,8');
+const layoutCheck = args.length === 1 && args[0] === '--layout';
+const packsCheck = args.length === 1 && args[0] === '--packs';
+// Exploratory runs support every playback speed. The performance report
+// still requires exactly three runs each at 1x, 8x and 32x, in that order.
+const request = args.length === 1 && /^--(watch|retention)=(.+)$/.exec(args[0]);
+const retention = request?.[1] === 'retention';
+const requested = request ? request[2].split(',') : [];
+const speeds = requested.length <= 9 && requested.every(value => ['1', '2', '4', '8', '16', '32'].includes(value))
+  ? requested.map(Number) : [];
+assert.ok(routeCheck || layoutCheck || packsCheck || speeds.length, 'Use --routes, --layout, --packs, --watch=32,8 or --retention=8,8,8');
+assert.ok(!retention || !process.env.EH_OBSERVER_RESULT_DIR, 'Retention checks cannot export performance reports');
 const client = fileURLToPath(new URL('../', import.meta.url));
 const dist = path.resolve(client, process.env.EH_NEXT_DIST_DIR || '.next');
 const build = readFileSync(path.join(dist, 'BUILD_ID'), 'utf8').trim();
@@ -97,7 +105,35 @@ async function initialAssets(browser, origin) {
   }
 }
 
+async function measureRetention(page, read, timeOrigin, checkpoint) {
+  const session = await page.context().newCDPSession(page);
+  try {
+    await session.send('HeapProfiler.collectGarbage');
+    await page.waitForTimeout(1600);
+    const settled = await read();
+    const lifetime = await page.getByTestId('observer-memory-lifetime-result')
+      .evaluate(el => JSON.parse(el.textContent));
+    assert.equal(lifetime.supported, true);
+    assert.equal(settled.timeOrigin, timeOrigin);
+    const closed = lifetime.owners.filter(owner => owner.closed);
+    const targets = closed.flatMap(owner => owner.targets);
+    assert.ok(targets.length, 'Expected roots of previous sessions');
+    const pending = targets.filter(target => target.state !== 'collected');
+    const { usedSize, backingStorageSize } = await session.send('Runtime.getHeapUsage');
+    const { documents, nodes, jsEventListeners } = await session.send('Memory.getDOMCounters');
+    console.log(JSON.stringify({ afterCollection: true, checkpoint, heap: settled.heap, usedSize,
+      backingStorageSize, documents, nodes, jsEventListeners,
+      elements: settled.elements, closed: closed.length, open: lifetime.owners.length - closed.length,
+      evicted: lifetime.evictedOwners, targets: targets.length, collected: targets.length - pending.length,
+      pendingNames: [...new Set(pending.map(target => target.name))] }));
+  } finally {
+    await session.detach();
+  }
+}
+
 async function watch(browser, origin) {
+  const reportDir = process.env.EH_OBSERVER_RESULT_DIR;
+  if (reportDir) mkdirSync(reportDir, { recursive: true });
   const { page, check } = await open(browser, origin, watchRoute);
   const ready = page.getByRole('button', { name: '평가 시작', exact: true }).first();
   const replay = page.getByRole('button', { name: '동일 조건으로 재경기', exact: true }).first();
@@ -107,8 +143,15 @@ async function watch(browser, origin) {
     timeOrigin: performance.timeOrigin, visibility: document.visibilityState,
   }));
   // Establish one replay using the product's local guest flow. Keep this
-  // document, browser storage and normal garbage collection for all repeats.
-  const initial = await read();
+  // document and browser storage. Only retention diagnostics force a
+  // collection between replays and they never export performance reports.
+  const { inspectObserver } = await import('./lib/verify-game-browser.mjs');
+  const checkInitial = async () => {
+    const layout = await inspectObserver(page);
+    assert.deepEqual(layout.failures, [], JSON.stringify(layout));
+    return layout;
+  };
+  const initial = { ...await read(), layout: await checkInitial() };
   await speedControl.selectOption('32');
   await ready.click();
   await replay.waitFor({ state: 'visible', timeout: 240000 });
@@ -116,13 +159,13 @@ async function watch(browser, origin) {
   await ready.waitFor();
   console.log(JSON.stringify({ initial, warmupComplete: true }));
   let id;
+  if (retention) await measureRetention(page, read, initial.timeOrigin, 'warmup');
   for (const [index, speed] of speeds.entries()) {
-    const label = 'headless-' + speed + '-' + (index + 1);
+    const label = (retention ? 'retention-' : 'headless-') + speed + '-' + (index + 1);
     await speedControl.selectOption(String(speed));
     await page.getByTestId('observer-performance-label').fill(label);
     await page.waitForTimeout(450);
-    await page.locator('[data-observer-map-viewport]').first().evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-    await page.waitForTimeout(450);
+    const layout = await checkInitial();
     const before = await read();
     assert.equal(before.timeOrigin, initial.timeOrigin);
     assert.equal(before.visibility, 'visible');
@@ -137,7 +180,12 @@ async function watch(browser, origin) {
       } catch { return false; }
     }, label, { timeout: 30000 });
     const result = await page.getByTestId('observer-performance-result').evaluate(el => JSON.parse(el.textContent));
+    // Persist each completed diagnostic before checking its gates. A failed
+    // run stays inspectable and a retry cannot silently overwrite it.
+    if (reportDir) writeFileSync(path.join(reportDir, label + '.json'), JSON.stringify(result) + '\n', { flag: 'wx' });
     const { initial: start, final: end } = result.context;
+    const activeMs = result.context.activeEndOffsetMs - result.context.activeStartOffsetMs;
+    assert.ok(Number.isFinite(activeMs) && activeMs > 0 && activeMs <= result.elapsedMs);
     id ??= start.replayId;
     assert.ok(id && start.replayMode && end.replayMode);
     assert.equal(start.replayId, id);
@@ -149,6 +197,8 @@ async function watch(browser, origin) {
     assert.equal(result.context.pauses, 0);
     assert.equal(result.boundary.stopReason, 'replay-complete');
     assert.ok(end.isGameOver && end.comparisonMatched && end.comparedEvents > 0);
+    assert.equal(result.mapCoverage.fullyDisplayedThroughout, true, JSON.stringify(result.mapCoverage.firstFailure));
+    assert.equal(await page.evaluate(() => window.scrollY), 0, 'A measured replay scrolled the document');
     assert.equal(result.visibility.durationMs.hidden, 0);
     assert.equal(result.visibility.durationMs.unknown, 0);
     check();
@@ -157,38 +207,18 @@ async function watch(browser, origin) {
     await page.waitForTimeout(2000);
     const reset = await read();
     assert.equal(reset.timeOrigin, initial.timeOrigin);
-    console.log(JSON.stringify({ label, version: result.engineVersion, seed: end.seed,
+    console.log(JSON.stringify({ label, layout, version: result.engineVersion, seed: end.seed,
       events: end.comparedEvents, matched: end.comparisonMatched, matchSec: end.matchSec,
-      elapsedMs: result.elapsedMs, effectiveSpeed: end.matchSec * 1000 / result.elapsedMs,
+      elapsedMs: result.elapsedMs, activeMs, effectiveSpeed: end.matchSec * 1000 / activeMs,
       raf: result.raf.intervalMs, longTasks: result.longTasks.count, longestMs: result.longTasks.maxMs,
       heapBefore: before.heap, heapEnd: result.memory?.usedBytes ?? result.heap?.usedBytes ?? null,
       heapReset: reset.heap, elementsReset: reset.elements,
       map: { full: result.mapCoverage.fullyDisplayedThroughout, samples: result.mapCoverage.samples,
         clipped: result.mapCoverage.clippedSamples, missing: result.mapCoverage.missingSamples,
         firstFailure: result.mapCoverage.firstFailure?.reason ?? null } }));
+    if (retention) await measureRetention(page, read, initial.timeOrigin, label);
   }
-  // Collect only after the last measured replay. Inspect weak references in
-  // the product's existing diagnostics without retaining any game objects.
-  const session = await page.context().newCDPSession(page);
-  try {
-    await session.send('HeapProfiler.collectGarbage');
-    await page.waitForTimeout(1600);
-    const settled = await read();
-    const lifetime = await page.getByTestId('observer-memory-lifetime-result')
-      .evaluate(el => JSON.parse(el.textContent));
-    assert.equal(lifetime.supported, true);
-    assert.equal(settled.timeOrigin, initial.timeOrigin);
-    const closed = lifetime.owners.filter(owner => owner.closed);
-    const targets = closed.flatMap(owner => owner.targets);
-    assert.ok(targets.length, 'Expected roots of previous sessions');
-    const pending = targets.filter(target => target.state !== 'collected');
-    console.log(JSON.stringify({ afterCollection: true, heap: settled.heap,
-      elements: settled.elements, closed: closed.length, open: lifetime.owners.length - closed.length,
-      evicted: lifetime.evictedOwners, targets: targets.length, collected: targets.length - pending.length,
-      pendingNames: [...new Set(pending.map(target => target.name))] }));
-  } finally {
-    await session.detach();
-  }
+  if (!retention) await measureRetention(page, read, initial.timeOrigin, 'end');
   check();
 }
 
@@ -203,7 +233,16 @@ try {
       '--mute-audio', '--enable-precise-memory-info'] });
   console.log(JSON.stringify({ build, headless: true, browser: browser.version() }));
   if (routeCheck) await initialAssets(browser, origin);
-  else await watch(browser, origin);
+  else if (layoutCheck || packsCheck) {
+    const { checkObserverLayout, checkTaskPackLoading } = await import('./lib/verify-game-browser.mjs');
+    if (layoutCheck) await checkObserverLayout(browser, origin, open, watchRoute);
+    else await checkTaskPackLoading(browser, origin, open);
+  } else await watch(browser, origin);
+} catch (error) {
+  // Next installs exception handlers. A failing local assertion must still
+  // return a nonzero exit status to a parent process.
+  process.exitCode = 1;
+  console.error(error);
 } finally {
   await browser?.close();
   if (server.listening) {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { prepareSavedTaskPack } from '../_lib/siCodingTaskPacks';
 import { useStateGamePersistence } from '../../_hooks/useGamePersistence';
 import {
   GAME_SLUG,
@@ -29,7 +30,7 @@ export default function useSiCodingSimPersistence({
   const { busy, saveRun, loadRun, recordRun } = useStateGamePersistence({
     gameSlug: GAME_SLUG, slotKey: QUICK_SAVE_SLOT, version: SAVE_VERSION,
     state, token, showToast, summaryForState, normalizeState, getPlayTimeSec,
-    publish: publishMessage,
+    publish: publishMessage, prepareLoad: prepareSavedTaskPack,
     login: {
       save: '로그인하면 SI Coding Sim 진행 상태를 저장할 수 있습니다.',
       load: '로그인하면 저장된 SI Coding Sim 진행 상태를 불러올 수 있습니다.',

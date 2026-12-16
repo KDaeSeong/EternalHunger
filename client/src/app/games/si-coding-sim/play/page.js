@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { prepareTaskPack } from '../_lib/siCodingTaskPacks';
 import { useToast } from '../../../../components/ToastProvider';
 import { useAuthToken, useHydrated } from '../../../../utils/client-auth';
 import GameAdvisorPanel from '../../_components/GameAdvisorPanel';
@@ -45,6 +46,9 @@ export default function SiCodingSimPlayPage() {
   const playGameSfx = useGameSfx({ theme: 'coding' });
   const [state, setState] = useState(() => createNewState());
   const stateRef = useRef(state);
+  const packRequest = useRef(null);
+  const [pendingPack, setPendingPack] = useState('');
+  useEffect(() => () => { packRequest.current = null; }, []);
   const [selectedFileId, setSelectedFileId] = useState('');
   const [taskFilters, setTaskFilters] = useState({
     query: '',
@@ -219,6 +223,10 @@ export default function SiCodingSimPlayPage() {
   });
 
   const runPersistenceAction = (handler) => {
+    if (handler === loadRun) {
+      packRequest.current = null;
+      setPendingPack('');
+    }
     setResultImpacts([]);
     void handler();
   };
@@ -250,10 +258,30 @@ export default function SiCodingSimPlayPage() {
     scrollToPanel(panel);
   };
 
-  const selectTaskPack = (packId) => {
-    setSelectedFileId('');
-    applyCodingState((current) => selectTaskPackAction(current, packId));
-    scrollToPanel('code');
+  const selectTaskPack = async (packId) => {
+    if (busy === 'load') return;
+    const request = { state: stateRef.current };
+    packRequest.current = request;
+    setPendingPack(packId);
+    try {
+      await prepareTaskPack(packId);
+      if (packRequest.current !== request) return;
+      if (request.state !== stateRef.current) {
+        setMessage('과제팩을 불러오는 동안 진행이 변경되어 현재 작업을 유지했습니다.');
+        return;
+      }
+      setMessage('');
+      setSelectedFileId('');
+      applyCodingState((current) => selectTaskPackAction(current, packId));
+      scrollToPanel('code');
+    } catch (error) {
+      if (packRequest.current === request) setMessage(error.message);
+    } finally {
+      if (packRequest.current === request) {
+        packRequest.current = null;
+        setPendingPack('');
+      }
+    }
   };
 
   const startSelectedSeed = () => {
@@ -309,6 +337,7 @@ export default function SiCodingSimPlayPage() {
   ];
 
   const messages = [
+    pendingPack ? { key: 'pack-loading', text: (packRows.find((pack) => pack.id === pendingPack)?.label || '') + ' 과제팩을 불러오는 중입니다.' } : null,
     message ? { key: 'message', text: message } : null,
     !token && hydrated ? { key: 'auth', text: '로그인하지 않아도 플레이는 가능하지만 저장, 불러오기, 전적 기록은 로그인 후 사용할 수 있습니다.' } : null,
     state.resources.stamina <= 15 || state.resources.mentality <= 15

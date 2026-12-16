@@ -141,6 +141,40 @@ check('completion normalizes the owned actual journal once and the mutable expec
   assert.equal(serializations, 2, 'Completion must not normalize its private, just-captured actual journal again.');
 });
 
+check('identical journals do not materialize either event array, changed key order still compares semantically', () => {
+  const events = Array.from({ length: 2048 }, (_, index) => ({
+    ts: index, kind: 'movement', payload: { hp: 12, index, ts: 11 },
+  }));
+  const input = { events, finalFrame: { survivors: [] }, random: { state: 4 }, ending: { outcome: 'last_team' } };
+  const expected = captureSimulationReplayResult(input);
+  const parse = JSON.parse;
+  let reparsed = 0;
+  JSON.parse = function (text, ...args) {
+    const parsed = parse.call(JSON, text, ...args);
+    if (Array.isArray(parsed) && parsed.length === events.length && parsed[0]?.kind === 'movement') reparsed += 1;
+    return parsed;
+  };
+  try {
+    const result = captureAndCompareSimulationReplay(expected, input);
+    assert.equal(result.matched, true);
+    assert.equal(result.expectedEvents, events.length);
+    assert.equal(result.actualEvents, events.length);
+    assert.equal(reparsed, 0, 'Equal serialized journals should not allocate 2 full parsed event arrays');
+  } finally {
+    JSON.parse = parse;
+  }
+  events[0] = { payload: { index: 0, ts: 11, hp: 12 }, ts: 1234, kind: 'movement' };
+  assert.equal(captureAndCompareSimulationReplay(expected, input).matched, true);
+  events[1023].payload.ts += 1;
+  assert.equal(captureAndCompareSimulationReplay(expected, input).firstDifference, 1023);
+  events[1023].payload.ts -= 1;
+  events.pop();
+  const shorter = captureAndCompareSimulationReplay(expected, input);
+  assert.equal(shorter.firstDifference, 2047);
+  assert.equal(shorter.actualEvents, 2047);
+  assert.equal(shorter.expectedEvents, 2048);
+});
+
 check('private completion capture retains JSON equivalence, ownership and first differences', () => {
   const values = [null, false, 0, -0, NaN, Infinity, undefined, { missing: undefined }, {},
     [undefined], new Date('2026-01-01T00:00:00Z'), JSON.parse('{"__proto__":{"hp":1},"constructor":2}')];
@@ -196,7 +230,7 @@ check('the product completion path uses one synchronous owned capture and keeps 
   const runtime = readFileSync(new URL('../src/app/simulation/_lib/simulationReplayRuntime.js', import.meta.url), 'utf8');
   assert.match(source, /measureObserverWork\('replay\.captureResult', \(\) => captureSimulationReplayResult/);
   assert.match(source, /captureAndCompareSimulationReplay\(replayRecord, resultInput\)/);
-  assert.match(runtime, /measureObserverWork\('replay\.captureResult', \(\) => captureSimulationReplayResult/);
+  assert.match(runtime, /measureObserverWork\('replay\.captureResult', \(\) => \(\{\s*events: serializeRunEvents\(input\.events\), \.\.\.captureReplayState\(input\)/);
   assert.match(runtime, /measureObserverWork\('replay\.compareResult', \(\) => compareNormalizedReplayResults/);
   assert.doesNotMatch(source, /events:\s*semanticRunEvents\(events\)/);
 });

@@ -166,15 +166,25 @@ export function prepareSimulationRunInput(input) {
   } };
 }
 
-export function semanticRunEvents(events) {
-  return cloneReplayData((events || []).map(({ ts, ...event }) => event));
+// JSON is the replay format. Once the top-level wall-clock timestamp has
+// been removed, identical JSON already proves equality. Keep the string
+// private and only build event objects for storage or a detailed comparison.
+function serializeRunEvents(events) {
+  const rows = (events || []).map(({ ts, ...event }) => event);
+  return { json: JSON.stringify(rows), count: rows.length };
 }
 
-// Own the journal once. semanticRunEvents already returns detached JSON data;
-// serializing that same journal again only duplicates work and allocations.
-// Capture remains synchronous, before finishGame can start persistence/return.
-export function captureSimulationReplayResult({ events, finalFrame, random, ending }) {
-  return { events: semanticRunEvents(events), ...cloneReplayData({ finalFrame, random, summary: { ending } }) };
+export function semanticRunEvents(events) {
+  return JSON.parse(serializeRunEvents(events).json);
+}
+
+function captureReplayState({ finalFrame, random, ending }) {
+  return cloneReplayData({ finalFrame, random, summary: { ending } });
+}
+
+// Persistence still needs detached data synchronously before finishGame returns.
+export function captureSimulationReplayResult(input) {
+  return { events: semanticRunEvents(input.events), ...captureReplayState(input) };
 }
 
 function canonical(value) {
@@ -183,7 +193,7 @@ function canonical(value) {
   return JSON.stringify(value);
 }
 
-// Only used after semanticRunEvents has normalized values through JSON. In that
+// Only used after both journals have been normalized through JSON. In that
 // domain there are no undefined object values, sparse arrays, NaN or custom
 // prototypes. Compare directly without sorting keys/building strings for every
 // nested event object. Keep legacy canonical handling for non-journal fields.
@@ -202,8 +212,14 @@ function equalReplayJson(left, right) {
 
 function compareNormalizedReplayResults(expected, actual, left, right) {
   let firstDifference = -1;
-  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
-    if (!equalReplayJson(left[index], right[index])) { firstDifference = index; break; }
+  if (left.json !== right.json) {
+    // A different property order can change JSON without changing the event.
+    // Compare objects to locate the first real difference, including truncation.
+    const expectedRows = JSON.parse(left.json);
+    const actualRows = JSON.parse(right.json);
+    for (let index = 0; index < Math.max(left.count, right.count); index += 1) {
+      if (!equalReplayJson(expectedRows[index], actualRows[index])) { firstDifference = index; break; }
+    }
   }
   const sameFinalState = canonical(expected.finalFrame) === canonical(actual.finalFrame);
   const sameRandom = canonical(expected.random) === canonical(actual.random);
@@ -212,19 +228,20 @@ function compareNormalizedReplayResults(expected, actual, left, right) {
   const sameEnding = expectedHasEnding === actualHasEnding
     && (!expectedHasEnding || canonical(expected.summary.ending) === canonical(actual.summary.ending));
   return { matched: firstDifference === -1 && sameFinalState && sameRandom && sameEnding, firstDifference,
-    expectedEvents: left.length, actualEvents: right.length, sameFinalState, sameRandom, sameEnding };
+    expectedEvents: left.count, actualEvents: right.count, sameFinalState, sameRandom, sameEnding };
 }
 
 export function compareSimulationReplay(expected, actual) {
   return compareNormalizedReplayResults(expected, actual,
-    semanticRunEvents(expected.events), semanticRunEvents(actual.events));
+    serializeRunEvents(expected.events), serializeRunEvents(actual.events));
 }
 
-// The actual snapshot stays private between synchronous capture and comparison.
-// Unlike arbitrary caller-owned outcomes, its journal is already JSON-normalized
-// and cannot be edited by another consumer before the comparison reads it.
+// Capture once, before the caller can change the finished match. Never cache
+// the expected journal, which may be edited between comparisons.
 export function captureAndCompareSimulationReplay(expected, input) {
-  const actual = measureObserverWork('replay.captureResult', () => captureSimulationReplayResult(input));
+  const actual = measureObserverWork('replay.captureResult', () => ({
+    events: serializeRunEvents(input.events), ...captureReplayState(input),
+  }));
   return measureObserverWork('replay.compareResult', () => compareNormalizedReplayResults(expected, actual,
-    semanticRunEvents(expected.events), actual.events));
+    serializeRunEvents(expected.events), actual.events));
 }

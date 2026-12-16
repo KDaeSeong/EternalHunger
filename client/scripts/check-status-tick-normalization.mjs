@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const cycleUrl = new URL('../src/app/simulation/_lib/simulationPhaseCycleRuntime.js', import.meta.url).href;
 const admission = 'updatedSurvivors: statusActors, normalizedSurvivors: true, useDetonation, zoneGraph,';
+const elapsedAdmission = 'state: { actor, elapsedActors, elapsedSec,';
 const worker = process.argv.find(arg => arg.startsWith('--match-worker='))?.split('=')[1];
 const seed = process.argv.find(arg => arg.startsWith('--seed='))?.slice(7) || '1101';
 const digest = value => createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(value)).digest('hex');
@@ -18,7 +19,7 @@ if (worker) {
   let transformations = 0;
   if (worker === 'default-entry-control') {
     // A fresh counterfactual of the CURRENT cycle, not an old replay/output.
-    // Only the explicit ingress optimization is disabled in memory. All
+    // Disable both clock transfers in memory for the control run. All
     // production status, hazards, combat, recipes, event and frame code runs.
     registerHooks({ load(url, context, nextLoad) {
       const loaded = nextLoad(url, context);
@@ -26,7 +27,9 @@ if (worker) {
       const source = Buffer.from(loaded.source).toString('utf8');
       assert.equal(source.split(admission).length, 2);
       transformations++;
-      return { ...loaded, source: source.replace(admission, admission.replace('true', 'false')) };
+      assert.equal(source.split(elapsedAdmission).length, 2);
+      return { ...loaded, source: source.replace(admission, admission.replace('true', 'false'))
+        .replace(elapsedAdmission, 'state: { actor, elapsedSec,') };
     } });
   }
   const { createRandomIsolationInput, runRandomIsolationMatch } = await import('./lib/run-random-isolation-match.mjs');
@@ -41,7 +44,9 @@ if (worker) {
 }
 
 const { runDetonationTickPhase } = await import('../src/app/simulation/_lib/phaseDetonationTickRuntime.js');
-const { applyActorPhaseStatusTick } = await import('../src/app/simulation/_lib/phaseActorStatusRuntime.js');
+const { getAvailableDefaultKioskItems } = await import('../src/app/simulation/_lib/kioskGoalQuoteRuntime.js');
+const { lockPreparedLateGrowthCatalog } = await import('../src/app/simulation/_lib/lateGrowthTargetRuntime.js');
+const { applyActorPhaseStatusTick, createElapsedActorBoundary } = await import('../src/app/simulation/_lib/phaseActorStatusRuntime.js');
 const { normalizeRuntimeSurvivor } = await import('../src/app/simulation/_lib/survivorRuntime.js');
 const { setDeathMetadata } = await import('../src/app/simulation/_lib/phaseDeathRuntime.js');
 const { runPhaseWorldResolution } = await import('../src/app/simulation/_lib/phaseWorldResolutionRuntime.js');
@@ -93,6 +98,7 @@ function compare(rows, extra = {}) {
 check('the production cycle admits only actual status tick results; world resolution keeps the default path', () => {
   const source = readFileSync(fileURLToPath(cycleUrl), 'utf8');
   assert.equal(source.split(admission).length, 2);
+  assert.equal(source.split(elapsedAdmission).length, 2);
   assert.ok(source.indexOf('const result = applyActorPhaseStatusTick(') < source.indexOf(admission));
   const world = readFileSync(new URL('../src/app/simulation/_lib/phaseWorldResolutionRuntime.js', import.meta.url), 'utf8');
   assert.ok(!world.includes('normalizedSurvivors'));
@@ -109,6 +115,65 @@ check('actual status producers are value-idempotent at zero, fractional and whol
     compare([row], { useDetonation: false, phaseDurationSec: elapsedSec });
   }
 });
+check('only unchanged phase-owned actors can pass through an empty elapsed tick', () => {
+  const elapsedActors = createElapsedActorBoundary();
+  const row = statusActor(actor('clock', {
+    cooldowns: { weaponSkill: 3 }, skillState: { Q: { cooldownSec: 1 } },
+    inventory: [{ itemId: 'herb', qty: 3 }], routePlanZoneIds: ['north'],
+  }));
+  const run = (input, elapsedSec = 0.25) =>
+    applyActorPhaseStatusTick({ state: { actor: input, elapsedActors, elapsedSec, startSec: 3 } }).actor;
+  assert.notEqual(run(row).inventory, row.inventory);
+  elapsedActors.accept([row]);
+  row.aiTargetZoneId = null;
+  const transferred = run(row);
+  assert.deepEqual(transferred, statusActor(row, 0.25, 3));
+  assert.equal(transferred.inventory, row.inventory);
+  assert.notEqual(transferred, row);
+  transferred.cooldowns.weaponSkill--;
+  assert.equal(row.cooldowns.weaponSkill, 3);
+  assert.notEqual(run(row, 0).inventory, row.inventory);
+  const replaced = { ...row };
+  assert.notEqual(run(replaced).inventory, row.inventory);
+  for (const key of ['inventory', 'equipped', 'mastery', 'stats', 'zoneId', 'mapId', 'maxHp', 'uniqueResource']) {
+    const original = row[key];
+    row[key] = key === 'maxHp' ? 83 : typeof original === 'string' ? 'changed' : structuredClone(original) || {};
+    assert.equal(elapsedActors.canTransfer(row), false, key);
+    assert.deepEqual(run(row), statusActor(row, 0.25, 3), key);
+    row[key] = original;
+  }
+  for (const patch of [{ hp: 80.12345678 }, { hp: 150 }, { activeEffects: [{ name: '회복', recovery: 2, remainingDuration: 5 }] }]) {
+    const active = { ...row, ...patch };
+    elapsedActors.accept([active]);
+    const result = run(active);
+    assert.notEqual(result.inventory, active.inventory);
+    assert.deepEqual(result, statusActor(active, 0.25, 3));
+  }
+  assert.equal(elapsedActors.canTransfer(row), false);
+  elapsedActors.accept([row]);
+  elapsedActors.clear();
+  assert.notEqual(run(row).inventory, row.inventory);
+});
+
+check('kiosk membership is cached only for prepared run catalogues, never time, rules or caller-owned lists', () => {
+  const row = name => ({ _id: name, name, tags: [] });
+  const editing = Object.freeze([row('운석'), row('VF 혈액 샘플'), row('미스릴'), row('물')]);
+  const prepared = lockPreparedLateGrowthCatalog(structuredClone(editing));
+  const quote = (list, day, categories = {}) => getAvailableDefaultKioskItems(list, { kiosk: { categories } }, day, 'day');
+  const names = (list, ...args) => quote(list, ...args).map(item => item.name);
+  assert.deepEqual(names(prepared, 3), ['운석', '미스릴']);
+  assert.deepEqual(names(prepared, 4), ['운석', 'VF 혈액 샘플', '미스릴']);
+  assert.deepEqual(names(prepared, 4, { vf: false }), ['운석', '미스릴']);
+  assert.deepEqual(names(prepared, 4, { legendary: false }), ['VF 혈액 샘플']);
+  assert.deepEqual(names(prepared, 3, { legendary: false }), []);
+  quote(prepared, 4).splice(0);
+  assert.deepEqual(names(prepared, 4), names(editing, 4));
+  editing[0].name = '기타';
+  editing[2].tags.push('VF');
+  assert.deepEqual(names(editing, 3), []);
+  assert.deepEqual(names(prepared, 3), ['운석', '미스릴']);
+});
+
 check('shared cooldown and resource clocks use the interval-start effect age', () => {
   const before = actor('clock', { uniqueResource: { enabled: true, maxValue: 100, regenPerSec: 2 },
     uniqueResourceValue: 7, activeEffects: [{ name: 'rate', remainingDuration: 0.5, durationUnit: 'sec', cooldownRateBonus: 1 }],

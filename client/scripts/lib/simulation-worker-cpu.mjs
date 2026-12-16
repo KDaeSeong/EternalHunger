@@ -96,16 +96,26 @@ export function summarizeWorkerCpu(reports) {
   if (!reports[0].counts) return { cpuMs, wallMs, byPhase };
   const groups = {}, functions = {};
   let samples = 0;
-  for (const report of reports) {
+  const ranked = values => Object.entries(values).sort((a, b) => b[1] - a[1]).map(([key, ms]) => [key, Math.round(ms)]);
+  for (const [index, report] of reports.entries()) {
     const count = Object.values(report.counts).reduce((a, b) => a + b, 0);
     assert.ok(count > 0);
     samples += count;
     // CPU is measured on the worker thread. Samples estimate the breakdown
     // within each phase, excluding idle time and host-side frame hashing.
-    for (const [key, hits] of Object.entries(report.counts)) add(groups, key, hits * report.cpuMs / count);
-    for (const [key, hits] of Object.entries(report.functions)) add(functions, key, hits * report.cpuMs / count);
+    function estimate(hitsByName, totals) {
+      const phaseMs = {};
+      for (const [key, hits] of Object.entries(hitsByName)) {
+        const ms = hits * report.cpuMs / count;
+        add(totals, key, ms);
+        phaseMs[key] = ms;
+      }
+      return ranked(phaseMs);
+    }
+    byPhase[index].samples = count;
+    byPhase[index].stageMs = estimate(report.counts, groups);
+    byPhase[index].selfMs = estimate(report.functions, functions).slice(0, 12);
   }
   assert.ok(Math.abs(Object.values(groups).reduce((a, b) => a + b, 0) - cpuMs) < 0.01);
-  const ranked = values => Object.entries(values).sort((a, b) => b[1] - a[1]).map(([key, ms]) => [key, Math.round(ms)]);
-  return { cpuMs, wallMs, byPhase, samples, stages: ranked(groups), self: ranked(functions).slice(0, 20) };
+  return { cpuMs, wallMs, byPhase, samples, estimateUnit: 'ms', stages: ranked(groups), self: ranked(functions).slice(0, 20) };
 }

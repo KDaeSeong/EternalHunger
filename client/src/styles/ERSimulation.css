@@ -4683,8 +4683,8 @@ body:has(.simulation-page--observer) { overflow: visible; }
 .simulation-page.simulation-page--observer {
   --sim-shell-width: min(calc(100% - 16px), 1800px);
   height: 100dvh;
-  min-height: 0;
-  overflow: hidden;
+  min-height: 100dvh;
+  overflow: visible;
   background: #07131f !important;
 }
 .simulation-site-menu { position: absolute; top: 0; left: 8px; z-index: 60; width: min(300px, 42vw); color: #dcecf7; }
@@ -4694,10 +4694,10 @@ body:has(.simulation-page--observer) { overflow: visible; }
 .simulation-site-menu > .site-header { position: absolute; top: 100%; left: 0; width: calc(100vw - 32px); z-index: 1; }
 .simulation-page--observer > .sim-replay-toolbar { width: var(--sim-shell-width); margin: 0 auto 4px; box-sizing: border-box; min-height: 34px; padding: 3px 8px; border-radius: 6px; gap: 8px; font-size: 12px; }
 .simulation-page--observer > .sim-replay-toolbar button { padding: 5px 10px; }
-.simulation-page--observer > .simulation-container { width: var(--sim-shell-width); max-width: var(--sim-shell-width); padding: 0 0 6px; min-height: 0; }
+.simulation-page--observer > .simulation-container { width: var(--sim-shell-width); max-width: var(--sim-shell-width); padding: 0 0 6px; min-height: 0; flex: 1 0 0; overflow: visible; }
 .simulation-page--observer .simulation-container.modal-layout .game-screen {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto auto minmax(0, 1fr); gap: 5px; min-height: 0; height: 100%; padding: 8px;
-  overflow: hidden; scrollbar-gutter: auto; background: #102333 !important; border: 1px solid #345064; border-radius: 8px;
+  flex: 1 0 100%; overflow: visible; scrollbar-gutter: auto; background: #102333 !important; border: 1px solid #345064; border-radius: 8px;
 }
 .simulation-page--observer .screen-header { grid-row: 1; grid-column: 1; order: 0; flex: 0 0 auto; min-height: 38px; margin: 0; padding: 4px 8px; gap: 10px; border-radius: 6px; background: #0a1927; }
 .simulation-page--observer .screen-header h1 { margin: 0; font-size: 15px; white-space: nowrap; }
@@ -4784,43 +4784,91 @@ body:has(.simulation-page--observer [role="dialog"]) .game-utility-dock { visibi
 .simulation-page--observer .simulation-container.devtools-open { grid-template-columns: minmax(0, 1fr) 320px; }
 .simulation-page--observer .simulation-container.devtools-open .simulation-stage { grid-template-columns: minmax(0, 1fr) minmax(280px, .8fr); }
 
+/* Allocate the first screen to the real header, HUD and stage. The map
+   can still grow past very short screens, and the document remains scrollable. */
+.simulation-page--observer .control-panel:has(.sim-observer-performance) {
+  width: min(calc(100vw - 475px), 1300px);
+  align-content: center;
+}
+.simulation-page--observer .sim-observer-performance {
+  flex: 1 1 0;
+  padding: 2px 4px;
+  gap: 4px;
+  max-height: 72px;
+}
+.simulation-page--observer .sim-observer-performance input { width: 120px; }
+.simulation-page--observer .sim-observer-performance > p { font-size: 11px; }
+.simulation-page--observer .sim-observer-performance:has(details[open]) { max-height: 25dvh; }
 @media (min-width: 1000px) {
-  .simulation-page.simulation-page--observer { height: auto; min-height: 100dvh; overflow: visible; }
-  .simulation-page--observer > .simulation-container { flex: 1 0 auto; overflow: visible; }
   .simulation-page--observer .simulation-container.modal-layout .game-screen {
-    height: auto; overflow: visible;
     grid-template-rows: auto minmax(36px, auto) minmax(34px, auto) minmax(0, 1fr);
   }
   .simulation-page--observer .simulation-field-details,
   .simulation-page--observer .simulation-field-details--placeholder { min-height: 24px; box-sizing: border-box; }
   .simulation-page--observer .simulation-field-details > summary { min-height: 24px; box-sizing: border-box; }
   .simulation-page--observer .simulation-field-details--placeholder { display: block; padding: 3px 6px; }
-  .simulation-page--observer .simulation-stage { min-height: 680px; overflow: visible; }
-  .simulation-page--observer .simulation-battlefield-column > .battlefield-panel:not(.modal-open) { grid-template-rows: auto auto auto minmax(540px, 1fr) auto; }
-  .simulation-page--observer .simulation-side-column { position: sticky; top: 56px; align-self: start; height: clamp(320px, calc(100dvh - 88px), max(680px, calc(100dvh - 180px))); }
+  .simulation-page--observer .simulation-stage { grid-template-rows: minmax(464px, 1fr); overflow: visible; }
+  .simulation-page--observer .simulation-battlefield-column > .battlefield-panel:not(.modal-open) {
+    grid-template-rows: auto auto auto minmax(296px, 1fr) auto;
+  }
+  .simulation-page--observer .simulation-side-column { position: sticky; top: 56px; align-self: start; height: 100%; }
   .simulation-page--observer .control-panel { position: sticky; top: 0; }
 }
+/* On low desktop displays use the otherwise empty margins beside the island.
+   The inline canvas, expanded map and SVG keep the same coordinate transform. */
+@media (min-width: 1000px) and (max-height: 930px) {
+  .simulation-page--observer .simulation-battlefield-column > .battlefield-panel:not(.modal-open) {
+    grid-template-rows: auto minmax(304px, 1fr) auto;
+  }
+  .simulation-page--observer .battlefield-panel:not(.modal-open) > .minimap-team-legend,
+  .simulation-page--observer .battlefield-panel:not(.modal-open) > .minimap-status-row {
+    grid-row: 2; grid-column: 1 / -1;
+    display: flex; flex-flow: column nowrap; align-items: stretch; align-self: stretch; gap: 6px;
+    width: 88px; min-height: 0; margin: 0; overflow-y: auto;
+  }
+  .simulation-page--observer .battlefield-panel:not(.modal-open) > .minimap-team-legend { justify-self: start; }
+  .simulation-page--observer .battlefield-panel:not(.modal-open) > .minimap-status-row { justify-self: end; }
+  .simulation-page--observer .battlefield-panel:not(.modal-open) > .minimap-status-row > span { flex: 0 0 auto; padding-block: 6px; }
+  .simulation-page--observer .simulation-battlefield-column > .battlefield-panel:not(.modal-open) .minimap-canvas {
+    grid-row: 2; width: calc(100% - 190px); justify-self: center;
+  }
+  .simulation-page--observer .battlefield-panel:not(.modal-open) > .minimap-help { grid-row: 3; }
+}
+@media (min-width: 1000px) and (max-height: 850px) {
+  .simulation-page--observer .simulation-container.modal-layout .game-screen { grid-template-rows: auto 36px minmax(0, 1fr); }
+  .simulation-page--observer .simulation-observer-hud-slot { grid-row: 2; width: calc(50% - 3px); justify-self: start; }
+  .simulation-page--observer .simulation-observer-hud-slot--feedback { justify-self: end; }
+  .simulation-page--observer .simulation-stage { grid-row: 3; }
+}
 @media (max-width: 999px) {
-  .simulation-page.simulation-page--observer { height: auto; min-height: 100dvh; overflow: visible; }
-  .simulation-page--observer > .simulation-container { flex: 0 0 auto; overflow: visible; }
-  .simulation-page--observer .simulation-container.modal-layout .game-screen { display: flex; height: auto; overflow: visible; }
+  .simulation-page--observer .simulation-container.modal-layout .game-screen { display: flex; }
   .simulation-page--observer .simulation-observer-hud-slot--forbidden { --sim-hud-slot-size: 64px; }
   .simulation-page--observer .simulation-observer-hud-slot--feedback { --sim-hud-slot-size: 56px; }
-  .simulation-page--observer .simulation-stage { flex: 0 0 auto; grid-template-columns: minmax(0, 1fr); overflow: visible; }
-  .simulation-page--observer .simulation-battlefield-column > .battlefield-panel:not(.modal-open) { flex: 0 0 auto; height: clamp(540px, 80dvh, 760px); }
+  .simulation-page--observer .simulation-stage { display: flex; flex-direction: column; flex: 1 0 0; overflow: visible; }
+  .simulation-page--observer .simulation-battlefield-column { flex: 0 0 100%; min-height: 348px; }
+  .simulation-page--observer .simulation-battlefield-column > .battlefield-panel:not(.modal-open) {
+    grid-template-rows: auto auto auto minmax(186px, 1fr) auto;
+  }
   .simulation-page--observer .simulation-side-column { flex: 0 0 auto; height: 560px; min-height: 0; }
   .simulation-page--observer .control-panel { position: sticky; top: 0; }
+  .simulation-page--observer .control-panel:has(.sim-observer-performance) { width: 100%; }
+  .simulation-page--observer .sim-observer-performance { flex: 1 1 310px; max-height: 70px; }
   .simulation-view-menu-body { left: 0; right: auto; width: min(320px, calc(100vw - 50px)); }
   .simulation-page--observer .simulation-container.devtools-open { display: flex; }
-  .simulation-page--observer .simulation-container.devtools-open .simulation-stage { grid-template-columns: minmax(0, 1fr); }
+  .simulation-page--observer .screen-header { display: flex; flex-flow: row wrap; gap: 4px; justify-content: space-between; }
+  .simulation-page--observer .screen-header h1 { width: auto; flex: 0 1 auto; min-width: 0; }
+  .simulation-page--observer .screen-header-right { min-width: 0; }
+}
+@media (max-width: 760px) and (max-height: 790px) {
+  .simulation-page--observer .sim-observer-performance { max-height: 46px; }
 }
 @media (max-width: 760px) {
   .simulation-site-menu > summary span { display: none; }
   .simulation-site-menu { width: 150px; }
-  .simulation-page--observer .screen-header { flex-wrap: wrap; }
+  .simulation-page--observer .screen-header h1 { font-size: 13px; }
   .simulation-page--observer .screen-header .simulation-mobile-logo { display: none; }
   .simulation-page--observer .screen-header-right { display: flex; flex: 0 1 auto; width: auto; justify-content: flex-start; }
-  .simulation-page--observer .screen-header-right .weather-badge { flex: 0 0 auto; grid-column: auto; width: auto; min-width: 0; }
+  .simulation-page--observer .screen-header-right .weather-badge { padding-inline: 4px; flex: 0 0 auto; grid-column: auto; width: auto; min-width: 0; }
   .simulation-page--observer .simulation-container.modal-layout .game-screen { padding: 6px; }
   .simulation-page--observer .control-panel { padding: 5px; }
   .simulation-page--observer .control-row { width: auto; flex-wrap: wrap; }

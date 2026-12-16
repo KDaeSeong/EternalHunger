@@ -1,59 +1,10 @@
-import taskPackStepU from '../_data/task-pack-stepU.json';
-import taskPackStepV from '../_data/task-pack-stepV.json';
-import taskPackStepW from '../_data/task-pack-stepW.json';
-import taskPackStepX from '../_data/task-pack-stepX.json';
-import taskPackStepY from '../_data/task-pack-stepY.json';
-import taskPackStepZ from '../_data/task-pack-stepZ.json';
-import taskPackStepAAAB from '../_data/task-pack-stepAA_AB.json';
-import taskPackStepACAD from '../_data/task-pack-stepAC_AD.json';
-import taskPackStepAEAF from '../_data/task-pack-stepAE_AF.json';
-import taskPackStepAGAH from '../_data/task-pack-stepAG_AH.json';
-import taskPackStepAIAJ from '../_data/task-pack-stepAI_AJ.json';
-import taskPackStepAKAL from '../_data/task-pack-stepAK_AL.json';
-import taskPackStepAMAN from '../_data/task-pack-stepAM_AN.json';
-import taskPackStepAOAP from '../_data/task-pack-stepAO_AP.json';
-import taskPack from '../_data/task-pack-stepAQ_AR.json';
 import judgeRules from '../_data/judge-rules.json';
 
 export const GAME_SLUG = 'si-coding-sim';
 export const QUICK_SAVE_SLOT = 'si-coding-sim-main';
 export const SAVE_VERSION = 'si-coding-sim-v1';
 
-export const DEFAULT_TASK_PACK_ID = 'stepAQ_AR';
-
-export const TASK_PACKS = [
-  { id: 'stepU', label: 'Step U', pack: taskPackStepU },
-  { id: 'stepV', label: 'Step V', pack: taskPackStepV },
-  { id: 'stepW', label: 'Step W', pack: taskPackStepW },
-  { id: 'stepX', label: 'Step X', pack: taskPackStepX },
-  { id: 'stepY', label: 'Step Y', pack: taskPackStepY },
-  { id: 'stepZ', label: 'Step Z', pack: taskPackStepZ },
-  { id: 'stepAA_AB', label: 'Step AA/AB', pack: taskPackStepAAAB },
-  { id: 'stepAC_AD', label: 'Step AC/AD', pack: taskPackStepACAD },
-  { id: 'stepAE_AF', label: 'Step AE/AF', pack: taskPackStepAEAF },
-  { id: 'stepAG_AH', label: 'Step AG/AH', pack: taskPackStepAGAH },
-  { id: 'stepAI_AJ', label: 'Step AI/AJ', pack: taskPackStepAIAJ },
-  { id: 'stepAK_AL', label: 'Step AK/AL', pack: taskPackStepAKAL },
-  { id: 'stepAM_AN', label: 'Step AM/AN', pack: taskPackStepAMAN },
-  { id: 'stepAO_AP', label: 'Step AO/AP', pack: taskPackStepAOAP },
-  { id: DEFAULT_TASK_PACK_ID, label: 'Step AQ/AR', pack: taskPack },
-].map((entry) => ({
-  ...entry,
-  title: entry.pack?.meta?.title || `SI Coding Sim Prototype ${entry.label}`,
-  summary: `${entry.label} task pack`,
-  version: entry.pack?.meta?.version || '',
-  tasks: Array.isArray(entry.pack?.tasks) ? entry.pack.tasks : [],
-  rewardScore: Number(entry.pack?.meta?.contractRewardScore || 0),
-}));
-
-export const DEFAULT_TASK_PACK = TASK_PACKS.find((entry) => entry.id === DEFAULT_TASK_PACK_ID) || TASK_PACKS[TASK_PACKS.length - 1];
-
-export const TASKS = DEFAULT_TASK_PACK.tasks;
-
-export function taskPackById(packId) {
-  const key = String(packId || '').trim();
-  return TASK_PACKS.find((entry) => entry.id === key) || DEFAULT_TASK_PACK;
-}
+export { DEFAULT_TASK_PACK_ID, DEFAULT_TASK_PACK, TASK_PACKS, TASKS, taskPackById } from './siCodingTaskPacks.js';
 
 export const BASE_RESOURCES = {
   stamina: 100,

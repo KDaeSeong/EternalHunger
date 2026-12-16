@@ -2,6 +2,7 @@ import { getGrowthRecipeWork } from './growthPlanRuntime.js';
 import { commitProcurementTransaction } from './procurementTransactionRuntime.js';
 import { invQty } from './inventoryRules.js';
 import { classifySpecialByName, isSpecialCoreKind } from './craftRuntime.js';
+import { isPreparedRunCatalog } from './lateGrowthTargetRuntime.js';
 import { isDefaultKioskItem } from '../../../utils/marketItemPolicy.js';
 import { isAtOrAfterWorldTime } from './worldTime.js';
 import { canUseKioskAtWorldTime, kioskLegendaryPrice } from './marketRuntime.js';
@@ -61,14 +62,31 @@ export function createKioskRecipeOfferValidator({ actor, targetId = '', publicIt
   };
 }
 
+// Only the run's detached, recursively frozen catalogue is stable. Editor
+// arrays (even shallow-frozen ones) may be modified between quotes.
+const preparedKioskRows = new WeakMap();
+
+function defaultKioskRows(items) {
+  const cached = preparedKioskRows.get(items);
+  if (cached) return cached;
+  const rows = [];
+  for (const item of items) {
+    if (!isDefaultKioskItem(item)) continue;
+    const keys = [classifySpecialByName(item.name), ...(Array.isArray(item.tags) ? item.tags : []).map(tag => String(tag).toLowerCase())];
+    rows.push({ item, vf: keys.includes('vf'), legendary: keys.some(isSpecialCoreKind) });
+  }
+  if (isPreparedRunCatalog(items)) preparedKioskRows.set(items, rows);
+  return rows;
+}
+
 export function getAvailableDefaultKioskItems(publicItems = [], marketRules, day, phase) {
   const categories = marketRules?.kiosk?.categories || {};
-  return publicItems.filter(item => {
-    if (!isDefaultKioskItem(item)) return false;
-    const keys = [classifySpecialByName(item.name), ...(Array.isArray(item.tags) ? item.tags : []).map(tag => String(tag).toLowerCase())];
-    if (keys.includes('vf')) return categories.vf !== false && isAtOrAfterWorldTime(day, phase, 4, 'day');
-    return !keys.some(isSpecialCoreKind) || categories.legendary !== false;
-  });
+  const available = [];
+  for (const { item, vf, legendary } of defaultKioskRows(publicItems)) {
+    if (vf ? categories.vf !== false && isAtOrAfterWorldTime(day, phase, 4, 'day')
+      : !legendary || categories.legendary !== false) available.push(item);
+  }
+  return available;
 }
 
 export function quoteDefaultKioskGoalAction({ actor, craftGoal, publicItems = [], ruleset,

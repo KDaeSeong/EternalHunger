@@ -7,6 +7,30 @@ import {
   shouldLogRuntimeEffectTick,
 } from './simulationEngine';
 
+// The cycle owns the rows returned by the preceding clock step. Growth
+// invalidates the whole set. A combat upsert replaces a row, while in-place
+// rewards or relocations replace individual fields. Never retain input
+// actors, editor rows, or earlier phases here.
+export function createElapsedActorBoundary() {
+  const prior = new Map();
+  return {
+    clear() { prior.clear(); },
+    accept(rows) {
+      prior.clear();
+      for (const actor of rows) {
+        const { inventory, equipped, stats, mastery, maxHp, zoneId, mapId, uniqueResource } = actor;
+        prior.set(actor, { inventory, equipped, stats, mastery, maxHp, zoneId, mapId, uniqueResource });
+      }
+    },
+    canTransfer(actor) {
+      const row = prior.get(actor);
+      return !!row && actor.inventory === row.inventory && actor.equipped === row.equipped
+        && actor.stats === row.stats && actor.mastery === row.mastery && actor.maxHp === row.maxHp
+        && actor.zoneId === row.zoneId && actor.mapId === row.mapId && actor.uniqueResource === row.uniqueResource;
+    },
+  };
+}
+
 export function applyActorPhaseStatusTick({
   actions = {},
   state = {},
@@ -34,6 +58,12 @@ export function applyActorPhaseStatusTick({
   if (Array.isArray(actor?.activeEffects) && !actor.activeEffects.length
     && beforeHp > 0 && beforeHp <= Number(actor.maxHp)
     && Math.round(beforeHp * 1e6) / 1e6 === beforeHp) {
+    if (state.elapsedActors?.canTransfer(actor)) {
+      // The clock writes cooldowns and detaches skill slots itself. Keep the
+      // interval-start actor intact and canonicalize a cleared travel target.
+      return { actor: { ...actor, activeEffects: [], cooldowns: { ...actor.cooldowns },
+        aiTargetZoneId: String(actor.aiTargetZoneId || '') }, died: false };
+    }
     return { actor: normalizeRuntimeSurvivor(actor), died: false };
   }
   const beforeEffects = Array.isArray(actor?.activeEffects)

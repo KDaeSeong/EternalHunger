@@ -339,7 +339,7 @@ export function portingCompletionReport(state) {
   const comparison = submissionComparisonReport(current);
   const seedRoadmap = projectSeedRoadmap(current);
   const activeTasks = activeTaskList(current);
-  const totalSourceTasks = TASK_PACKS.reduce((sum, pack) => sum + pack.tasks.length, 0);
+  const totalSourceTasks = TASK_PACKS.reduce((sum, pack) => sum + pack.taskCount, 0);
   const executionRows = audit.rows.filter((row) => row.publicTests || row.hiddenTests || row.staticChecks);
   const documentRows = audit.rows.filter((row) => row.documentCount || row.checkpointCount);
   const hardRows = audit.rows.filter((row) => row.difficulty === 'Hard');

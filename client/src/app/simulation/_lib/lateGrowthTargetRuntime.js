@@ -24,6 +24,10 @@ export function lockPreparedLateGrowthCatalog(items) {
   return items;
 }
 
+export function isPreparedRunCatalog(items) {
+  return lockedCatalogs.has(items);
+}
+
 function compareTargetId(a, b) {
   return String(a._id).localeCompare(String(b._id));
 }

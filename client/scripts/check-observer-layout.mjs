@@ -262,10 +262,12 @@ const mediaBlock = (query) => {
 };
 check('desktop map reserves readable height without stretching map geometry or modals', () => {
   const desktop = mediaBlock('(min-width: 1000px)');
-  assert.ok(/\.simulation-page--observer \.simulation-battlefield-column > \.battlefield-panel:not\(\.modal-open\) \{[^}]*grid-template-rows: auto auto auto minmax\(540px, 1fr\) auto;/.test(desktop),
-    'Keep at least 540px for the inline map independently of header/status row height.');
-  assert.ok(/\.simulation-page--observer \.simulation-stage \{[^}]*min-height: 680px;[^}]*overflow: visible;/.test(desktop),
-    'Allow the desktop stage to grow rather than clip the reserved map row.');
+  assert.match(desktop, /grid-template-rows: auto auto auto minmax\(296px, 1fr\) auto;/);
+  const low = mediaBlock('(min-width: 1000px) and (max-height: 930px)');
+  assert.match(low, /grid-template-rows: auto minmax\(304px, 1fr\) auto;/);
+  assert.match(low, /\.minimap-canvas \{\s*grid-row: 2; width: calc\(100% - 190px\); justify-self: center;/);
+  assert.match(desktop, /\.simulation-stage \{ grid-template-rows: minmax\(464px, 1fr\); overflow: visible;/);
+  assert.doesNotMatch(desktop, /min-height: 680px|minmax\(540px/);
   assert.ok(!/preserveAspectRatio|\.minimap-map-content|\.minimap-svg|\.modal-open \{/.test(desktop),
     'Viewport allocation must not distort island geometry, zoom content, or expanded dialogs.');
 });
@@ -298,11 +300,11 @@ check('desktop ready and active game-screen states reserve the same top rows and
 });
 check('desktop page can scroll while controls and observation remain bounded', () => {
   const desktop = mediaBlock('(min-width: 1000px)');
-  assert.ok(/\.simulation-page\.simulation-page--observer \{[^}]*height: auto;[^}]*min-height: 100dvh;[^}]*overflow: visible;/.test(desktop),
-    'A short desktop must not squeeze the map into a fixed 100dvh shell.');
-  assert.ok(/\.simulation-page--observer > \.simulation-container \{[^}]*overflow: visible;/.test(desktop));
-  assert.ok(/\.simulation-page--observer \.simulation-container\.modal-layout \.game-screen \{[^}]*height: auto;[^}]*overflow: visible;/.test(desktop));
-  assert.ok(/\.simulation-page--observer \.simulation-side-column \{[^}]*position: sticky;[^}]*top: 56px;[^}]*align-self: start;[^}]*height: clamp\(320px, calc\(100dvh - 88px\), max\(680px, calc\(100dvh - 180px\)\)\);/.test(desktop),
+  assert.match(styles, /\.simulation-page\.simulation-page--observer \{[^}]*height: 100dvh;[^}]*overflow: visible;/);
+  assert.match(styles, /\.control-panel:has\(\.sim-observer-performance\) \{\s*width: min\(calc\(100vw - 475px\), 1300px\);/);
+  assert.match(styles, /\.simulation-page--observer > \.simulation-container \{[^}]*flex: 1 0 0;[^}]*overflow: visible;/);
+  assert.match(styles, /\.simulation-page--observer \.simulation-container\.modal-layout \.game-screen \{[^}]*height: 100%;[^}]*overflow: visible;/);
+  assert.ok(/\.simulation-page--observer \.simulation-side-column \{[^}]*position: sticky;[^}]*top: 56px;[^}]*align-self: start;[^}]*height: 100%;/.test(desktop),
     'Keep the independently scrollable observer pane below sticky controls and inside short viewports.');
   assert.ok(/\.simulation-page--observer \.control-panel \{[^}]*position: sticky;[^}]*top: 0;/.test(desktop));
 });
@@ -330,8 +332,9 @@ check('short desktop retains two columns and only narrow width stacks the observ
   assert.ok(!styles.includes('@media (max-width: 999px), (max-height: 599px)'),
     'Height alone must not hide the log beside the desktop map.');
   const narrow = mediaBlock('(max-width: 999px)');
-  assert.ok(/\.simulation-page--observer \.simulation-stage \{[^}]*grid-template-columns: minmax\(0, 1fr\);/.test(narrow));
-  assert.ok(/height: clamp\(540px, 80dvh, 760px\);/.test(narrow), 'Preserve the mobile map-height policy.');
+  assert.match(narrow, /\.simulation-stage \{ display: flex; flex-direction: column; flex: 1 0 0; overflow: visible;/);
+  assert.match(narrow, /\.simulation-battlefield-column \{ flex: 0 0 100%; min-height: 348px;/);
+  assert.match(narrow, /\.simulation-side-column \{ flex: 0 0 auto; height: 560px;/);
   assert.ok(/\.simulation-page--observer \.minimap-team-legend \{[^}]*min-height: 28px;[^}]*overflow-x: auto;[^}]*overflow-y: hidden;/.test(styles),
     'Let overflowing team legends scroll horizontally without a distracting vertical gutter.');
 });
