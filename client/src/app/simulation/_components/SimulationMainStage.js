@@ -1,10 +1,15 @@
 'use client';
 
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { buildTeamObserverEventWindow, buildTeamObserverModel } from '../_lib/teamObserverRuntime';
+import { chooseObserverPace, orderObserverCues } from './observerPace.js';
 import { createTeamObserverEventProjection } from './teamObserverEventProjection';
 import { measureObserverWork } from '../_lib/observerWorkMeasurementRuntime';
-import { getActorTeamId } from '../_lib/teamRuntime';
+import { buildObserverRoster, buildObserverObjectives } from '../_lib/teamObserverRuntime';
+import { describeLastClash } from './observerClash.js';
+import { observeContact } from './observerContact.js';
+import { describeObserverGoal } from './observerBrief.js';
+import SimulationObserverBrief from './SimulationObserverBrief';
 import SimulationTeamObserverPanel from './SimulationTeamObserverPanel';
 import SimulationPhaseHighlights from './SimulationPhaseHighlights';
 import { getRuleset } from '../../../utils/rulesets';
@@ -22,23 +27,6 @@ import SimulationWorldSpawnToolbar from './SimulationWorldSpawnToolbar';
 
 function getObserverActorId(actor) {
   return String(actor?._id || actor?.id || '');
-}
-
-function buildObserverTrackedActorIds(survivors, dead, selectedTeamId) {
-  const actors = new Map();
-  for (const actor of [
-    ...(Array.isArray(dead) ? dead : []),
-    ...(Array.isArray(survivors) ? survivors : []),
-  ]) {
-    const id = getObserverActorId(actor);
-    if (id) actors.set(id, actor);
-  }
-  const teamIds = [...new Set([...actors.values()].map(getActorTeamId))]
-    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-  const teamId = teamIds.includes(selectedTeamId) ? selectedTeamId : teamIds[0] || '';
-  return [...actors.values()]
-    .filter((actor) => getActorTeamId(actor) === teamId)
-    .map(getObserverActorId);
 }
 
 export default function SimulationMainStage({
@@ -131,6 +119,7 @@ export default function SimulationMainStage({
   zonePos,
 }) {
   const [observedTeamId, setObservedTeamId] = useState('');
+  const [adaptive, setAdaptive] = useState(false);
   const [observerTab, setObserverTab] = useState('team');
   const observerId = useId();
   const observerTabsRef = useRef({});
@@ -147,33 +136,71 @@ export default function SimulationMainStage({
     setObserverTab(nextId);
     observerTabsRef.current[nextId]?.focus();
   };
+  const roster = useMemo(() => buildObserverRoster(survivors, dead, observedTeamId), [survivors, dead, observedTeamId]);
   const observerTrackedActorIds = useMemo(
-    () => measureObserverWork('observer.trackedActors', () => buildObserverTrackedActorIds(survivors, dead, observedTeamId)),
-    [survivors, dead, observedTeamId]
+    () => measureObserverWork('observer.trackedActors', () => roster.team?.members.map(getObserverActorId) || []),
+    [roster]
   );
   const observerMemberKey = JSON.stringify([...observerTrackedActorIds].sort());
   const observerEventProjection = useMemo(
     () => createTeamObserverEventProjection(JSON.parse(observerMemberKey)),
     [observerMemberKey],
   );
+  const projected = useMemo(() => observerEventProjection.project(runEvents), [observerEventProjection, runEvents]);
   const observerEventWindow = useMemo(() => {
     if (observerTab !== 'team') return null;
     return measureObserverWork('observer.eventWindow', () =>
-      buildTeamObserverEventWindow(observerEventProjection.project(runEvents), observerEventProjection.memberIds));
-  }, [observerTab, runEvents, observerEventProjection]);
+      buildTeamObserverEventWindow(projected, observerEventProjection.memberIds));
+  }, [observerTab, projected, observerEventProjection]);
+  const cues = useMemo(() => orderObserverCues(projected), [projected]);
+  const living = useMemo(() => roster.team?.members.filter(actor => actor.hp > 0) || [], [roster]);
+  const ruleset = useMemo(() => getRuleset(settings?.rulesetId, settings?.simulationRuleset), [settings]);
+  const contact = useMemo(() => isGameOver ? null : observeContact({
+    living, survivors, day, phase, settings, ruleset, zoneName: getZoneName,
+  }), [isGameOver, living, survivors, day, phase, settings, ruleset, getZoneName]);
+  const pace = adaptive && !isGameOver ? chooseObserverPace({
+    rows: cues, matchSec, endgame: spawnState?.endgame, living, contact,
+  }) : null;
+  const nextSpeed = pace?.speed;
+  useEffect(() => {
+    if (nextSpeed && nextSpeed !== autoSpeed) updateAutoSpeed?.(nextSpeed);
+  }, [nextSpeed, autoSpeed, updateAutoSpeed]);
+  const changeSpeed = (value) => {
+    setAdaptive(value === 'auto');
+    if (value !== 'auto') updateAutoSpeed?.(value);
+  };
   const observerModel = useMemo(() => {
     if (observerTab !== 'team') return null;
     return measureObserverWork('observer.teamModel', () => buildTeamObserverModel({
-      survivors, dead, events: observerEventWindow.eventsRef, eventWindow: observerEventWindow, teamId: observedTeamId, matchSec,
+      roster, survivors, dead, events: observerEventWindow.eventsRef, eventWindow: observerEventWindow, teamId: observedTeamId, matchSec,
       publicItems, killCounts, assistCounts, isGameOver, zoneName: getZoneName,
       spawnState, forbiddenIds: forbiddenNow, settings, day, phase,
     }));
-  }, [observerTab, survivors, dead, observerEventWindow, observedTeamId, matchSec, publicItems, killCounts, assistCounts, isGameOver, getZoneName, spawnState, forbiddenNow, settings, day, phase]);
+  }, [observerTab, roster, survivors, dead, observerEventWindow, observedTeamId, matchSec, publicItems, killCounts, assistCounts, isGameOver, getZoneName, spawnState, forbiddenNow, settings, day, phase]);
+  const goal = roster.team && day > 0 ? describeObserverGoal({
+    roster, living, rows: cues, matchSec, day, phase, isGameOver, settings, survivors, dead, contact,
+    zoneName: getZoneName, endgame: spawnState?.endgame, observedMembers: observerModel?.members,
+    publicItems, forbiddenIds: forbiddenNow, fieldResources: spawnState?.fieldResources, ruleset,
+    objectives: observerModel?.objectives ?? buildObserverObjectives({
+      actors: roster.actors, memberIds: observerEventProjection.memberIds, spawnState, forbiddenIds: forbiddenNow,
+      matchSec, publicItems, zoneName: getZoneName, isGameOver,
+    }),
+  }) : null;
+  const recap = useMemo(() => describeLastClash({
+    rows: cues, members: observerEventProjection.memberIds, matchSec, isGameOver, zoneName: getZoneName,
+    nameOf: id => roster.actors.get(String(id))?.name,
+  }), [cues, observerEventProjection, matchSec, isGameOver, getZoneName, roster]);
+  const mobileDetail = contact
+    ? `${contact.zone} · 위험도 ${contact.risk} · 아군 ${contact.allyCount}명 ${contact.allyPower} / 적군 ${contact.enemyCount}명 ${contact.enemyPower}`
+    : recap && matchSec - recap.lastSec < 15
+      ? `${recap.zone} · ${recap.score} · ${recap.gains}` : goal?.reason;
   const battlefield = (
       <div className="simulation-stage">
         <div className="simulation-battlefield-column">
           {day > 0 ? <details className="simulation-field-details">
-            <summary>필드 현황 · 자원·보스·야생동물</summary>
+            <summary>필드 현황<span className="observer-field-label"> · 자원·보스·야생동물</span>
+              {goal && <span className="observer-map-goal"> · {roster.team.name} · {goal.title}</span>}
+            </summary>
           <SimulationWorldSpawnToolbar
             activeMapId={activeMapId}
             day={day}
@@ -184,6 +211,9 @@ export default function SimulationMainStage({
             필드 현황 · 경기 시작 전
           </div>}
 
+          <div className="observer-map-detail" data-alert={Boolean(contact)}>
+            {mobileDetail || '경기 시작 후 관전 팀의 이동 이유와 전력이 표시됩니다.'}
+          </div>
           <SimulationMinimapPanel
             trackedActorIds={observerTrackedActorIds}
             activeMapId={activeMapId}
@@ -219,6 +249,8 @@ export default function SimulationMainStage({
         </div>
 
         <aside className="simulation-side-column" aria-label="관전과 경기 기록">
+          <SimulationObserverBrief model={roster} goal={goal} pace={pace} onTeamChange={setObservedTeamId}
+            contact={contact} recap={recap} />
           <div className="simulation-observer-tabs" role="tablist" aria-label="관전 정보">
             {observerTabs.map((option, index) => (
               <button key={option.id} type="button" role="tab" id={`${observerId}-${option.id}-tab`}
@@ -235,7 +267,7 @@ export default function SimulationMainStage({
               ? <>
                 <SimulationPhaseHighlights model={observerModel} events={runEvents} survivors={survivors} dead={dead}
                   day={day} phase={phase} matchSec={matchSec} zoneName={getZoneName} />
-                <SimulationTeamObserverPanel model={observerModel} onTeamChange={setObservedTeamId} isGameOver={isGameOver} />
+                <SimulationTeamObserverPanel model={observerModel} isGameOver={isGameOver} />
               </>
               : null}
           </div>
@@ -370,7 +402,8 @@ export default function SimulationMainStage({
         onToggleAutoPlay={() => setAutoPlay((v) => !v)}
         autoDisabled={Boolean(mapPreparation) || loading || isGameOver || startBlocked}
         autoSpeed={autoSpeed}
-        onAutoSpeedChange={updateAutoSpeed}
+        adaptiveReason={pace?.reason}
+        onAutoSpeedChange={changeSpeed}
         speedDisabled={Boolean(mapPreparation) || loading || isGameOver}
       />
       {battlefield}

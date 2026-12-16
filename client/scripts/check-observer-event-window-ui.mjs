@@ -8,7 +8,7 @@ import { createHandlerHarness, useMemo, useRef, useState } from './lib/hook-hand
 const mainStageUrl = new URL('../src/app/simulation/_components/SimulationMainStage.js', import.meta.url).href;
 const sourceRootUrl = new URL('../src/', import.meta.url).href;
 const harnessUrl = new URL('./lib/hook-handler-harness.mjs', import.meta.url).href;
-const childNames = ['SimulationTeamObserverPanel', 'SimulationPhaseHighlights', 'SimulationControlPanel',
+const childNames = ['SimulationTeamObserverPanel', 'SimulationObserverBrief', 'SimulationPhaseHighlights', 'SimulationControlPanel',
   'SimulationLogPanel', 'SimulationMatchStatusPanel', 'SimulationMinimapPanel', 'SimulationPregameRosterSetup',
   'SimulationPregameMapRulesSetup', 'SimulationWorldSpawnToolbar'];
 const childUrls = new Map(childNames.map((name) => [new URL(`../src/app/simulation/_components/${name}.js`, import.meta.url).href, name]));
@@ -21,7 +21,8 @@ registerHooks({ load(url, context, nextLoad) {
   if (childUrls.has(url)) {
     const name = childUrls.get(url);
     const capture = name === 'SimulationTeamObserverPanel'
-      ? 'globalThis.__observerPanelProps = props;' : '';
+      ? 'globalThis.__observerPanelProps = props;'
+      : name === 'SimulationObserverBrief' ? 'globalThis.__observerBriefProps = props;' : '';
     return { format: 'module', shortCircuit: true,
       source: `export default function ${name}(props) { ${capture} return null; }` };
   }
@@ -30,8 +31,8 @@ registerHooks({ load(url, context, nextLoad) {
   if (!url.startsWith(sourceRootUrl) || !/\.jsx?$/.test(url)) return nextLoad(url, context);
   let source = readFileSync(new URL(url), 'utf8');
   if (url === mainStageUrl) {
-    source = source.replace("import { useId, useMemo, useRef, useState } from 'react';",
-      `import { useMemo, useRef, useState } from '${harnessUrl}';\nconst useId = () => 'observer-window-test';`);
+    source = source.replace("import { useEffect, useId, useMemo, useRef, useState } from 'react';",
+      `import { useEffect, useMemo, useRef, useState } from '${harnessUrl}';\nconst useId = () => 'observer-window-test';`);
     source = source.replace("import { buildTeamObserverEventWindow, buildTeamObserverModel } from '../_lib/teamObserverRuntime';",
       `import { buildTeamObserverEventWindow as actualBuildTeamObserverEventWindow, buildTeamObserverModel as actualBuildTeamObserverModel } from '../_lib/teamObserverRuntime';\n` +
       `const buildTeamObserverEventWindow = (...args) => { globalThis.__observerWindowBuilds++; return actualBuildTeamObserverEventWindow(...args); };\n` +
@@ -107,7 +108,7 @@ try {
   assert.deepEqual(beforeBuilds(), { window: 2, model: 22 }, 'replacing the source array creates a fresh event window');
   assert.ok(globalThis.__observerPanelProps.model.recent.some((row) => /교체 기록/.test(row.text)));
 
-  globalThis.__observerPanelProps.onTeamChange('team:2');
+  globalThis.__observerBriefProps.onTeamChange('team:2');
   harness.flush();
   assert.deepEqual(beforeBuilds(), { window: 3, model: 23 }, 'changing watched membership creates a fresh member-scoped window');
   assert.deepEqual(globalThis.__observerPanelProps.model.trackedActorIds, ['b']);
@@ -152,7 +153,7 @@ try {
   assert.deepEqual(globalThis.__observerPanelProps.model, baseline, 'rollover and late same-time rows retain their full model and original indices');
   assert.deepEqual(baseline.recent.map(row => row.key), ['9:4997', '8:4999', '8:4998']);
 
-  globalThis.__observerPanelProps.onTeamChange('team:1');
+  globalThis.__observerBriefProps.onTeamChange('team:1');
   harness.flush();
   assert.deepEqual(globalThis.__observerPanelProps.model,
     buildTeamObserverModel({ ...props, events: props.runEvents, teamId: 'team:1', zoneName: props.getZoneName }),
@@ -163,4 +164,5 @@ try {
   stopProbe();
   harness.unmount();
   delete globalThis.__observerPanelProps;
+  delete globalThis.__observerBriefProps;
 }

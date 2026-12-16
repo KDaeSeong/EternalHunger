@@ -12,16 +12,10 @@ function CombatExchange({ exchange }) {
   </article>;
 }
 
-export default function SimulationTeamObserverPanel({ model, onTeamChange, isGameOver }) {
+export default function SimulationTeamObserverPanel({ model, isGameOver }) {
   if (!model.team) return <section className="team-observer-panel">참가자를 준비하고 있습니다.</section>;
   return (
     <section className="team-observer-panel" aria-label="팀 관전">
-      <label className="team-observer-select">
-        <span>관전 팀</span>
-        <select value={model.team.id} onChange={(event) => onTeamChange(event.target.value)}>
-          {model.teams.map((team) => <option key={team.id} value={team.id}>{team.name} · 생존 {team.alive}/{team.members.length}</option>)}
-        </select>
-      </label>
       <div className="team-observer-heading">
         <h2>{model.team.name} · {model.status}</h2>
         <p>{model.summary}</p>

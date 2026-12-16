@@ -25,7 +25,11 @@ export async function inspectObserver(page) {
     const clock = box('.screen-header-right .weather-badge:nth-of-type(2)');
     const within = rect => rect.left >= -0.5 && rect.top >= -0.5
       && rect.right <= innerWidth + 0.5 && rect.bottom <= innerHeight + 0.5;
+    const brief = document.querySelector('.observer-brief');
     const flags = {
+      brief: Boolean(brief) && brief.scrollHeight <= brief.clientHeight + 1
+        && brief.scrollWidth <= brief.clientWidth + 1 && !overlaps(box('.observer-brief'), box('.simulation-observer-tabs')),
+      move: !document.querySelector('.observer-plan') || box('.observer-plan').bottom <= box('.observer-brief').bottom + 1,
       scroll: scrollY === 0 && scrollX === 0,
       fits: within(viewport) && within(content),
       width: document.documentElement.scrollWidth <= innerWidth + 1,
@@ -44,6 +48,10 @@ export async function checkObserverLayout(browser, origin, open, watchRoute) {
   const failures = [];
   for (const route of ['/eternalhunger', '/eternalhunger/evaluate', watchRoute]) {
     const { page, context, check } = await open(browser, origin, route);
+    const control = page.getByLabel('관전 배속', { exact: true }).first();
+    assert.equal(await control.inputValue(), route === '/eternalhunger' ? '4' : '32');
+    assert.deepEqual(await control.locator('option').evaluateAll(options => options.map(o => o.value)),
+      ['auto', '1', '2', '4', '8', '16', '32']);
     const dimensions = [];
     for (const [width, height] of sizes) {
       await page.setViewportSize({ width, height });
@@ -67,20 +75,103 @@ export async function checkObserverLayout(browser, origin, open, watchRoute) {
     await page.waitForTimeout(400);
     const restored = await inspectObserver(page);
     if (restored.failures.length) failures.push({ route, restored });
-    await page.locator('select.autoplay-speed').first().selectOption('8');
+    await control.selectOption('auto');
+    await page.locator('.observer-pace').first().waitFor();
     await page.getByRole('button', { name: route === '/eternalhunger' ? '게임 시작' : '평가 시작', exact: true }).first().click();
     await page.waitForFunction(() => document.querySelector('.screen-header h1')?.textContent.includes('DAY 1'));
+    await page.locator('.observer-plan').first().waitFor();
     for (const [width, height] of [...sizes, [414, 896], [375, 812]]) {
       await page.setViewportSize({ width, height });
       await page.waitForTimeout(380);
       const active = await inspectObserver(page);
       if (active.failures.length) failures.push({ route, active });
     }
+    await control.selectOption('8');
+    assert.equal(await page.locator('.observer-pace').count(), 0);
+    assert.equal(await control.inputValue(), '8');
     check();
     await context.close();
   }
   assert.deepEqual(failures, []);
   console.log(JSON.stringify({ layout: true, initial: sizes.length * 3, active: (sizes.length + 2) * 3, zoomAndRestore: 3 }));
+}
+
+// The baseline and replay share the exact guest input. The second run changes
+// the active team, tab and pace without touching the participant settings.
+export async function checkObserverDirector(browser, origin, open) {
+  const { page, context, check } = await open(browser, origin, '/eternalhunger/evaluate');
+  const control = page.getByLabel('관전 배속', { exact: true }).first();
+  const start = page.getByRole('button', { name: '평가 시작', exact: true }).first();
+  const replay = page.getByRole('button', { name: '동일 조건으로 재경기', exact: true }).first();
+  assert.equal(await control.inputValue(), '32');
+  await start.click();
+  await replay.waitFor({ timeout: 240000 });
+  await replay.click();
+  await start.waitFor();
+  assert.equal(await page.locator('.observer-recap').count(), 0);
+  const team = page.locator('.observer-brief select').first();
+  const initial = await team.inputValue();
+  await team.selectOption({ index: 1 });
+  assert.notEqual(await team.inputValue(), initial);
+  await team.selectOption(initial);
+  await control.selectOption('auto');
+  await page.getByRole('tab', { name: '전체 로그', exact: true }).first().click();
+  await page.locator('.observer-brief').first().waitFor();
+  await page.getByRole('tab', { name: '팀 관전' }).first().click();
+  await page.evaluate(() => {
+    const observations = { speeds: [], contact: false, recap: false, loot: false, move: false };
+    const see = () => {
+      const copy = selector => document.querySelector(selector)?.textContent || '';
+      const speed = Number(copy('.observer-pace').match(/×(\d+)/)?.[1]);
+      if (speed && !observations.speeds.includes(speed)) observations.speeds.push(speed);
+      observations.contact ||= /위험도 .*추정 전력.*아군.*적군/.test(copy('.observer-contact'));
+      observations.recap ||= /직전 교전.*처치.*사망/.test(copy('.observer-recap'));
+      observations.loot ||= /전리품 (\+|아이템)/.test(copy('.observer-recap'));
+      observations.move ||= /→.*·/.test(copy('.observer-plan p'));
+    };
+    const watcher = new MutationObserver(see);
+    watcher.observe(document.querySelector('.observer-brief'), { subtree: true, childList: true, characterData: true });
+    window.readDirectorCheck = () => ({ ...observations });
+    see();
+  });
+  await start.click();
+  await page.locator('.observer-plan').first().waitFor();
+  await page.waitForFunction(() => window.readDirectorCheck().move, null, { timeout: 60000 });
+  await control.selectOption('16');
+  await page.waitForTimeout(650);
+  assert.equal(await control.inputValue(), '16');
+  assert.equal(await page.locator('.observer-pace').count(), 0);
+  await control.selectOption('auto');
+  await page.waitForFunction(() => document.querySelector('.observer-contact'), null, { timeout: 120000 });
+  assert.deepEqual((await inspectObserver(page)).failures, []);
+  await page.waitForFunction(() => {
+    const { speeds, contact, recap } = window.readDirectorCheck();
+    return contact && recap && speeds.includes(2) && speeds.includes(1);
+  }, null, { timeout: 240000 });
+  // The initial team may have lost the encounter. Inspect the other side's
+  // receipts as well, while the exchange is still in the observation window.
+  await control.selectOption('4');
+  const teamCount = await team.locator('option').count();
+  for (let i = 0; i < teamCount && !await page.evaluate(() => window.readDirectorCheck().loot); i++) {
+    await team.selectOption({ index: i });
+    await page.waitForTimeout(90);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(300);
+  assert.deepEqual((await inspectObserver(page)).failures, []);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(300);
+  const observed = await page.evaluate(() => window.readDirectorCheck());
+  assert.ok(observed.loot, JSON.stringify(observed));
+  assert.ok(observed.speeds.includes(8), JSON.stringify(observed));
+  assert.deepEqual((await inspectObserver(page)).failures, []);
+  await control.selectOption('32');
+  await replay.waitFor({ timeout: 240000 });
+  const match = await page.getByText(/원본과 사건 .*개·최종 상태·종료 판정이 모두 일치/).first().textContent();
+  assert.ok(match);
+  check();
+  await context.close();
+  console.log(JSON.stringify({ director: true, observed, match }));
 }
 
 export async function checkTaskPackLoading(browser, origin, open) {

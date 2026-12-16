@@ -12,6 +12,7 @@ import { gzipSync } from 'node:zlib';
 const args = process.argv.slice(2);
 const routeCheck = args.length === 1 && args[0] === '--routes';
 const layoutCheck = args.length === 1 && args[0] === '--layout';
+const directorCheck = args.length === 1 && args[0] === '--director';
 const packsCheck = args.length === 1 && args[0] === '--packs';
 // Exploratory runs support every playback speed. The performance report
 // still requires exactly three runs each at 1x, 8x and 32x, in that order.
@@ -20,7 +21,7 @@ const retention = request?.[1] === 'retention';
 const requested = request ? request[2].split(',') : [];
 const speeds = requested.length <= 9 && requested.every(value => ['1', '2', '4', '8', '16', '32'].includes(value))
   ? requested.map(Number) : [];
-assert.ok(routeCheck || layoutCheck || packsCheck || speeds.length, 'Use --routes, --layout, --packs, --watch=32,8 or --retention=8,8,8');
+assert.ok(routeCheck || layoutCheck || directorCheck || packsCheck || speeds.length, 'Use --routes, --layout, --director, --packs, --watch=32,8 or --retention=8,8,8');
 assert.ok(!retention || !process.env.EH_OBSERVER_RESULT_DIR, 'Retention checks cannot export performance reports');
 const client = fileURLToPath(new URL('../', import.meta.url));
 const dist = path.resolve(client, process.env.EH_NEXT_DIST_DIR || '.next');
@@ -233,7 +234,10 @@ try {
       '--mute-audio', '--enable-precise-memory-info'] });
   console.log(JSON.stringify({ build, headless: true, browser: browser.version() }));
   if (routeCheck) await initialAssets(browser, origin);
-  else if (layoutCheck || packsCheck) {
+  else if (directorCheck) {
+    const { checkObserverDirector } = await import('./lib/verify-game-browser.mjs');
+    await checkObserverDirector(browser, origin, open);
+  } else if (layoutCheck || packsCheck) {
     const { checkObserverLayout, checkTaskPackLoading } = await import('./lib/verify-game-browser.mjs');
     if (layoutCheck) await checkObserverLayout(browser, origin, open, watchRoute);
     else await checkTaskPackLoading(browser, origin, open);

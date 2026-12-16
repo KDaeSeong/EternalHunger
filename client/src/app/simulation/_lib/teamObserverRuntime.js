@@ -313,13 +313,9 @@ export function describeObserverEvent(event, { nameOf = String, zoneName = Strin
 
 // Presentation only: no planner, random source, inventory normalization or game
 // setters. Names are labels; exact participant IDs determine event membership.
-export function buildTeamObserverModel({ survivors = [], dead = [], events = [], teamId = '', matchSec = 0,
-  publicItems = [], killCounts = {}, assistCounts = {}, isGameOver = false, zoneName = String, spawnState, forbiddenIds = [],
-  settings, day, phase, eventWindow = null } = {}) {
-  const observerRuleset = getRuleset(settings?.rulesetId, settings?.simulationRuleset);
+export function buildObserverRoster(survivors, dead, teamId) {
   const actors = new Map();
   for (const actor of [...list(dead), ...list(survivors)]) if (idOf(actor)) actors.set(idOf(actor), actor);
-  const nameOf = (id) => actors.get(String(id))?.name || String(id || '참가자 미상');
   const grouped = new Map();
   for (const actor of actors.values()) {
     const id = getActorTeamId(actor);
@@ -329,8 +325,11 @@ export function buildTeamObserverModel({ survivors = [], dead = [], events = [],
   const teams = [...grouped.values()].sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }))
     .map((team) => ({ ...team, alive: team.members.filter((actor) => num(actor.hp) > 0).length }));
   const team = teams.find((row) => row.id === teamId) || teams[0];
-  if (!team) return { teams, team: null, members: [], recent: [], turningPoints: [], trackedActorIds: [], objectives: [] };
-  const memberIds = new Set(team.members.map(idOf));
+  return { actors, teams, team };
+}
+
+export function buildObserverObjectives({ actors, memberIds, spawnState, forbiddenIds, matchSec,
+  publicItems, zoneName = String, isGameOver }) {
   const allActors = [...actors.values()];
   const objectiveHolders = isGameOver ? [] : allActors.filter((actor) => num(actor.hp) > 0 && getCombatSpaceId(actor) === WORLD_COMBAT_SPACE
     && actor._movementObjective && Number.isFinite(actor._movementObjective.atSec) && actor._movementObjective.atSec <= matchSec)
@@ -349,6 +348,19 @@ export function buildTeamObserverModel({ survivors = [], dead = [], events = [],
     competingTeams: new Set(objectiveHolders.filter((actor) => !memberIds.has(idOf(actor))
       && movementObjectivesOverlap(group.objective, actor._movementObjective)).map(getActorTeamId)).size,
   }));
+  return objectives;
+}
+
+export function buildTeamObserverModel({ survivors = [], dead = [], events = [], teamId = '', matchSec = 0,
+  publicItems = [], killCounts = {}, assistCounts = {}, isGameOver = false, zoneName = String, spawnState, forbiddenIds = [],
+  settings, day, phase, eventWindow = null, roster } = {}) {
+  const observerRuleset = getRuleset(settings?.rulesetId, settings?.simulationRuleset);
+  const { actors, teams, team } = roster || buildObserverRoster(survivors, dead, teamId);
+  const nameOf = (id) => actors.get(String(id))?.name || String(id || '참가자 미상');
+  if (!team) return { teams, team: null, members: [], recent: [], turningPoints: [], trackedActorIds: [], objectives: [] };
+  const memberIds = new Set(team.members.map(idOf));
+  const allActors = [...actors.values()];
+  const objectives = buildObserverObjectives({ actors, memberIds, spawnState, forbiddenIds, matchSec, publicItems, zoneName, isGameOver });
   let timed = [];
   let ordered = true;
   let previousSec = -Infinity;

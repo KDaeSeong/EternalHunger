@@ -79,6 +79,7 @@ export default function SimulationControlPanel({
   autoDisabled,
   mapPreparation,
   autoSpeed,
+  adaptiveReason,
   onAutoSpeedChange,
   speedDisabled,
 }) {
@@ -125,8 +126,11 @@ export default function SimulationControlPanel({
           {autoPlay ? '오토 정지' : '오토'}
         </button> : null}
         <select className="autoplay-speed" data-game-sfx-change="select"
-          value={autoSpeed} onChange={(event) => onAutoSpeedChange?.(event.target.value)}
-          disabled={speedDisabled} title="오토 진행 배속입니다. 최대 32배속까지 지원합니다.">
+          aria-label="관전 배속" value={adaptiveReason ? 'auto' : autoSpeed}
+          onChange={(event) => onAutoSpeedChange?.(event.target.value)} disabled={speedDisabled}
+          title={adaptiveReason ? `상황별 자동 · ${adaptiveReason} · 현재 ${autoSpeed}배속. 숫자를 고르면 고정됩니다.`
+            : '상황별 자동은 관전 팀의 이동을 빠르게, 교전을 천천히 보여줍니다. 숫자를 고르면 최대 32배속까지 고정합니다.'}>
+          <option value="auto">{adaptiveReason ? `자동 ×${autoSpeed}` : '상황별 자동'}</option>
           {[1, 2, 4, 8, 16, 32].map((speed) => <option key={speed} value={speed}>x{speed}</option>)}
         </select>
       </div>
