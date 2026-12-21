@@ -40,24 +40,24 @@ export function observerEventActorIds(event) {
     .filter((id) => typeof id === 'string' || typeof id === 'number').map(String).filter(Boolean))];
 }
 
-function observerEventInvolvesMember(event, memberIds) {
+export function observerEventInvolvesMember(event, memberIds) {
   for (const key of observerScalarActorKeys) {
     const value = event?.[key];
-    if ((typeof value === 'string' || typeof value === 'number') && memberIds.has(String(value))) return true;
+    if ((typeof value === 'string' || typeof value === 'number') && value !== '' && memberIds.has(String(value))) return true;
   }
   for (const key of observerArrayActorKeys) {
     for (const value of list(event?.[key])) {
-      if ((typeof value === 'string' || typeof value === 'number') && memberIds.has(String(value))) return true;
+      if ((typeof value === 'string' || typeof value === 'number') && value !== '' && memberIds.has(String(value))) return true;
     }
   }
   for (const team of list(event?.teams)) {
     for (const value of list(team)) {
-      if ((typeof value === 'string' || typeof value === 'number') && memberIds.has(String(value))) return true;
+      if ((typeof value === 'string' || typeof value === 'number') && value !== '' && memberIds.has(String(value))) return true;
     }
   }
   if (event?.kind === 'dimension_rift_reward_closed') {
     for (const value of list(event?.memberIds)) {
-      if ((typeof value === 'string' || typeof value === 'number') && memberIds.has(String(value))) return true;
+      if ((typeof value === 'string' || typeof value === 'number') && value !== '' && memberIds.has(String(value))) return true;
     }
   }
   return false;

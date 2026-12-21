@@ -5,10 +5,19 @@ const sizes = [
   [1100, 770], [1000, 800], [999, 850], [820, 900], [390, 844], [360, 740],
 ];
 
+function mapLayersAligned() {
+  const terrain = document.querySelector('.minimap-terrain');
+  const markers = document.querySelector('.minimap-markers');
+  const a = terrain?.getScreenCTM(), b = markers?.getScreenCTM();
+  return Boolean(a && b && a.a > 0 && a.d > 0 && terrain.getAttribute('viewBox') === markers.getAttribute('viewBox')
+    && ['a', 'b', 'c', 'd', 'e', 'f'].every(key => Math.abs(a[key] - b[key]) < 0.01));
+}
+
 // Also check menu and clock visibility: an oversized diagnostic row can
 // cover the header even when the island itself is entirely on screen.
 export async function inspectObserver(page) {
-  return page.evaluate(() => {
+  const terrainAndMarkers = await page.evaluate(mapLayersAligned);
+  return page.evaluate(terrainAndMarkers => {
     const box = selector => {
       const node = document.querySelector(selector);
       const rect = node?.getBoundingClientRect();
@@ -27,6 +36,7 @@ export async function inspectObserver(page) {
       && rect.right <= innerWidth + 0.5 && rect.bottom <= innerHeight + 0.5;
     const brief = document.querySelector('.observer-brief');
     const flags = {
+      terrainAndMarkers,
       brief: Boolean(brief) && brief.scrollHeight <= brief.clientHeight + 1
         && brief.scrollWidth <= brief.clientWidth + 1 && !overlaps(box('.observer-brief'), box('.simulation-observer-tabs')),
       move: !document.querySelector('.observer-plan') || box('.observer-plan').bottom <= box('.observer-brief').bottom + 1,
@@ -41,7 +51,7 @@ export async function inspectObserver(page) {
     return { width: innerWidth, height: innerHeight, top: Math.round(viewport.top), bottom: Math.round(viewport.bottom),
       mapWidth: Math.round(viewport.width), mapHeight: Math.round(viewport.height),
       failures: Object.keys(flags).filter(name => !flags[name]) };
-  });
+  }, terrainAndMarkers);
 }
 
 export async function checkObserverLayout(browser, origin, open, watchRoute) {
@@ -68,9 +78,11 @@ export async function checkObserverLayout(browser, origin, open, watchRoute) {
     await page.getByLabel('지도 2배 확대', { exact: true }).first().click();
     await page.waitForFunction(() => document.querySelector('[data-observer-map-viewport]')?.classList.contains('is-zoomed'));
     assert.ok(await area.evaluate(node => node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight));
+    assert.ok(await page.evaluate(mapLayersAligned), 'Zoomed terrain and moving marks must share coordinates');
     await page.getByLabel('지도 전체 보기', { exact: true }).first().click();
     await page.locator('.minimap-panel-heading button').first().click();
     await page.locator('.battlefield-panel.modal-open').waitFor();
+    assert.ok(await page.evaluate(mapLayersAligned), 'Expanded terrain and moving marks must share coordinates');
     await page.locator('.battlefield-panel.modal-open .eh-modal-close').click();
     await page.locator('.battlefield-panel.modal-open').waitFor({ state: 'detached' });
     await page.waitForTimeout(400);
@@ -90,6 +102,8 @@ export async function checkObserverLayout(browser, origin, open, watchRoute) {
     await control.selectOption('8');
     assert.equal(await page.locator('.observer-pace').count(), 0);
     assert.equal(await control.inputValue(), '8');
+    await page.locator('[data-fast-observer] .minimap-markers').first().waitFor();
+    assert.deepEqual((await inspectObserver(page)).failures, []);
     check();
     await context.close();
   }

@@ -195,14 +195,21 @@ const checks = [
     const tree = render(props({ survivors: [live], dead: [dead], recentMoveTrails: [{ id: 'trail', from: 'park', to: 'apartment' }] })), b = native(tree);
     const trail = tree.nodes.find(node => hasClass(node, 'minimap-move-trail')), corpse = tree.nodes.find(node => hasClass(node, 'minimap-dead-token')), actor = tree.nodes.find(node => hasClass(node, 'minimap-character-token'));
     assert.ok(trail && corpse && actor); assert.ok(b.base.start < b.tint.start && b.tint.start < trail.start && trail.start < corpse.start && corpse.start < actor.start);
-    const nearestClip = node => { while (node && !attr(node, 'clip-path')) node = node.parent; return node ? resolve(b.svg, attr(node, 'clip-path'), 'clipPath') : null; };
+    const overlay = svgOwner(actor);
+    assert.notEqual(overlay, b.svg);
+    assert.equal(svgOwner(corpse), overlay);
+    assert.equal(svgOwner(trail), overlay);
+    assert.equal(attr(overlay, 'viewBox'), attr(b.svg, 'viewBox'));
+    const nearestClip = node => { while (node && !attr(node, 'clip-path')) node = node.parent; return node ? resolve(svgOwner(node), attr(node, 'clip-path'), 'clipPath') : null; };
     const island = nearestClip(trail); assert.notEqual(attr(island, 'id'), attr(b.clip, 'id'));
     assert.deepEqual(island.children.map(points), Object.values(LUMIA_REFERENCE_POLYGONS));
     assert.notEqual(nearestClip(corpse), b.clip); assert.notEqual(nearestClip(actor), b.clip);
     assert.match(attr(actor, 'aria-label'), /HP 114\/146/); assert.equal(attr(actor, 'data-zone-id'), 'park');
   }],
   ['two simultaneous canvases own disjoint filter, clip and label-mask IDs', () => {
-    const tree = render([props(), props({ expanded: true })], true), svgs = tree.nodes.filter(node => node.tag === 'svg');
+    const tree = render([props(), props({ expanded: true })], true);
+    const svgs = tree.nodes.filter(node => node.tag === 'svg' && hasClass(node, 'minimap-terrain'));
+    assert.equal(tree.nodes.filter(node => node.tag === 'svg' && hasClass(node, 'minimap-markers')).length, 2);
     assert.equal(svgs.length, 2); const ids = tree.nodes.map(node => attr(node, 'id')).filter(Boolean);
     assert.equal(new Set(ids).size, ids.length); for (const svg of svgs) { const b = native(tree, svg); expectCoverage(b, ['park', 'apartment']); }
   }],

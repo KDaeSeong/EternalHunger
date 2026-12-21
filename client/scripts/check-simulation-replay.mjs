@@ -2,7 +2,7 @@ import './lib/register-simulation-modules.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 const { createRandomIsolationInput, runRandomIsolationMatch } = await import('./lib/run-random-isolation-match.mjs');
-const { REPLAY_SCHEMA, cloneReplayData, compareSimulationReplay, createSimulationRunInput, prepareSimulationRunInput, resolveReplayMap,
+const { REPLAY_SCHEMA, cloneReplayData, compareSimulationReplay, createSimulationRunInput, prepareReplayPreview, prepareSimulationRunInput, resolveReplayMap,
   validateSimulationReplayOutcome, validateSimulationReplayRecord, validateSimulationRunInput } = await import('../src/app/simulation/_lib/simulationReplayRuntime.js');
 const { emitSimulationRunEvent } = await import('../src/app/simulation/_lib/logActionRuntime.js');
 const { finishSimulationGame } = await import('../src/app/simulation/_lib/finishGameRuntime.js');
@@ -250,6 +250,16 @@ await check('input owns all starting actors, inventories, rules, catalogs, map a
   assert.equal(input.publicItems.length, 774);
   assert.equal(input.initialFrame.survivors.length, 24);
   const restored = prepareSimulationRunInput(cloneReplayData(input)).state;
+  const preview = prepareReplayPreview(input);
+  for (const key of ['survivors', 'dead', 'activeMap', 'publicItems', 'settings', 'kiosks', 'droneOffers']) {
+    assert.deepEqual(preview[key], restored[key]);
+    assert.notEqual(preview[key], restored[key]);
+  }
+  assert.notEqual(preview.publicItems, input.publicItems);
+  assert.ok(Object.isFrozen(preview.publicItems));
+  assert.equal(preview.zoneGraph, undefined);
+  assert.equal(preview.itemMetaById, undefined);
+  preview.survivors[0].hp = 0;
   assert.deepEqual(restored.survivors, input.initialFrame.survivors);
   assert.deepEqual(restored.settings.simulationRuleset, getRuleset(input.settings.rulesetId));
   fixture.survivors[0].hp = 1;

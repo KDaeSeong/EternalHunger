@@ -56,7 +56,7 @@ check('replays, editable variants, and isolated evaluation runs select their int
   assert.match(controllerSource, /for \(const key of \['onToggleDevTools'[\s\S]*?'setRunSeed'\]\)/);
   assert.match(pageSource, /key=\{session\.key\}/);
   assert.match(pageSource, /draftRecord=\{session\.mode === 'variant' \? session\.record : null\}/);
-  assert.match(initialDataSource, /prepareSimulationRunInput\(replayRecord\.input\)/);
+  assert.match(initialDataSource, /prepareReplayPreview\(replayRecord\.input\)/);
   assert.match(initialDataSource, /editableCopy/);
 });
 

@@ -294,11 +294,16 @@ export default function SimulationMinimapCanvas({
       supplemental: true,
     })),
   ], [passageSegments, supplementalPassages]);
+  const viewBox = `${paddedViewBox.x} ${paddedViewBox.y} ${paddedViewBox.width} ${paddedViewBox.height}`;
+  const markerClipId = `${islandClipId}-markers`;
+  const islandShapes = useMemo(() => customGeometry ? <polygon points={mapOutlinePoints} />
+    : Object.entries(LUMIA_REFERENCE_POLYGONS).map(([id, polygon]) => <polygon key={id} points={polygonPoints(polygon)} />),
+  [customGeometry, mapOutlinePoints]);
   const staticMapFrame = useMemo(() => (
     <>
       <defs>
         <clipPath id={islandClipId}>
-          {customGeometry ? <polygon points={mapOutlinePoints} /> : Object.entries(LUMIA_REFERENCE_POLYGONS).map(([id, polygon]) => <polygon key={id} points={polygonPoints(polygon)} />)}
+          {islandShapes}
         </clipPath>
         {!customGeometry ? <>
           <filter id={restrictedTintId} colorInterpolationFilters="sRGB"
@@ -364,7 +369,7 @@ export default function SimulationMinimapCanvas({
         preserveAspectRatio="none"
       />}
     </>
-  ), [availableZoneIds, baseZonePolygonRows, customGeometry, islandClipId, mapOutlinePoints, referenceLabelMaskId, restrictedTintId]);
+  ), [availableZoneIds, baseZonePolygonRows, customGeometry, islandClipId, islandShapes, mapOutlinePoints, referenceLabelMaskId, restrictedTintId]);
   const staticPassageLayer = useMemo(() => (
     <g clipPath={`url(#${islandClipId})`}>
       {renderedPassages.map(({ segment, supplemental }) => {
@@ -439,11 +444,11 @@ export default function SimulationMinimapCanvas({
         tabIndex={useViewport ? 0 : undefined} role={useViewport ? 'region' : undefined} aria-label={useViewport ? (expanded ? '확대 전장 지도' : '전장 지도') : undefined}>
       <div className="minimap-map-content" data-observer-map-content="true">
       <svg
-        className="minimap-svg"
+        className="minimap-svg minimap-terrain"
         data-observer-map-world="true"
-        viewBox={`${paddedViewBox.x} ${paddedViewBox.y} ${paddedViewBox.width} ${paddedViewBox.height}`}
+        viewBox={viewBox}
         role="group"
-        aria-label={customGeometry ? '사용자 지도 미니맵' : '루미아 섬 미니맵'}
+        aria-label="전장 지형과 금지구역"
       >
         {staticMapFrame}
 
@@ -489,8 +494,12 @@ export default function SimulationMinimapCanvas({
         })}
 
         {customGeometry ? staticPassageLayer : null}
-
-        <g clipPath={`url(#${islandClipId})`}>
+      </svg>
+      {/* Keep moving marks out of the terrain image's filtered paint layer. */}
+      <svg className="minimap-svg minimap-markers" viewBox={viewBox} role="group"
+        aria-label={customGeometry ? '사용자 지도 미니맵' : '루미아 섬 미니맵'}>
+        <defs><clipPath id={markerClipId}>{islandShapes}</clipPath></defs>
+        <g clipPath={`url(#${markerClipId})`}>
           {safeArray(recentMoveTrails).map((trail) => {
             const from = positions?.[String(trail?.from || '')];
             const to = positions?.[String(trail?.to || '')];
@@ -692,7 +701,7 @@ export default function SimulationMinimapCanvas({
           );
         })}
 
-        <g clipPath={`url(#${islandClipId})`}>
+        <g clipPath={`url(#${markerClipId})`}>
           {visiblePings.map((ping) => {
             const p = positions?.[String(ping?.zoneId || '')];
             if (!p) return null;

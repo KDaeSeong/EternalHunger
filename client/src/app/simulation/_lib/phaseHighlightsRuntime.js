@@ -1,4 +1,4 @@
-import { describeObserverEvent, observerEventActorIds } from './teamObserverRuntime.js';
+import { describeObserverEvent, observerEventInvolvesMember } from './teamObserverRuntime.js';
 import { formatClock } from './simulationFormattingRuntime.js';
 
 const list = (value) => Array.isArray(value) ? value : [];
@@ -29,17 +29,16 @@ export function buildPhaseHighlights({ events = [], survivors = [], dead = [], m
     const sec = Number(event?.at?.sec);
     if (!event || Number(event.at?.day) !== Number(day) || event.at?.phase !== phase
       || event.at?.sec == null || !Number.isFinite(sec) || sec < 0 || sec > matchSec) return;
-    if (tracked.size && !observerEventActorIds(event).some((id) => tracked.has(id))
-      && !(event.kind === 'team_status' && String(event.teamId) === String(model?.team?.id))) return;
     const kind = category(event);
     if (!kind) return;
-    const text = describeObserverEvent(event, { nameOf, zoneName });
-    if (!text) return;
     const [group, priority, label] = kind;
     const previous = groups.get(group);
-    if (!previous || priority > previous.priority || (priority === previous.priority && sec >= previous.sec)) {
-      groups.set(group, { key: `${group}:${sec}:${index}`, group, priority, label, text, sec, clock: formatClock(sec) });
-    }
+    if (previous && (priority < previous.priority || (priority === previous.priority && sec < previous.sec))) return;
+    if (tracked.size && !observerEventInvolvesMember(event, tracked)
+      && !(event.kind === 'team_status' && String(event.teamId) === String(model?.team?.id))) return;
+    const text = describeObserverEvent(event, { nameOf, zoneName });
+    if (!text) return;
+    groups.set(group, { key: `${group}:${sec}:${index}`, group, priority, label, text, sec, clock: formatClock(sec) });
   });
   const highlights = [...groups.values()].sort((a, b) => b.priority - a.priority || b.sec - a.sec).slice(0, 3);
   if (highlights.length < 3) {

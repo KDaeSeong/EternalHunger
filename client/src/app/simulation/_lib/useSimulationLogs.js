@@ -93,7 +93,7 @@ export function useSimulationLogs({
     const pendingEvents = pendingVisibleRunEventsRef.current;
     pendingVisibleLogsRef.current = [];
     pendingVisibleRunEventsRef.current = [];
-    if (pendingLogs.length) setLogs((previous) => [...previous, ...pendingLogs]);
+    if (pendingLogs.length) setLogs((previous) => previous.concat(pendingLogs));
     if (pendingEvents.length) setVisibleRunEvents((previous) => appendVisibleRunEvents(previous, pendingEvents));
   }
   useEffect(() => {

@@ -8,6 +8,7 @@ import { lockPreparedLateGrowthCatalog } from './lateGrowthTargetRuntime.js';
 import { registerPreparedRecipes } from './gearRecipeGuardRuntime.js';
 import { GAMEPLAY_PERK_CODES, normalizeGameplayPerkCodes } from '../../../utils/gameplayPerks';
 import { measureObserverWork } from './observerWorkMeasurementRuntime.js';
+import { requestSimulationMainThreadYield } from './simulationCooperativeYieldRuntime.js';
 
 export const REPLAY_SCHEMA = 'eternal-hunger.replay.v1';
 const SETTINGS_KEYS = ['rulesetId', 'matchMode', 'statWeights', 'suddenDeathTurn', 'forbiddenZoneEnabled',
@@ -138,7 +139,9 @@ export function validateSimulationReplayRecord(record) {
   return record;
 }
 
-export function prepareSimulationRunInput(input) {
+// A replay preview needs an owned roster and catalogue, but no route graph,
+// recipe indexes or phase helpers until the player starts the match.
+export function prepareReplayPreview(input) {
   validateSimulationRunInput(input);
   const owned = cloneReplayData(input);
   const mapId = getCapturedMapId(owned.map);
@@ -146,14 +149,20 @@ export function prepareSimulationRunInput(input) {
     if (!String(actor.mapId || '')) actor.mapId = mapId;
   }
   lockPreparedLateGrowthCatalog(owned.publicItems);
+  return { ...owned.initialFrame, activeMap: owned.map, activeMapId: mapId,
+    settings: owned.settings, runSeed: owned.runSeed, sponsorPerkSnapshot: owned.sponsorPerkSnapshot || null,
+    publicItems: owned.publicItems, kiosks: owned.kiosks, droneOffers: owned.droneOffers };
+}
+
+export function prepareSimulationRunInput(input) {
+  const owned = prepareReplayPreview(input);
+  const map = owned.activeMap;
   registerPreparedRecipes(owned.publicItems);
-  const zones = applyRegionDataToZones(owned.map.zones);
-  const baseGraph = buildBaseZoneGraph(owned.map, zones);
-  const loops = getHyperloopZoneIds(owned.map, zones);
+  const zones = applyRegionDataToZones(map.zones);
+  const baseGraph = buildBaseZoneGraph(map, zones);
+  const loops = getHyperloopZoneIds(map, zones);
   const cache = {};
-  const state = { ...owned.initialFrame, activeMap: owned.map, activeMapId: mapId,
-    settings: owned.settings, runSeed: owned.runSeed, sponsorPerkSnapshot: owned.sponsorPerkSnapshot || null, publicItems: owned.publicItems,
-    kiosks: owned.kiosks, droneOffers: owned.droneOffers, zones,
+  const state = { ...owned, zones,
     zoneGraph: buildHyperloopZoneGraph(baseGraph, zones, loops),
     craftables: buildCraftableItems(owned.publicItems), itemKeyById: buildItemKeyById(owned.publicItems),
     itemMetaById: buildItemMetaById(owned.publicItems), itemNameById: buildItemNameById(owned.publicItems),
@@ -210,32 +219,40 @@ function equalReplayJson(left, right) {
     && keys.every((key) => Object.hasOwn(right, key) && equalReplayJson(left[key], right[key]));
 }
 
-// Compare the finished journals synchronously. Bound temporary strings and
-// parsed fallback objects even when an early difference changes every event.
+const JOURNAL_BATCH_SIZE = 128;
+function compareJournalBatch(left, right, start, first) {
+  const end = start + JOURNAL_BATCH_SIZE;
+  const a = serializeRunEvents(left.slice(start, end));
+  const b = serializeRunEvents(right.slice(start, end));
+  // Validate both complete inputs even after locating the first difference.
+  if (first !== -1 || a.json === b.json) return first;
+  // Key order is not meaningful. Locate the first difference, including truncation.
+  const expectedRows = JSON.parse(a.json);
+  const actualRows = JSON.parse(b.json);
+  for (let index = 0; index < Math.max(a.count, b.count); index += 1) {
+    if (!equalReplayJson(expectedRows[index], actualRows[index])) return start + index;
+  }
+  return first;
+}
+
 function firstJournalDifference(left = [], right = []) {
-  const length = Math.max(left.length, right.length);
   let first = -1;
-  const batch = 256;
-  for (let start = 0; start < length; start += batch) {
-    const end = Math.min(length, start + batch);
-    const a = serializeRunEvents(left.slice(start, end));
-    const b = serializeRunEvents(right.slice(start, end));
-    // Validate both complete inputs even after locating the first difference.
-    if (first !== -1 || a.json === b.json) continue;
-    // A different property order can change JSON without changing the event.
-    // Compare objects to locate the first real difference, including truncation.
-    const expectedRows = JSON.parse(a.json);
-    const actualRows = JSON.parse(b.json);
-    for (let index = 0; index < Math.max(a.count, b.count); index += 1) {
-      if (!equalReplayJson(expectedRows[index], actualRows[index])) { first = start + index; break; }
-    }
+  for (let start = 0; start < Math.max(left.length, right.length); start += JOURNAL_BATCH_SIZE) {
+    first = compareJournalBatch(left, right, start, first);
   }
   return first;
 }
 
 function compareNormalizedReplayResults(expected, actual) {
   const firstDifference = firstJournalDifference(expected.events, actual.events);
-  const sameFinalState = canonical(expected.finalFrame) === canonical(actual.finalFrame);
+  return finishComparison(expected, actual, firstDifference);
+}
+
+function finishComparison(expected, actual, firstDifference, capturedJson = false) {
+  // Only the private completed-run path guarantees a dense JSON snapshot.
+  // The public comparison API still accepts sparse or pre-serialization data.
+  const sameFinalState = (capturedJson && equalReplayJson(actual.finalFrame, expected.finalFrame))
+    || canonical(expected.finalFrame) === canonical(actual.finalFrame);
   const sameRandom = canonical(expected.random) === canonical(actual.random);
   const expectedHasEnding = expected?.summary && Object.hasOwn(expected.summary, 'ending');
   const actualHasEnding = actual?.summary && Object.hasOwn(actual.summary, 'ending');
@@ -256,4 +273,31 @@ export function captureAndCompareSimulationReplay(expected, input) {
     events: input.events, ...captureReplayState(input),
   }));
   return measureObserverWork('replay.compareResult', () => compareNormalizedReplayResults(expected, actual));
+}
+
+// The live journal owns detached, append-only event snapshots. Pin both lists
+// before yielding, including the last event, and detach mutable terminal state.
+// Storage and callers without that ownership guarantee keep the sync API.
+export async function compareCompletedReplay(record, input, requestYield = requestSimulationMainThreadYield) {
+  const { expected, actual } = measureObserverWork('replay.captureResult', () => ({
+    expected: { ...record, events: (record.events ?? []).slice() },
+    actual: { events: (input.events ?? []).slice(), ...captureReplayState(input) },
+  }));
+  const length = Math.max(expected.events.length, actual.events.length);
+  let start = 0, first = -1;
+  while (start < length) {
+    const pause = requestYield();
+    if (pause) await pause;
+    measureObserverWork('replay.compareResult', () => {
+      const deadline = performance.now() + 5;
+      const limit = Math.min(length, start + 8 * JOURNAL_BATCH_SIZE);
+      do {
+        first = compareJournalBatch(expected.events, actual.events, start, first);
+        start += JOURNAL_BATCH_SIZE;
+      } while (start < limit && performance.now() < deadline);
+    });
+  }
+  const pause = requestYield();
+  if (pause) await pause;
+  return measureObserverWork('replay.compareResult', () => finishComparison(expected, actual, first, true));
 }

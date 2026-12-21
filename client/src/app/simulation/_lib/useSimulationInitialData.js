@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { cloneReplayData, prepareSimulationRunInput } from './simulationReplayRuntime';
+import { cloneReplayData, prepareReplayPreview } from './simulationReplayRuntime';
 import { readGuestCharacterProfiles } from './guestCharacterProfileRuntime';
 import { INIT_API_TIMEOUT_MS, apiGet, apiGetCached, getToken, getUser, updateStoredUser } from '../../../utils/api';
 import { getMatchConfig, normalizeMatchMode } from './matchRosterRuntime';
@@ -86,7 +86,7 @@ export function useSimulationInitialData({
 
     if (replayRecord) {
       try {
-        const prepared = prepareSimulationRunInput(replayRecord.input).state;
+        const prepared = prepareReplayPreview(replayRecord.input);
         mapsRef.current = [prepared.activeMap];
         activeMapRef.current = prepared.activeMap;
         setMaps([prepared.activeMap]);

@@ -2,7 +2,7 @@ import './lib/register-simulation-modules.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { subscribeObserverWorkMeasurements } from '../src/app/simulation/_lib/observerWorkMeasurementRuntime.js';
-const { captureAndCompareSimulationReplay, captureSimulationReplayResult, cloneReplayData, compareSimulationReplay, semanticRunEvents } = await import('../src/app/simulation/_lib/simulationReplayRuntime.js');
+const { captureAndCompareSimulationReplay, captureSimulationReplayResult, cloneReplayData, compareCompletedReplay, compareSimulationReplay, semanticRunEvents } = await import('../src/app/simulation/_lib/simulationReplayRuntime.js');
 
 let checks = 0;
 const check = (name, run) => { run(); checks += 1; console.log(`PASS ${name}`); };
@@ -94,6 +94,7 @@ check('first differences, trailing events and an empty journal retain exact inde
 
 check('final state, random and absent/explicit ending semantics remain separate from events', () => {
   const base = outcome([{ kind: 'match_end' }]);
+  sameAsLegacy(base, { ...base, finalFrame: { survivors: new Array(1), dead: [] } });
   const variants = [
     { ...base, finalFrame: { survivors: [], dead: [] } }, { ...base, random: { draws: 4 } },
     { ...base, summary: {} }, { ...base, summary: { ending: undefined } }, { ...base, summary: null },
@@ -228,11 +229,45 @@ check('completion remains synchronous, preserves diagnostic spans and rejects in
   }
 });
 
-check('the product completion path uses one synchronous owned capture and keeps diagnostics separate', () => {
+{
+  const events = Array.from({ length: 4101 }, (_, i) => Object.freeze({ kind: 'action', i, ts: i }));
+  const input = { events, finalFrame: { survivors: [{ hp: 7 }] }, random: { draws: 8 }, ending: { atSec: 10 } };
+  const expected = captureSimulationReplayResult(input);
+  const rerun = cloneReplayData(input);
+  let yields = 0;
+  const waiting = compareCompletedReplay(expected, rerun, async () => { yields++; });
+  rerun.events.length = 0;
+  rerun.finalFrame.survivors[0].hp = 0;
+  rerun.random.draws++;
+  rerun.ending.atSec++;
+  assert.deepEqual(await waiting, legacyCompare(expected, expected));
+  assert.ok(yields >= 5, 'large journals must return control between slices');
+  for (const index of [0, 127, 128, 1024, 4100]) {
+    const edited = cloneReplayData(input);
+    edited.events[2] = { i: 2, kind: 'action', ts: 77 };
+    edited.events[index].i++;
+    assert.deepEqual(await compareCompletedReplay(expected, edited),
+      legacyCompare(expected, captureSimulationReplayResult(edited)));
+  }
+  for (const change of [{ events: events.slice(0, 1024) }, { finalFrame: {} }, { random: {} }, { ending: undefined }]) {
+    const changed = { ...input, ...change };
+    assert.deepEqual(await compareCompletedReplay(expected, changed),
+      legacyCompare(expected, captureSimulationReplayResult(changed)));
+  }
+  const invalid = cloneReplayData(input);
+  invalid.events[0].i = -1;
+  invalid.events.at(-1).bad = 1n;
+  await assert.rejects(compareCompletedReplay(expected, invalid), TypeError);
+  checks++;
+  console.log('PASS cooperative comparison owns the lists, yields and validates late events after a difference');
+}
+
+check('the product keeps storage synchronous and awaits all replay slices before reporting results', () => {
   const source = readFileSync(new URL('../src/app/simulation/_lib/useSimulationReplay.js', import.meta.url), 'utf8');
   const runtime = readFileSync(new URL('../src/app/simulation/_lib/simulationReplayRuntime.js', import.meta.url), 'utf8');
   assert.match(source, /measureObserverWork\('replay\.captureResult', \(\) => captureSimulationReplayResult/);
-  assert.match(source, /captureAndCompareSimulationReplay\(replayRecord, resultInput\)/);
+  assert.match(source, /await compareCompletedReplay\(replayRecord, resultInput\)/);
+  assert.match(runtime, /measureObserverWork\('replay\.compareResult', \(\) => finishComparison/);
   assert.match(runtime, /measureObserverWork\('replay\.captureResult', \(\) => \(\{\s*events: input\.events, \.\.\.captureReplayState\(input\)/);
   assert.match(runtime, /firstJournalDifference\(expected\.events, actual\.events\)/);
   assert.match(runtime, /measureObserverWork\('replay\.compareResult', \(\) => compareNormalizedReplayResults/);

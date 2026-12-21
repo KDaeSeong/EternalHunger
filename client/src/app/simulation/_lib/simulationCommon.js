@@ -150,11 +150,19 @@ export function crateTypeLabel(crateType) {
   return '상자';
 }
 
+// Region and recipe scans repeatedly compare the same short names. Key by
+// string value only so a modified catalogue row always reads its current name.
+const matchKeys = new Map();
 export function normalizeMatchKey(v) {
-  // NOTE: 정규식 문자 클래스 내 '-'는 범위로 해석될 수 있으니 끝으로 옮기거나 이스케이프한다.
-  return String(v || '').toLowerCase()
-    .replace(/\s+/g, '')
-    .replace(/[·・_.(),-]/g, '');
+  const name = String(v || '');
+  const hit = matchKeys.get(name);
+  if (hit !== undefined) return hit;
+  const key = name.toLowerCase().replace(/[\s·・_.(),-]/g, '');
+  if (name.length <= 96) {
+    if (matchKeys.size >= 1024) matchKeys.clear();
+    matchKeys.set(name, key);
+  }
+  return key;
 }
 
 export function findItemByKeywords(publicItems, keywords) {

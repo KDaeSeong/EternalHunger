@@ -20,6 +20,8 @@ const { subscribeObserverWorkMeasurements } = await import('../src/app/simulatio
 const taskYield = () => new Promise((resolve) => setImmediate(resolve));
 const now = () => Number.NaN;
 const args = process.argv.slice(2);
+const evaluation = args[0] === '--evaluation';
+if (evaluation) args.shift();
 const probe = args.length === 1 && /^--cpu-(profile|time)=(\d{1,16})$/.exec(args[0]);
 if (probe) args.pop();
 assert.ok(args.every((arg) => arg === '--finite-transport'), `Unknown arguments: ${args.filter((arg) => arg !== '--finite-transport').join(' ')}`);
@@ -330,7 +332,9 @@ async function runWorker(savedInput, { finiteTransport: useFiniteTransport = fal
     droppedWorkerMeasurementEntries, sourceFrameReceipts };
 }
 
-const fixture = JSON.parse(await createRandomIsolationInput(probe?.[2] || '1101'));
+const matchSeed = probe?.[2] || (evaluation ? '1789192220412' : '1101');
+const fixture = JSON.parse(await createRandomIsolationInput(matchSeed,
+  evaluation ? { initialRosterSeed: 'EVALUATION_SETUP:' + matchSeed } : undefined));
 const savedInput = createSimulationRunInput({ activeMap: fixture.map, runSeed: fixture.runSeed,
   settings: fixture.settings, publicItems: fixture.items, survivors: fixture.survivors,
   dead: [], kiosks: [], droneOffers: [], spawnState: null });
@@ -343,7 +347,8 @@ if (probe) {
   assert.equal(run.counters.finishCalls, 1);
   assert.equal(run.finish.events.filter(event => event.kind === 'match_end').length, 1);
   const { events, logEntries, random, options, finalFrame } = run.finish;
-  const evidence = { seed: fixture.runSeed, input: digest(savedInput), phases: run.counters.phases,
+  const evidence = { seed: fixture.runSeed, input: digest(savedInput),
+    matchInput: digest({ ...savedInput, engineVersion: undefined }), phases: run.counters.phases,
     frames: run.phaseCpu.reduce((total, phase) => total + phase.frames, 0), events: events.length,
     eventHash: digest(events), logs: digest(logEntries), rng: digest(random),
     ending: digest(options.ending), final: digest(finalFrame), ticks: options.ending.atSec };

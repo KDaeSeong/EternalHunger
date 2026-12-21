@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { captureAndCompareSimulationReplay, captureSimulationReplayResult, createSimulationRunInput, prepareSimulationRunInput, REPLAY_SCHEMA, validateSimulationReplayRecord } from './simulationReplayRuntime';
+import { compareCompletedReplay, captureSimulationReplayResult, createSimulationRunInput, prepareSimulationRunInput, REPLAY_SCHEMA, validateSimulationReplayRecord } from './simulationReplayRuntime';
 import { classifySimulationReplayStorageError, saveSimulationReplay } from './simulationReplayStorage';
 import { measureObserverWork } from './observerWorkMeasurementRuntime.js';
 
@@ -36,7 +36,8 @@ export function useSimulationReplay(replayRecord = null) {
       if (!runInputRef.current || !lastFrameRef.current || !random) throw new Error('경기의 시작 조건 또는 종료 기록이 없습니다.');
       const resultInput = { events, finalFrame: lastFrameRef.current, random, ending };
       if (replayRecord) {
-        const comparison = captureAndCompareSimulationReplay(replayRecord, resultInput);
+        setReplayStatus({ kind: 'comparing', text: '원본과 사건·최종 상태·종료 판정을 비교하고 있습니다.' });
+        const comparison = await compareCompletedReplay(replayRecord, resultInput);
         savedRecordRef.current = replayRecord;
         setReplayStatus({ kind: comparison.matched ? 'matched' : 'different', comparison,
           text: comparison.matched

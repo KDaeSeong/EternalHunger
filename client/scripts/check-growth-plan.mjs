@@ -9,7 +9,7 @@ const { tryImmediateCraftFromSpecial } = await import('../src/app/simulation/_li
 const { rollEarlyRouteLoot } = await import('../src/app/simulation/_lib/fieldRouteLootRuntime.js');
 const { prepareInventoryForCraftLoot } = await import('../src/app/simulation/_lib/craftRuntime.js');
 const { resolveActorNextMoveZone } = await import('../src/app/simulation/_lib/actorMovementDecisionHelpers.js');
-const { prepareActorPhaseActionPlan } = await import('../src/app/simulation/_lib/phaseActionQueueRuntime.js');
+const { prepareActorPhaseActionPlan, prepareActorPhaseActionQueue } = await import('../src/app/simulation/_lib/phaseActionQueueRuntime.js');
 const { runActorQueuedActionStep } = await import('../src/app/simulation/_lib/phaseActorQueuedActionStepRuntime.js');
 const { runPhaseActorActionPipeline } = await import('../src/app/simulation/_lib/phaseActorActionPipelineRuntime.js');
 const { buildTeamMovementPlans } = await import('../src/app/simulation/_lib/teamTacticsRuntime.js');
@@ -403,9 +403,23 @@ await check('farming holds its first-day position and only local ingredients ent
 await check('a ready growth craft outranks further farming and preview leaves inventory and equipment untouched', () => {
   const actor = fixture(); refreshActorGrowthPlan(actor, fixtureItems, world); receive(actor, 'raw');
   autoEquipBest(actor, meta); const equippedBefore = structuredClone(actor.equipped);
-  const queue = prepareActorPhaseActionPlan({ state: { actor, ...world, publicItems: fixtureItems, craftables: fixtureItems, itemMetaById: meta, itemNameById: names, ruleset, nextDay: 1, nextPhase: 'morning' } });
+  const state = { actor, ...world, publicItems: fixtureItems, craftables: fixtureItems, itemMetaById: meta, itemNameById: names, ruleset, nextDay: 1, nextPhase: 'morning' };
+  const queue = prepareActorPhaseActionPlan({ state });
   assert.equal(queue.queuedActionType, 'craft'); assert.equal(invQty(actor.inventory, 'raw'), 1);
   assert.deepEqual(actor.equipped, equippedBefore);
+  // Growth planning refreshes reservation tags. Isolate the subsequent
+  // candidate decision to check its successful preview against frozen inputs.
+  const originalInventory = structuredClone(actor.inventory);
+  for (const entry of actor.inventory) Object.freeze(entry);
+  Object.freeze(actor.inventory);
+  Object.freeze(actor.equipped);
+  const decision = prepareActorPhaseActionQueue({ state });
+  assert.equal(decision.craftPreview?.changed, true);
+  assert.deepEqual(actor.equipped, equippedBefore);
+  assert.deepEqual(actor.inventory, originalInventory);
+  assert.equal(actor._craftRevision, undefined);
+  assert.equal(actor._craftDebug, undefined);
+  assert.ok(!Object.hasOwn(queue, 'craftProbeActor'));
 });
 await check('a one-second opening craft locks only its own next action, not twenty seconds of growth or world time', () => {
   const actor = fixture(); refreshActorGrowthPlan(actor, fixtureItems, world); receive(actor, 'left'); receive(actor, 'right');
@@ -502,6 +516,18 @@ await check('resting neither reserves wildlife nor opens a field crate as a hidd
   assert.equal(summary.restChosen, 1);
   assert.equal(summary.growth.rest, 1);
   assert.match(summary.growthLine, /안전 대기 1회/);
+});
+await check('equal shortest paths keep neighbor order and re-read forbidden zones on every decision', () => {
+  const actor = fixture();
+  receive(actor, 'left');
+  const graph = { a: ['d', 'b'], d: ['c'], b: ['c'], c: [] };
+  const context = { ...world, zoneGraph: graph, forbiddenIds: new Set() };
+  assert.equal(buildActorGrowthPlan(actor, fixtureItems, context).nextStep, 'd');
+  context.forbiddenIds.add('d');
+  assert.equal(buildActorGrowthPlan(actor, fixtureItems, context).nextStep, 'b');
+  context.forbiddenIds.clear();
+  graph.a.reverse();
+  assert.equal(buildActorGrowthPlan(actor, fixtureItems, context).nextStep, 'b');
 });
 await check('forbidden paths are rejected; blocked targets replan to a reachable equipment branch', () => {
   const actor = fixture(); actor.zoneId = 'c';

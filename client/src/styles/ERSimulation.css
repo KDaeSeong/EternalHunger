@@ -2749,6 +2749,13 @@
   overflow: hidden;
 }
 
+/* Isolate the map image and restriction mask from rapid marker updates.
+   The tracked marker's gold outline and keyboard focus remain visible. */
+.simulation-stage[data-fast-observer] .minimap-terrain { will-change: transform; }
+.simulation-stage[data-fast-observer] .minimap-markers :is(.minimap-character-token, .minimap-team-cluster):not(:focus-visible) {
+  filter: none;
+}
+
 .minimap-reference-map {
   pointer-events: none;
   image-rendering: auto;

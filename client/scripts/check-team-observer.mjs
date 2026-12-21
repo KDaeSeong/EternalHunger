@@ -1,7 +1,7 @@
 import './lib/register-simulation-modules.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-const { buildTeamObserverModel, describeObserverReason, describeObserverEvent, observerEventActorIds, getObserverVisibleActors } = await import('../src/app/simulation/_lib/teamObserverRuntime.js');
+const { buildTeamObserverModel, describeObserverReason, describeObserverEvent, observerEventActorIds, observerEventInvolvesMember, getObserverVisibleActors } = await import('../src/app/simulation/_lib/teamObserverRuntime.js');
 const { getActorGrowthProgress, buildActorGrowthPlan } = await import('../src/app/simulation/_lib/growthPlanRuntime.js');
 const { getEquipSummary } = await import('../src/app/simulation/_lib/survivorRuntime.js');
 const { formatClock } = await import('../src/app/simulation/_lib/simulationFormattingRuntime.js');
@@ -51,6 +51,12 @@ check('opponents, victims, helpers and actual engagement participants link event
   const ids = observerEventActorIds({ who: 'a', a: 'b', b: 'c', by: 'd', targetId: 'e', victimId: 'f', chaserId: 'g',
     helpers: ['h'], assistIds: ['i'], participants: ['a', 'j'], teams: [['k'], ['l']] });
   assert.deepEqual(ids.sort(), 'abcdefghijkl'.split(''));
+  for (const e of [{ who: '', by: 0 }, { targetId: 't', assistIds: [''] }, { teams: [['a'], ['b', '']] },
+    { kind: 'dimension_rift_reward_closed', memberIds: ['m', ''] }]) {
+    for (const id of ['', '0', 'a', 'b', 't', 'm']) {
+      assert.equal(observerEventInvolvesMember(e, new Set([id])), observerEventActorIds(e).includes(id));
+    }
+  }
   const model = buildTeamObserverModel({ survivors: [actor('a'), actor('b', 'team:2')], teamId: 'team:1', matchSec: 10,
     events: [event('team_strike', 3, { who: 'b', targetId: 'a', damage: 12 }), event('team_cover', 4, { who: 'b', helpers: ['a'] })] });
   assert.equal(model.recent.length, 2);

@@ -1,4 +1,4 @@
-import { observerEventActorIds } from '../_lib/teamObserverRuntime';
+import { observerEventInvolvesMember } from '../_lib/teamObserverRuntime';
 
 export function createTeamObserverEventProjection(ids) {
   const memberIds = new Set(ids);
@@ -17,7 +17,7 @@ export function createTeamObserverEventProjection(ids) {
 
         let related = relevance.get(event);
         if (related === undefined) {
-          related = observerEventActorIds(event).some((id) => memberIds.has(id));
+          related = observerEventInvolvesMember(event, memberIds);
           relevance.set(event, related);
         }
         // Preserve positions for same-time ordering and the displayed row keys.

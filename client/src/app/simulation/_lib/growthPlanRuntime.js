@@ -1,7 +1,6 @@
 import { getCraftRecipeTerms } from './gearRecipeGuardRuntime.js';
 import { canReceiveItem, getInvItemId, getInvRules, indexInventoryQuantities, inferEquipSlot, inferItemCategory } from './inventoryRules';
 import { getFieldItemSourceZones, getFieldResourceQty } from './fieldResourceRuntime';
-import { bfsNextStepToAnyTarget } from './pathfindingRuntime';
 import { getLateGrowthDecision, getLateGrowthTargets } from './lateGrowthTargetRuntime.js';
 import { prepareCraftTransaction } from './craftTransactionRuntime.js';
 import { areEquipmentWeaponTypesCompatible } from '../../../utils/equipmentCatalog.js';
@@ -234,8 +233,8 @@ export function getGrowthRecipeWork(actor, items, targetId, options = {}) {
 
 // Recompute remaining recipe work from actual inventory. Consumed raw materials
 // represented by an owned intermediate are not requested a second time.
-function planGrowthTarget(actor, items, target, base, { mapObj, forbiddenIds, zoneGraph, fieldResources, ruleset,
-  distances, sourceZones, routes, inventoryQuantities, recipeTermsById }, strictSources = false) {
+function planGrowthTarget(actor, items, target, base, { mapObj, forbiddenIds, fieldResources, ruleset,
+  getRoutes, sourceZones, inventoryQuantities, recipeTermsById }, strictSources = false) {
   const byId = indexCatalog(items);
   base = { ...base, targetId: String(target._id), targetKey: target.itemKey || target.externalId || String(target._id),
     targetSlot: inferEquipSlot(target), targetTier: Number(target.tier) || 0, targetName: target.name || '',
@@ -247,7 +246,7 @@ function planGrowthTarget(actor, items, target, base, { mapObj, forbiddenIds, zo
     const item = byId.get(row.itemId);
     if (!sourceZones.has(item)) sourceZones.set(item, getGrowthItemZones(item, mapObj, forbiddenIds, fieldResources));
     const sources = sourceZones.get(item);
-    const zones = sources.filter((id) => distances.has(id));
+    const zones = sources.filter((id) => getRoutes().has(id));
     if (sources.length && !zones.length) hasUnsafeSource = true;
     return { ...row, zones };
   });
@@ -265,13 +264,10 @@ function planGrowthTarget(actor, items, target, base, { mapObj, forbiddenIds, zo
   }
   const candidates = new Map();
   for (const row of base.missing) for (const zone of row.zones) candidates.set(zone, (candidates.get(zone) || 0) + row.need);
-  // Distance, demand and the zone ID determine priority without a route.
-  // Resolve only the winning route, falling through if an edge is unusable.
-  const ranked = [...candidates].map(([zoneId, need]) => ({ zoneId, need, distance: distances.get(zoneId) }));
+  const ranked = [...candidates].map(([zoneId, need]) => ({ zoneId, need, distance: getRoutes().get(zoneId).distance }));
   ranked.sort((a, b) => (a.distance - b.distance) || b.need - a.need || a.zoneId.localeCompare(b.zoneId));
   for (const { zoneId } of ranked) {
-    if (!routes.has(zoneId)) routes.set(zoneId, bfsNextStepToAnyTarget(current, new Set([zoneId]), zoneGraph, forbiddenIds));
-    const { nextStep } = routes.get(zoneId);
+    const { nextStep } = getRoutes().get(zoneId);
     if (!nextStep || nextStep === current) continue;
     base.targetZoneId = zoneId;
     base.nextStep = nextStep;
@@ -305,16 +301,29 @@ export function buildActorGrowthPlan(actor, items, { mapObj, forbiddenIds = new 
     reservedQtyById: {}, componentIds: [], readyCraftId: '', currentZoneItemIds: [],
     targetZoneId: '', nextStep: '', blocked: '' };
   const current = String(actor.zoneId || '');
-  const distances = new Map([[current, 0]]), frontier = [current];
-  for (let i = 0; i < frontier.length; i++) for (const next of zoneGraph[frontier[i]] || []) {
-    if (forbiddenIds.has(next) || distances.has(next)) continue;
-    distances.set(next, distances.get(frontier[i]) + 1); frontier.push(next);
+  // Keep the first hop at discovery, in the same neighbor order as the
+  // single-destination BFS. Ready recipes need no graph traversal.
+  let routes;
+  function getRoutes() {
+    if (routes) return routes;
+    routes = new Map([[current, { distance: 0, nextStep: current }]]);
+    const frontier = [current];
+    for (let i = 0; i < frontier.length; i++) {
+      const from = frontier[i], route = routes.get(from);
+      for (const raw of Array.isArray(zoneGraph[from]) ? zoneGraph[from] : []) {
+        const next = String(raw || '');
+        if (!next || forbiddenIds.has(next) || routes.has(next)) continue;
+        routes.set(next, { distance: route.distance + 1, nextStep: i === 0 ? next : route.nextStep });
+        frontier.push(next);
+      }
+    }
+    return routes;
   }
   // These reads are shared only while evaluating this actor's alternatives.
   // A later action must re-read depleted stock, changed zones and forbidden
   // paths; never attach this lookup to an actor, saved frame or global cache.
-  const context = { mapObj, forbiddenIds, zoneGraph, fieldResources, ruleset, distances, inventoryQuantities,
-    sourceZones: new Map(), routes: new Map(), recipeTermsById: new Map() };
+  const context = { mapObj, forbiddenIds, fieldResources, ruleset, getRoutes, inventoryQuantities,
+    sourceZones: new Map(), recipeTermsById: new Map() };
   const plans = [];
   let viable;
   let waitingFocus;

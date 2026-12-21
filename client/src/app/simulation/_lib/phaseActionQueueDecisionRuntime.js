@@ -100,9 +100,12 @@ export function prepareActorPhaseActionQueue({
     queuedDroneOrder = null;
   }
 
+  // Preview is local. Craft transactions build a new inventory, and auto-equip,
+  // acquisitions and debug fields replace their values on the draft. Never
+  // expose the draft or clone the actor's entire combat history and catalogue.
   const craftProbeActor = (didMove || fleeInterruptReason || recovering)
     ? null
-    : { ...structuredClone(updated), _itemKeyById: itemKeyById };
+    : { ...updated, _itemKeyById: itemKeyById };
   const craftPreview = craftProbeActor
     ? tryAutoCraftFromInventory(craftProbeActor, craftables, itemNameById, itemMetaById, nextDay, phaseIdxNow, ruleset, publicItems)
     : null;
@@ -382,7 +385,6 @@ export function prepareActorPhaseActionQueue({
     blockedReasons,
     candidatePreview,
     craftPreview,
-    craftProbeActor,
     queuePreview,
     queueScoredCandidates,
     queuedActionType,

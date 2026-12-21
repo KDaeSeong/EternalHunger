@@ -18,7 +18,15 @@ export function appendVisibleRunEvents(previous, incoming, limit = RUN_EVENT_VIE
   const max = Math.max(1, Math.floor(Number(limit) || RUN_EVENT_VIEW_LIMIT));
   if (!added.length) return before;
   if (added.length >= max) return added.slice(-max);
-  return [...before.slice(-Math.max(0, max - added.length)), ...added];
+  // One output array even when the visible window rolls over. The full
+  // journal and its immutable event snapshots remain owned by the recorder.
+  if (before.length + added.length <= max) return before.concat(added);
+  const retained = max - added.length;
+  const result = new Array(max);
+  const offset = before.length - retained;
+  for (let i = 0; i < retained; i++) result[i] = before[offset + i];
+  for (let i = 0; i < added.length; i++) result[retained + i] = added[i];
+  return result;
 }
 
 export function appendSimulationLog({

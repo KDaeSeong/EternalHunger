@@ -218,7 +218,7 @@ export default function SimulationMainStage({
     : recap && matchSec - recap.lastSec < 15
       ? `${recap.zone} · ${recap.score} · ${recap.gains}` : goal?.reason;
   const battlefield = (
-      <div className="simulation-stage">
+      <div className="simulation-stage" data-fast-observer={autoSpeed >= 8 && !isGameOver ? 'true' : undefined}>
         <div className="simulation-battlefield-column">
           {day > 0 ? <details className="simulation-field-details">
             <summary>필드 현황<span className="observer-field-label"> · 자원·보스·야생동물</span>
