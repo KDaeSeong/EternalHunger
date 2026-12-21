@@ -7,6 +7,7 @@ import { createTeamObserverEventProjection } from './teamObserverEventProjection
 import { measureObserverWork } from '../_lib/observerWorkMeasurementRuntime';
 import { buildObserverRoster, buildObserverObjectives } from '../_lib/teamObserverRuntime';
 import { describeLastClash } from './observerClash.js';
+import { battleTimeline, followObserverTeam, liveBattle, summarizeExchange } from './observerBattle.js';
 import { finalContact, observeContact } from './observerContact.js';
 import { describeObserverGoal } from './observerBrief.js';
 import SimulationObserverBrief from './SimulationObserverBrief';
@@ -137,7 +138,12 @@ export default function SimulationMainStage({
     setObserverTab(nextId);
     observerTabsRef.current[nextId]?.focus();
   };
-  const roster = useMemo(() => buildObserverRoster(survivors, dead, observedTeamId), [survivors, dead, observedTeamId]);
+  const [camera, setCamera] = useState('fit');
+  const timeline = useMemo(() => battleTimeline(runEvents, true), [runEvents]);
+  const selection = useMemo(() => buildObserverRoster(survivors, dead, observedTeamId), [survivors, dead, observedTeamId]);
+  const roster = useMemo(() => camera === 'follow' ? followObserverTeam(selection, timeline, matchSec) : selection,
+    [camera, selection, timeline, matchSec]);
+  const battle = useMemo(() => liveBattle(timeline, roster, matchSec, getZoneName), [timeline, roster, matchSec, getZoneName]);
   const observerTrackedActorIds = useMemo(
     () => measureObserverWork('observer.trackedActors', () => roster.team?.members.map(getObserverActorId) || []),
     [roster]
@@ -188,11 +194,11 @@ export default function SimulationMainStage({
   const observerModel = useMemo(() => {
     if (observerTab !== 'team') return null;
     return measureObserverWork('observer.teamModel', () => buildTeamObserverModel({
-      roster, survivors, dead, events: observerEventWindow.eventsRef, eventWindow: observerEventWindow, teamId: observedTeamId, matchSec,
+      roster, survivors, dead, events: observerEventWindow.eventsRef, eventWindow: observerEventWindow, teamId: watchedId, matchSec,
       publicItems, killCounts, assistCounts, isGameOver, zoneName: getZoneName,
       spawnState, forbiddenIds: forbiddenNow, settings, day, phase,
     }));
-  }, [observerTab, roster, survivors, dead, observerEventWindow, observedTeamId, matchSec, publicItems, killCounts, assistCounts, isGameOver, getZoneName, spawnState, forbiddenNow, settings, day, phase]);
+  }, [observerTab, roster, survivors, dead, observerEventWindow, watchedId, matchSec, publicItems, killCounts, assistCounts, isGameOver, getZoneName, spawnState, forbiddenNow, settings, day, phase]);
   const goal = roster.team && day > 0 ? describeObserverGoal({
     roster, living, rows: cues, matchSec, day, phase, isGameOver, settings, survivors, dead, contact,
     zoneName: getZoneName, endgame: spawnState?.endgame, observedMembers: observerModel?.members,
@@ -206,6 +212,7 @@ export default function SimulationMainStage({
     rows: cues, members: observerEventProjection.memberIds, matchSec, isGameOver, zoneName: getZoneName,
     nameOf: id => roster.actors.get(String(id))?.name,
   }), [cues, observerEventProjection, matchSec, isGameOver, getZoneName, roster]);
+  const exchange = summarizeExchange(timeline, recap, roster.actors, observerEventProjection.memberIds);
   const mobileDetail = contact
     ? `${contact.zone} · 위험도 ${contact.risk} · 아군 ${contact.allyCount}명 ${contact.allyPower} / 적군 ${contact.enemyCount}명 ${contact.enemyPower}`
     : recap && matchSec - recap.lastSec < 15
@@ -231,6 +238,8 @@ export default function SimulationMainStage({
             {mobileDetail || '경기 시작 후 관전 팀의 이동 이유와 전력이 표시됩니다.'}
           </div>
           <SimulationMinimapPanel
+            battle={battle} camera={camera} onCamera={setCamera} finalists={aliveTeamCount === 2}
+            cameraZone={battle.focus?.watched ? battle.focus.zoneId : living[0]?.zoneId || battle.focus?.zoneId}
             trackedActorIds={observerTrackedActorIds}
             activeMapId={activeMapId}
             closeUiModal={closeUiModal}
@@ -266,7 +275,7 @@ export default function SimulationMainStage({
 
         <aside className="simulation-side-column" aria-label="관전과 경기 기록">
           <SimulationObserverBrief model={roster} goal={goal} pace={pace} onTeamChange={setObservedTeamId}
-            contact={contact} recap={recap} />
+            contact={contact} recap={exchange ? { ...recap, evidence: [...recap.evidence, exchange] } : recap} />
           <div className="simulation-observer-tabs" role="tablist" aria-label="관전 정보">
             {observerTabs.map((option, index) => (
               <button key={option.id} type="button" role="tab" id={`${observerId}-${option.id}-tab`}
@@ -282,7 +291,7 @@ export default function SimulationMainStage({
             {observerTab === 'team'
               ? <>
                 <SimulationPhaseHighlights model={observerModel} events={runEvents} survivors={survivors} dead={dead}
-                  day={day} phase={phase} matchSec={matchSec} zoneName={getZoneName} />
+                  day={day} phase={phase} matchSec={matchSec} zoneName={getZoneName} battle={battle} />
                 <SimulationTeamObserverPanel model={observerModel} isGameOver={isGameOver} />
               </>
               : null}

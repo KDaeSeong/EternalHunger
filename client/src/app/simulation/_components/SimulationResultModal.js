@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import SimulationReview from './SimulationReview';
 import { useAuthUser } from '../../../utils/client-auth';
 import { resolveCosmeticPerks } from '../../../utils/cosmeticPerks';
 import '../../../styles/PerkCosmetics.css';
@@ -34,6 +35,7 @@ function DetailRow({ label, children }) {
 }
 
 export default function SimulationResultModal({
+  review,
   open,
   gameEndReason,
   winner,
@@ -237,6 +239,7 @@ export default function SimulationResultModal({
               </div>
             </div>
 
+            {review && <SimulationReview {...review} />}
             <details className="result-details">
               <summary>상세 통계 {detailCount ? `(${detailCount})` : ''}</summary>
               <div className="result-detail-grid">

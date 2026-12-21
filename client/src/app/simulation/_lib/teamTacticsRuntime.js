@@ -1,4 +1,5 @@
 import { areSameTeam, getActorTeamId } from './teamRuntime';
+import { orderContestZones, retreatThreshold } from './squadStrategyRuntime.js';
 import { estimateMovePower, isPlanningMovePowerSnapshot } from './movePowerRuntime';
 import { getCombatMapId, getCombatSpaceId, shareCombatSpace } from '../../../utils/combatSpaceLogic.js';
 import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic.js';
@@ -274,7 +275,7 @@ export function* buildTeamCoordinationSteps({
     const rotationWaiting = waitingFor.length > 0;
     const canPlanRecipe = grouped && !rotationWaiting && !spawnState?.endgame
       && members.every((row) => Number(row.hp) > Math.max(0, Number(ruleset?.ai?.recoverHpBelow ?? 38)))
-      && !assessTeamCombat(leader, roster, { estimatePower, minRatio: Number(ruleset?.ai?.fightAvoidMinRatio ?? 0.4) }).shouldAvoid;
+      && !assessTeamCombat(leader, roster, { estimatePower, minRatio: retreatThreshold(leader, Number(ruleset?.ai?.fightAvoidMinRatio ?? 0.4)) }).shouldAvoid;
     const recipeRoute = createTeamRecipeRouteQuery(leader, roster, zoneGraph, forbiddenIds,
       { estimatePower, maxDepth: destinationDepth, travelParty: members });
     const teamResource = canPlanRecipe
@@ -295,7 +296,10 @@ export function* buildTeamCoordinationSteps({
       let rejectedReason = '';
       // Keep the leader's order, but a rejected first destination must not
       // discard its safe alternatives or restore individual unsafe targets.
-      for (const candidate of candidates) {
+      const orderedZones = requiresSource && !teamResource && !teamPurchase
+        ? orderContestZones(leader, candidates, zoneId => assessTeamCombat(leader, roster, { zoneId, estimatePower }))
+        : candidates;
+      for (const candidate of orderedZones) {
         if (forbiddenIds.has(candidate)) { rejectedReason ||= 'forbidden_path'; continue; }
         const captured = captureMovementObjective(proposed, candidate, { spawnState, ruleset, publicItems });
         if ((requiresSource && !captured) || (captured && !members.every(actor =>

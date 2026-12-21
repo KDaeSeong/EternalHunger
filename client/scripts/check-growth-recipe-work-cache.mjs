@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 const { getGrowthRecipeWork } = await import('../src/app/simulation/_lib/growthPlanRuntime.js');
 const { getCraftRecipeTerms } = await import('../src/app/simulation/_lib/gearRecipeGuardRuntime.js');
+const { buildCraftDebugInfo } = await import('../src/app/simulation/_lib/craftRuntime.js');
 const { canReceiveItem, getInvItemId, getInvRules, inferEquipSlot } = await import('../src/app/simulation/_lib/inventoryRules.js');
 const { areEquipmentWeaponTypesCompatible } = await import('../src/utils/equipmentCatalog.js');
 const { prepareCraftTransaction } = await import('../src/app/simulation/_lib/craftTransactionRuntime.js');
@@ -286,4 +287,17 @@ assert.deepEqual(measuredResult, measuredExpected, 'read reduction must preserve
 assert.equal(qtyReads, 2,
   `one ruleset-free ready recipe should normalize its ingredient once (guard reads qty twice); observed ${qtyReads} reads`);
 
-console.log(`PASS ${compared} exact reference comparisons; one-call recipe reads=${qtyReads}`);
+// Keep ingredient merging, first-on-tie and fresh quantities between decisions.
+const debugActor = actor([{ itemId: 'a' }, { itemId: 'a', qty: '2' }, { itemId: 'b', qty: -1 }]);
+const recipe = (name, ingredients) => ({ _id: name, name, recipe: { ingredients } });
+const first = recipe('first', [{ itemId: 'a', qty: 2 }, { itemId: 'a' }, { itemId: 'b', qty: 2 }]);
+const second = recipe('second', [{ itemId: 'a' }, { itemId: 'c' }]);
+const invalid = recipe('invalid', [{ itemId: 'a', qty: 0 }]);
+const debug = () => buildCraftDebugInfo(debugActor, [invalid, first, second], { b: '실' });
+assert.equal(debug().targetName, 'first');
+assert.deepEqual(debug().missing, ['실 x2']);
+debugActor.inventory[1].qty = 1;
+assert.equal(debug().targetName, 'second');
+assert.deepEqual(debug().missing, ['c x1']);
+assert.equal(buildCraftDebugInfo(debugActor, [invalid]).code, 'recipe_none');
+console.log(`PASS ${compared} exact reference comparisons, craft diagnostics; one-call recipe reads=${qtyReads}`);

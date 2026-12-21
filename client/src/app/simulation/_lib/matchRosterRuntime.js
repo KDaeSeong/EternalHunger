@@ -1,4 +1,5 @@
 import { normalizeRuntimeSurvivor, normalizeRuntimeSurvivorList } from './survivorRuntime';
+import { assignStrategies } from './squadStrategyRuntime.js';
 import { shuffleArray } from './simulationCommon';
 import { assignSimulationTeams, getAliveTeams } from './teamRuntime';
 import { validateCustomRosterDraft } from './customRosterRuntime';
@@ -97,7 +98,7 @@ export function buildCustomParticipantsForRun(list, draft = {}, src = {}) {
     ...validation,
     errors: [],
     missingIds: [],
-    participants: applyMatchTeams(picked, src),
+    participants: assignStrategies(applyMatchTeams(picked, src), cfg.teamSize > 1 ? draft.strategies : null),
     ready: true,
   };
 }

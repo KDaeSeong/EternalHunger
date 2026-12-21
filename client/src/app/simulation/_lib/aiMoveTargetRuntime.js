@@ -1,4 +1,5 @@
 import { simulationRandom } from '../../../utils/simulationRandom.js';
+import { squadStrategy } from './squadStrategyRuntime.js';
 import {
   hash32,
 } from './simulationCommon';
@@ -160,6 +161,23 @@ export function chooseAiMoveTargets({ actor, craftGoal, upgradeNeed, mapObj, spa
       .map((n) => String(n.zoneId))
       .filter((zid) => zid && !forbiddenIds.has(String(zid)))
   );
+  // Only divert discretionary roaming. A named recipe, opening route or
+  // expiring rift keeps its existing precedence.
+  const style = squadStrategy(actor);
+  if (!openingGrowth && !hasNamedRareNeed && !hasGoal && !s?.endgame && !needVf) {
+    const here = String(actor?.zoneId || '');
+    if (style === 'ambush' && activeCoreZones.includes(here) && isAtOrAfterWorldTime(day, phase, 1, 'night')) {
+      return markObjectiveTarget({ targets: [here], reason: '특수 재료 매복' }, actor, 'natural_core', 'core');
+    }
+    if (style === 'attack' && actor.hp > .65 * actor.maxHp) {
+      for (const [key, unlockDay, unlockPhase] of [['omega', 4, 'day'], ['alpha', 2, 'night']]) {
+        const boss = bosses[key];
+        if (!boss?.alive || !boss.zoneId || forbiddenIds.has(String(boss.zoneId))
+          || !isAtOrAfterWorldTime(day, phase, unlockDay, unlockPhase)) continue;
+        return markObjectiveTarget({ targets: [String(boss.zoneId)], reason: key === 'omega' ? '오메가 선점' : '알파 선점' }, actor, 'boss', key);
+      }
+    }
+  }
   if (isAtOrAfterWorldTime(day, phase, 1, 'night') && activeCoreZones.length) {
     const key = String(actor?._id || actor?.id || actor?.name || '');
     const roll = (hash32(key) % 100) / 100;

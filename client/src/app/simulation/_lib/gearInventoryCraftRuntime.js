@@ -8,7 +8,7 @@ import {
   getInvItemId,
   inferEquipSlot,
   inferItemCategory,
-  invQty,
+  indexInventoryQuantities,
 } from './inventoryRules';
 import { ensureEquipped } from './survivorRuntime';
 import {
@@ -43,11 +43,8 @@ export function tryAutoCraftFromInventory(actor, craftables, itemNameById, itemM
   const growthIds = actor._growthPlan?.targetId ? new Set(actor._growthPlan.craftIds) : null;
   // Inventory cannot change during the read-only candidate filters. Do not
   // retain quantities across a transaction, another action, or saved frames.
-  const quantities = new Map();
-  const ownedQty = (id) => {
-    if (!quantities.has(id)) quantities.set(id, invQty(inv0, id));
-    return quantities.get(id);
-  };
+  const quantities = indexInventoryQuantities(inv0);
+  const ownedQty = (id) => quantities.get(id) || 0;
 
   const candidates = (Array.isArray(craftables) ? craftables : [])
     .filter((item) => {

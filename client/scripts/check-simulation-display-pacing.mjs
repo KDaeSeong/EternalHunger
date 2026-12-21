@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 const { createVisibleClockPacer } = await import('../src/app/simulation/_lib/visibleClockPacingRuntime.js');
+const { phaseIntermissionMs } = await import('../src/app/simulation/_lib/simulationSpeedRuntime.js');
 const { beginSimulationPhase } = await import('../src/app/simulation/_lib/phasePreparationRuntime.js');
 let checks = 0;
 async function check(name, run) { await run(); checks++; console.log(`PASS ${name}`); }
@@ -18,6 +19,9 @@ function fixture() {
       return wait;
     } };
 }
+await check('phase transitions retain the low-speed delays and yield at high speed', () => {
+  assert.deepEqual([1, 2, 4, 8, 16, 32].map(phaseIntermissionMs), [220, 110, 80, 28, 16, 16]);
+});
 await check('x32 credits calculation time instead of adding it to every wait', () => {
   const f = fixture();
   for (let i = 0; i < 60; i++) f.step(1, 32, 20);

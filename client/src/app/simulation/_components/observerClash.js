@@ -85,7 +85,7 @@ export function describeLastClash({ rows, members, matchSec, isGameOver, zoneNam
     (enemyDown || allyDown) && `전투 불능 · 아군 ${allyDown}명 / 적군 ${enemyDown}명`,
   ].filter(Boolean);
   return {
-    lastSec: last.sec, clock: formatClock(last.sec), zone: zoneName(last.event.zoneId), outcome,
+    lastSec: last.sec, clock: formatClock(last.sec), zoneId: last.event.zoneId, zone: zoneName(last.event.zoneId), outcome,
     score: `${kills}처치 · ${losses}사망`, evidence,
     gains: drops.length ? '전리품 ' + drops.join(' · ') : '전리품 기록 없음',
   };

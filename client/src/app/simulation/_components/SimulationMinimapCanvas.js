@@ -144,7 +144,33 @@ function MinimapPassage({ segment, supplemental = false }) {
   );
 }
 
+function ExchangeMarks({ cue, layouts, position }) {
+  if (!position) return null;
+  const locate = person => person && layouts?.find(row => !row.regionSummary && (actorIdentity(row.actor) === person.id
+    || row.actors?.some(actor => actorIdentity(actor) === person.id)));
+  const from = locate(cue.source);
+  const to = locate(cue.target);
+  const point = to || (cue.target ? position : from || position);
+  const line = to && from && from !== to && ['damage', 'skill', 'elimination', 'chase'].includes(cue.kind);
+  const tint = cue.critical ? '#ffce58' : cue.kind === 'heal' || cue.kind === 'revive' ? '#5ffbc6'
+    : cue.kind === 'skill' || cue.kind === 'effect' ? '#c5adff' : '#ff8e78';
+  const degrees = line && Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
+  return <g className="observer-impact" pointerEvents="none" aria-hidden="true" stroke={tint}>
+    {line && <g transform={`translate(${from.x} ${from.y}) rotate(${degrees})`}>
+      <path className="observer-impact-trail" d={`M0 0 H${Math.hypot(to.x - from.x, to.y - from.y)}`}
+        strokeWidth={cue.ranged === false ? .95 : .52} strokeDasharray={cue.ranged ? '1.3 .45' : undefined} />
+      <path d="M-1.7 -1 L0 0 L-1.7 1" transform={`translate(${Math.hypot(to.x - from.x, to.y - from.y) * .7} 0)`} fill="none" strokeWidth=".65" />
+    </g>}
+    <g transform={`translate(${point.x} ${point.y})`}>
+      <circle className="observer-impact-ring" r={cue.area ? 7 : 3.8} fill="none" strokeWidth=".5" />
+      <text y="-4.4" textAnchor="middle" fontSize={cue.critical ? '3.3' : '2.7'} fontWeight="900"
+        fill={tint} stroke="#071321" strokeWidth=".95" paintOrder="stroke">{cue.short.slice(0, 8)}</text>
+    </g>
+  </g>;
+}
+
 export default function SimulationMinimapCanvas({
+  battle, followZone, release, finalists,
   expanded = false,
   fitViewport = false,
   zoomed = false,
@@ -205,6 +231,23 @@ export default function SimulationMinimapCanvas({
     () => customGeometry?.passages || createLumiaConnectedPassages(LUMIA_PASSAGE_SEGMENTS, positions, LUMIA_ISLAND_OUTLINE),
     [customGeometry, positions]
   );
+  const focus = positions[followZone];
+  useLayoutEffect(() => {
+    const view = viewportRef.current;
+    if (!view || !focus || !zoomed) return;
+    function center() {
+      const matrix = view.querySelector('.minimap-svg')?.getScreenCTM();
+      if (!matrix) return;
+      const box = view.getBoundingClientRect();
+      view.scrollLeft += matrix.a * focus.x + matrix.e - box.left - box.width / 2;
+      view.scrollTop += matrix.d * focus.y + matrix.f - box.top - box.height / 2;
+    }
+    center();
+    if (typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(center);
+    observer.observe(view);
+    return () => observer.disconnect();
+  }, [focus, zoomed]);
   const passageEdgeKeys = useMemo(
     () => new Set(passageSegments.map((segment) => edgeKey(...safeArray(segment?.edge)))),
     [passageSegments]
@@ -372,8 +415,15 @@ export default function SimulationMinimapCanvas({
   const visiblePings = useMemo(() => safeArray(recentPings).slice(0, 2), [recentPings]);
   if (!zoneList.length) return <div className="minimap-empty">미니맵 데이터가 없습니다.</div>;
 
+  const headline = battle?.flash || battle?.focus;
+  const conflict = battle?.groups.find(g => g.cue === headline);
   return (
     <div className="minimap-canvas">
+      {!openedZoneId && (headline || finalists) && <div className="observer-battle-banner" data-highlight={!!battle?.flash}>
+        <strong>{finalists ? '최종 2팀' : conflict?.teams.length >= 3 ? '다팀 교전' : headline?.zone || '경기 속보'}</strong>
+        {headline ? <span>{[headline.source?.name, headline.target?.name].filter(Boolean).join(' → ')} {headline.text}</span>
+          : <span>마지막 두 팀 생존</span>}
+      </div>}
       {openedZoneId ? <div className="minimap-region-roster" role="region" aria-label={`${getZoneName?.(openedZoneId) || openedZoneId} 참가자`}>
         <div className="minimap-region-roster-heading"><strong>{getZoneName?.(openedZoneId) || openedZoneId} · {safeArray(aliveByZone[openedZoneId]).length}명</strong><button type="button" onClick={() => setOpenedZoneId('')}>닫기</button></div>
         {safeArray(aliveByZone[openedZoneId]).map((actor) => {
@@ -384,6 +434,8 @@ export default function SimulationMinimapCanvas({
       </div> : null}
       <div ref={viewportRef} className={useViewport ? `minimap-viewport${zoomed ? ' is-zoomed' : ''}` : 'minimap-inline-surface'}
         data-observer-map-viewport="true"
+        onWheel={release} onPointerDown={release}
+        onKeyDown={event => { if (/^(Arrow|Page|Home|End)/.test(event.key)) release?.(); }}
         tabIndex={useViewport ? 0 : undefined} role={useViewport ? 'region' : undefined} aria-label={useViewport ? (expanded ? '확대 전장 지도' : '전장 지도') : undefined}>
       <div className="minimap-map-content" data-observer-map-content="true">
       <svg
@@ -656,6 +708,8 @@ export default function SimulationMinimapCanvas({
             );
           })}
         </g>
+        {battle?.groups.map(({ cue }) => <ExchangeMarks key={cue.key} cue={cue}
+          layouts={zoneMarkerLayouts[cue.zoneId]} position={positions[cue.zoneId]} />)}
       </svg>
       </div>
       </div>

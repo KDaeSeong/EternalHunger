@@ -1,4 +1,5 @@
 import { getEffectiveStats, isTargetableByStatus, canUseSkillByStatus } from '../../../utils/statusLogic.js';
+import { squadStrategy } from './squadStrategyRuntime.js';
 import { isInSpatialSkillRange, spatialDistance, getSpatialStats } from './combatSpatialRuntime.js';
 import { getCharacterSkillMovementEstimate } from './characterSkillMovementRuntime.js';
 import { getCharacterStatusSkillValue } from './characterStatusSkillRuntime.js';
@@ -154,6 +155,11 @@ function scoreTarget({ target, def, priority, candidates, damageInfo, attacker, 
   else if (priority === 'highest_max_hp') score += hp.maxHp * 0.12 + hp.hp * 0.04;
   else if (priority === 'cluster') score += clusterCount * 30 + (killable ? 40 : 0);
   else score += (1 - hp.ratio) * 20 + clusterCount * 12;
+  if (!def.targetPriority || def.targetPriority === 'auto') {
+    const style = squadStrategy(attacker);
+    if (style === 'attack') score += killable ? 45 : (1 - hp.ratio) * 25;
+    if (style === 'ambush') score += clusterCount * 15;
+  }
 
   return {
     clusterCount,

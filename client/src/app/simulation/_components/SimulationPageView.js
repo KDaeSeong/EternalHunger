@@ -272,6 +272,7 @@ export default function SimulationPageView(props) {
       </div>
 
       {showResultModal ? <SimulationResultModal
+        review={{ events: props.completedEvents, survivors, dead, zoneName: getZoneName }}
         open={showResultModal}
         gameEndReason={gameEndReason}
         winner={winner}

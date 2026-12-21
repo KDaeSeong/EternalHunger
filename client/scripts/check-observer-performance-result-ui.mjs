@@ -40,7 +40,7 @@ registerHooks({
       if (specifier.endsWith('/logExportRuntime')) return { url: downloadUrl, shortCircuit: true };
       if (specifier.endsWith('/observerMemoryLifetime')) return { url: memoryUrl, shortCircuit: true };
       if (specifier.endsWith('/client-auth')) return { url: authUrl, shortCircuit: true };
-      if (specifier === 'next/image' || specifier.endsWith('.css') || specifier.endsWith('/GameActionIcon')) {
+      if (specifier === 'next/image' || specifier.endsWith('.css') || specifier.endsWith('/GameActionIcon') || specifier === './SimulationReview') {
         return { url: leafUrl, shortCircuit: true };
       }
     }

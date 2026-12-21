@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { phaseIntermissionMs } from './simulationSpeedRuntime.js';
 
 export function useSimulationPhaseSideEffects({
   refs = {},
@@ -45,7 +46,7 @@ export function useSimulationPhaseSideEffects({
     if (startBlocked) return;
 
     const speed = normalizeAutoSpeed(autoSpeedRef.current || autoSpeed);
-    const delayMs = Math.max(80, Math.round(220 / speed));
+    const delayMs = phaseIntermissionMs(speed);
 
     const id = window.setTimeout(() => {
       proceedPhaseGuardedRef.current?.();

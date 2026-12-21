@@ -12,6 +12,7 @@ import { gzipSync } from 'node:zlib';
 const args = process.argv.slice(2);
 const routeCheck = args.length === 1 && args[0] === '--routes';
 const layoutCheck = args.length === 1 && args[0] === '--layout';
+const touchCheck = args.length === 1 && args[0] === '--touch';
 const directorCheck = args.length === 1 && args[0] === '--director';
 const paceCheck = args.length === 1 && args[0] === '--pace';
 const packsCheck = args.length === 1 && args[0] === '--packs';
@@ -22,7 +23,7 @@ const retention = request?.[1] === 'retention';
 const requested = request ? request[2].split(',') : [];
 const speeds = requested.length <= 9 && requested.every(value => ['1', '2', '4', '8', '16', '32'].includes(value))
   ? requested.map(Number) : [];
-assert.ok(routeCheck || layoutCheck || directorCheck || paceCheck || packsCheck || speeds.length, 'Use --routes, --layout, --director, --pace, --packs, --watch=32,8 or --retention=8,8,8');
+assert.ok(routeCheck || layoutCheck || touchCheck || directorCheck || paceCheck || packsCheck || speeds.length, 'Use --routes, --layout, --touch, --director, --pace, --packs, --watch=32,8 or --retention=8,8,8');
 assert.ok(!retention || !process.env.EH_OBSERVER_RESULT_DIR, 'Retention checks cannot export performance reports');
 const client = fileURLToPath(new URL('../', import.meta.url));
 const dist = path.resolve(client, process.env.EH_NEXT_DIST_DIR || '.next');
@@ -48,7 +49,9 @@ const server = createServer((req, res) => {
 });
 
 async function open(browser, origin, route) {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', locale: 'ko-KR' });
+  const context = await browser.newContext({ serviceWorkers: 'block', locale: 'ko-KR',
+    ...(touchCheck ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }
+      : { viewport: { width: 1440, height: 900 } }) });
   const page = await context.newPage();
   const errors = [], js = new Set(), navigation = new Set();
   let apiRequests = 0;
@@ -213,6 +216,7 @@ async function watch(browser, origin) {
       events: end.comparedEvents, matched: end.comparisonMatched, matchSec: end.matchSec,
       elapsedMs: result.elapsedMs, activeMs, effectiveSpeed: end.matchSec * 1000 / activeMs,
       raf: result.raf.intervalMs, longTasks: result.longTasks.count, longestMs: result.longTasks.maxMs,
+      slowestInterval: result.raf.slowestIntervals?.[0],
       heapBefore: before.heap, heapEnd: result.memory?.usedBytes ?? result.heap?.usedBytes ?? null,
       heapReset: reset.heap, elementsReset: reset.elements,
       map: { full: result.mapCoverage.fullyDisplayedThroughout, samples: result.mapCoverage.samples,
@@ -235,6 +239,10 @@ try {
       '--mute-audio', '--enable-precise-memory-info'] });
   console.log(JSON.stringify({ build, headless: true, browser: browser.version() }));
   if (routeCheck) await initialAssets(browser, origin);
+  else if (touchCheck) {
+    const { checkTouchObserver } = await import('./lib/verify-game-browser.mjs');
+    await checkTouchObserver(browser, origin, open);
+  }
   else if (paceCheck) {
     const { measureObserverPace } = await import('./lib/measure-observer-pace.mjs');
     await measureObserverPace(browser, origin, open);

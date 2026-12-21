@@ -87,7 +87,9 @@ export function useSimulationPageController({
     setWinnerPredictionId, settings, showResultModal, survivors, winner, winnerPredictionId,
     setSimulationFrame, setSpawnState, spawnState, forbiddenZoneIds, frameMapId,
   } = useSimulationMatchState();
+  const flowState = useSimulationFlowState(evaluationMode ? 32 : 4);
   const simulationLogs = useSimulationLogs({
+    publishWithFrame: () => flowState.isAdvancingRef.current && flowState.autoSpeedRef.current >= 8,
     day,
     isGameOver,
     matchSec,
@@ -265,7 +267,6 @@ export function useSimulationPageController({
   // ▶️ 오토 플레이(페이즈 자동 진행)
   // - "틱 기반"은 페이즈 내부를 초 단위로 계산하는 엔진이고,
   // - 오토 플레이는 "다음 페이즈" 버튼을 일정 간격으로 자동 눌러주는 UX입니다.
-  const flowState = useSimulationFlowState(evaluationMode ? 32 : 4);
   const {
     autoPlay,
     autoSpeed,
@@ -657,6 +658,7 @@ export function useSimulationPageController({
       resetPhaseLogs,
       setSimulationFrame: (frame) => {
         lastFrameRef.current = frame;
+        simulationLogs.flushFrameJournal();
         setSimulationFrame(frame);
       },
       setAssistCounts,
@@ -851,6 +853,7 @@ export function useSimulationPageController({
   pageViewProps.evaluationCode = evaluationCode;
   pageViewProps.evaluationSeed = evaluationSeed;
   pageViewProps.currentReplayRecord = replay.savedRecordRef.current;
+  pageViewProps.completedEvents = isGameOver ? fullRunEventsRef.current : null;
   pageViewProps.replayStatus = replay.replayStatus;
   pageViewProps.onReplay = onReplay;
   pageViewProps.onVariant = onVariant;

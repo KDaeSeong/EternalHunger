@@ -7,6 +7,7 @@ import { canObserveActor, isInSpatialSkillRange, rememberSpatialContact } from '
 import { getCombatSpaceId, shareCombatSpace, WORLD_COMBAT_SPACE } from '../../../utils/combatSpaceLogic.js';
 import { predictCooldownReadyAt, resolveCharacterSkillCooldownSec } from './cooldownRuntime.js';
 import { canPaySkillResource, spendSkillResource } from './uniqueResourceRuntime.js';
+import { castPriority } from './squadStrategyRuntime.js';
 
 const idOf = (actor) => String(actor?._id || actor?.id || '');
 const roundTime = (value) => Math.round(Number(value) * 1e6) / 1e6;
@@ -52,7 +53,7 @@ export function findCharacterSkillChoice(actor, opponents, roster, nowSec, setti
     });
     if (plan) candidates.push({ ...plan, atSec });
   }
-  candidates.sort((a, b) => a.atSec - b.atSec || Number(b.decision.targetScore || 0) - Number(a.decision.targetScore || 0)
+  candidates.sort((a, b) => a.atSec - b.atSec || castPriority(actor, b) - castPriority(actor, a)
     || ACTIVE_CHARACTER_SKILL_SLOTS.indexOf(a.def.slot) - ACTIVE_CHARACTER_SKILL_SLOTS.indexOf(b.def.slot));
   return candidates[0] || null;
 }

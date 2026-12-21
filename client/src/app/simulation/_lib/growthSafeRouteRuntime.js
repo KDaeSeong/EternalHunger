@@ -1,6 +1,7 @@
 import { assessTeamCombat } from './teamTacticsRuntime.js';
 import { estimateMovePower } from './movePowerRuntime.js';
 import { getFieldResourceQty } from './fieldResourceRuntime.js';
+import { materialRouteCost } from './squadStrategyRuntime.js';
 
 // One synchronous movement decision. Reuse the existing safe-route pressure
 // contract, but search all material destinations with one finite directed BFS.
@@ -49,7 +50,8 @@ export function getGrowthSafeRoute({ actor, growthPlan, roster = [], zoneGraph =
   }
   const ranked = [...candidates].map(([zoneId, need]) => ({ ...routes.get(zoneId), zoneId, need }))
     .filter(route => route.nextStep);
-  ranked.sort((a, b) => a.distance - b.distance || b.need - a.need || a.zoneId.localeCompare(b.zoneId));
+  const cost = route => materialRouteCost(actor, route, pressure(assessmentAt(route.zoneId)));
+  ranked.sort((a, b) => cost(a) - cost(b) || a.distance - b.distance || b.need - a.need || a.zoneId.localeCompare(b.zoneId));
   return ranked.length
     ? { targetZoneId: ranked[0].zoneId, nextStep: ranked[0].nextStep, blocked: '' }
     : { targetZoneId: '', nextStep: current, blocked: 'no_safe_path' };

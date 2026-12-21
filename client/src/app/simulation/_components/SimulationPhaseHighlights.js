@@ -2,13 +2,23 @@
 
 import { useMemo } from 'react';
 import { buildPhaseHighlights } from '../_lib/phaseHighlightsRuntime.js';
+import { SQUAD_STRATEGIES, squadStrategy } from '../_lib/squadStrategyRuntime.js';
 
-export default function SimulationPhaseHighlights({ model, events, survivors, dead, day, phase, matchSec, zoneName }) {
+export default function SimulationPhaseHighlights({ model, events, survivors, dead, day, phase, matchSec, zoneName, battle }) {
   const rows = useMemo(() => buildPhaseHighlights({ model, events, survivors, dead, day, phase, matchSec, zoneName }),
     [model, events, survivors, dead, day, phase, matchSec, zoneName]);
   if (!model?.team || !day) return null;
   return <section className="simulation-phase-highlights" aria-label="이번 페이즈 핵심 사건">
-    <h3>{day}일차 {phase === 'morning' ? '낮' : '밤'} · 핵심 사건</h3>
+    {battle?.groups?.length > 0 && <div className="observer-live-fights" aria-label="현재 전투">
+      {battle.groups.map(({ cue, teams }) => <div key={cue.key}>
+        <b>{cue.zone} {teams.length >= 3 ? '· 다팀 교전' : ''}</b>
+        {teams.map(team => <span key={team.teamId} style={{ color: team.color }}>{team.teamName}</span>)}
+        <small>{[cue.source?.name, cue.target?.name].filter(Boolean).join(' → ')} · {cue.text}</small>
+      </div>)}
+    </div>}
+    <h3>{day}일차 {phase === 'morning' ? '낮' : '밤'} · 핵심 사건
+      {survivors?.find(a => a.teamId === model.team.id)?.squadStrategy &&
+        ' · ' + SQUAD_STRATEGIES[squadStrategy(survivors.find(a => a.teamId === model.team.id))]}</h3>
     <p>{model.team.name} 관전 · 이번 페이즈의 주요 기록을 최대 3가지로 모았습니다.</p>
     {rows.length ? <ol>{rows.map((row) => <li key={row.key}>
       <strong>{row.label}</strong>{row.clock ? <time>{row.clock}</time> : null}<span>{row.text}</span>

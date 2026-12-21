@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { captureAndCompareSimulationReplay, captureSimulationReplayResult, cloneReplayData, createSimulationRunInput, prepareSimulationRunInput, REPLAY_SCHEMA, validateSimulationReplayRecord } from './simulationReplayRuntime';
+import { captureAndCompareSimulationReplay, captureSimulationReplayResult, createSimulationRunInput, prepareSimulationRunInput, REPLAY_SCHEMA, validateSimulationReplayRecord } from './simulationReplayRuntime';
 import { classifySimulationReplayStorageError, saveSimulationReplay } from './simulationReplayStorage';
 import { measureObserverWork } from './observerWorkMeasurementRuntime.js';
 
@@ -14,7 +14,9 @@ export function useSimulationReplay(replayRecord = null) {
 
   function prepareRun(state) {
     if (!runInputRef.current) {
-      runInputRef.current = measureObserverWork('start.captureInput', () => replayRecord?.input ? cloneReplayData(replayRecord.input) : createSimulationRunInput(state));
+      // The archived input is read-only. prepareSimulationRunInput owns the
+      // detached working copy, including the actors and item catalog.
+      runInputRef.current = measureObserverWork('start.captureInput', () => replayRecord?.input ?? createSimulationRunInput(state));
       preparedRunRef.current = measureObserverWork('start.prepareInput', () => prepareSimulationRunInput(runInputRef.current));
     }
     return preparedRunRef.current;

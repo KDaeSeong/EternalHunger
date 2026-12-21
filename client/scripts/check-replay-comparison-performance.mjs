@@ -124,9 +124,12 @@ check('completion normalizes the owned actual journal once and the mutable expec
   const input = { events, finalFrame: { survivors: [], dead: [] }, random: { state: 4 }, ending: { outcome: 'last_team' } };
   const expected = captureSimulationReplayResult(input);
   const original = JSON.stringify;
-  let serializations = 0;
+  const visits = new Uint8Array(events.length);
   JSON.stringify = function(value, ...args) {
-    if (Array.isArray(value) && value.length === events.length && value[0]?.kind === 'action') serializations++;
+    if (Array.isArray(value) && value[0]?.kind === 'action') {
+      assert.ok(value.length <= 256, 'Completion must bound intermediate arrays.');
+      for (const row of value) visits[row.payload.index]++;
+    }
     return original.call(JSON, value, ...args);
   };
   let comparison;
@@ -138,7 +141,7 @@ check('completion normalizes the owned actual journal once and the mutable expec
   } finally { JSON.stringify = original; }
   assert.equal(comparison.matched, true);
   assert.equal(comparison.actualEvents, events.length);
-  assert.equal(serializations, 2, 'Completion must not normalize its private, just-captured actual journal again.');
+  assert.ok(visits.every(count => count === 2), 'Normalize each event once per side, including partial batches.');
 });
 
 check('identical journals do not materialize either event array, changed key order still compares semantically', () => {
@@ -151,7 +154,7 @@ check('identical journals do not materialize either event array, changed key ord
   let reparsed = 0;
   JSON.parse = function (text, ...args) {
     const parsed = parse.call(JSON, text, ...args);
-    if (Array.isArray(parsed) && parsed.length === events.length && parsed[0]?.kind === 'movement') reparsed += 1;
+    if (Array.isArray(parsed) && parsed[0]?.kind === 'movement') reparsed += 1;
     return parsed;
   };
   try {
@@ -230,7 +233,8 @@ check('the product completion path uses one synchronous owned capture and keeps 
   const runtime = readFileSync(new URL('../src/app/simulation/_lib/simulationReplayRuntime.js', import.meta.url), 'utf8');
   assert.match(source, /measureObserverWork\('replay\.captureResult', \(\) => captureSimulationReplayResult/);
   assert.match(source, /captureAndCompareSimulationReplay\(replayRecord, resultInput\)/);
-  assert.match(runtime, /measureObserverWork\('replay\.captureResult', \(\) => \(\{\s*events: serializeRunEvents\(input\.events\), \.\.\.captureReplayState\(input\)/);
+  assert.match(runtime, /measureObserverWork\('replay\.captureResult', \(\) => \(\{\s*events: input\.events, \.\.\.captureReplayState\(input\)/);
+  assert.match(runtime, /firstJournalDifference\(expected\.events, actual\.events\)/);
   assert.match(runtime, /measureObserverWork\('replay\.compareResult', \(\) => compareNormalizedReplayResults/);
   assert.doesNotMatch(source, /events:\s*semanticRunEvents\(events\)/);
 });

@@ -210,17 +210,31 @@ function equalReplayJson(left, right) {
     && keys.every((key) => Object.hasOwn(right, key) && equalReplayJson(left[key], right[key]));
 }
 
-function compareNormalizedReplayResults(expected, actual, left, right) {
-  let firstDifference = -1;
-  if (left.json !== right.json) {
+// Compare the finished journals synchronously. Bound temporary strings and
+// parsed fallback objects even when an early difference changes every event.
+function firstJournalDifference(left = [], right = []) {
+  const length = Math.max(left.length, right.length);
+  let first = -1;
+  const batch = 256;
+  for (let start = 0; start < length; start += batch) {
+    const end = Math.min(length, start + batch);
+    const a = serializeRunEvents(left.slice(start, end));
+    const b = serializeRunEvents(right.slice(start, end));
+    // Validate both complete inputs even after locating the first difference.
+    if (first !== -1 || a.json === b.json) continue;
     // A different property order can change JSON without changing the event.
     // Compare objects to locate the first real difference, including truncation.
-    const expectedRows = JSON.parse(left.json);
-    const actualRows = JSON.parse(right.json);
-    for (let index = 0; index < Math.max(left.count, right.count); index += 1) {
-      if (!equalReplayJson(expectedRows[index], actualRows[index])) { firstDifference = index; break; }
+    const expectedRows = JSON.parse(a.json);
+    const actualRows = JSON.parse(b.json);
+    for (let index = 0; index < Math.max(a.count, b.count); index += 1) {
+      if (!equalReplayJson(expectedRows[index], actualRows[index])) { first = start + index; break; }
     }
   }
+  return first;
+}
+
+function compareNormalizedReplayResults(expected, actual) {
+  const firstDifference = firstJournalDifference(expected.events, actual.events);
   const sameFinalState = canonical(expected.finalFrame) === canonical(actual.finalFrame);
   const sameRandom = canonical(expected.random) === canonical(actual.random);
   const expectedHasEnding = expected?.summary && Object.hasOwn(expected.summary, 'ending');
@@ -228,20 +242,18 @@ function compareNormalizedReplayResults(expected, actual, left, right) {
   const sameEnding = expectedHasEnding === actualHasEnding
     && (!expectedHasEnding || canonical(expected.summary.ending) === canonical(actual.summary.ending));
   return { matched: firstDifference === -1 && sameFinalState && sameRandom && sameEnding, firstDifference,
-    expectedEvents: left.count, actualEvents: right.count, sameFinalState, sameRandom, sameEnding };
+    expectedEvents: expected.events?.length || 0, actualEvents: actual.events?.length || 0, sameFinalState, sameRandom, sameEnding };
 }
 
 export function compareSimulationReplay(expected, actual) {
-  return compareNormalizedReplayResults(expected, actual,
-    serializeRunEvents(expected.events), serializeRunEvents(actual.events));
+  return compareNormalizedReplayResults(expected, actual);
 }
 
 // Capture once, before the caller can change the finished match. Never cache
 // the expected journal, which may be edited between comparisons.
 export function captureAndCompareSimulationReplay(expected, input) {
   const actual = measureObserverWork('replay.captureResult', () => ({
-    events: serializeRunEvents(input.events), ...captureReplayState(input),
+    events: input.events, ...captureReplayState(input),
   }));
-  return measureObserverWork('replay.compareResult', () => compareNormalizedReplayResults(expected, actual,
-    serializeRunEvents(expected.events), actual.events));
+  return measureObserverWork('replay.compareResult', () => compareNormalizedReplayResults(expected, actual));
 }

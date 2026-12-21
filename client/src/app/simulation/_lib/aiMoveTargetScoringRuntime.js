@@ -1,4 +1,5 @@
 import { roughPower } from './combatRuntime';
+import { squadStrategy } from './squadStrategyRuntime.js';
 import { classifySpecialByName } from './craftRuntime';
 
 const WILDLIFE_HUNT_VALUE = {
@@ -83,7 +84,10 @@ export function objectiveContestPressure(actor, objectiveType = '', subkind = ''
         : 34;
   const powerMul = power >= gate ? Math.min(1.18, 1 + (power - gate) / 260) : Math.max(0.28, power / Math.max(1, gate));
   const hpMul = hp <= 0.28 ? 0.22 : hp <= 0.42 ? 0.48 : hp <= 0.60 ? 0.78 : 1;
-  return Math.max(0, Math.min(0.32, base * powerMul * hpMul));
+  const style = squadStrategy(actor);
+  const intent = style === 'avoid' ? .55 : style === 'attack' && hp > .6 ? 1.2
+    : style === 'growth' && type === 'natural_core' ? 1.15 : 1;
+  return Math.max(0, Math.min(0.32, base * powerMul * hpMul * intent));
 }
 
 export function markObjectiveTarget(result, actor, objectiveType, subkind = '') {

@@ -1,4 +1,5 @@
 import { canMoveByStatus } from '../../../utils/statusLogic.js';
+import { retreatThreshold } from './squadStrategyRuntime.js';
 import {
   areSameTeam,
   buildCraftGoal,
@@ -152,10 +153,10 @@ export function runActorMovementDecisionPhase({
   const avoidInfoNow = worstSameZoneOpponent ? shouldAvoidCombatByMovePower(updated, worstSameZoneOpponent, movePowerContext) : null;
   const estimatePower = (row) => estimateMovePower(row, movePowerContext);
   const teamAssessment = assessTeamCombat(updated, phaseSurvivors, {
-    estimatePower, minRatio: Number(aiCfg?.fightAvoidMinRatio ?? 0.4),
+    estimatePower, minRatio: retreatThreshold(updated, Number(aiCfg?.fightAvoidMinRatio ?? 0.4)),
   });
   const useTeamAssessment = !isSoloMatch && (teamAssessment.allyCount > 1 || teamAssessment.enemyCount > 1);
-  const extremeRatio = Number(aiCfg?.fightAvoidExtremeRatio ?? 0.30);
+  const extremeRatio = retreatThreshold(updated, Number(aiCfg?.fightAvoidExtremeRatio ?? 0.30));
   const extremeDelta = Number(aiCfg?.fightAvoidExtremeDelta ?? 25);
   const pvpEnabled = !isOpeningFarmPhase(nextDay, nextPhase);
   const lowHpFleeInterrupt = pvpEnabled && !mustEscape && sameZoneOpponents.length > 0 && Number(updated.hp || 0) > 0 && Number(updated.hp || 0) <= recoverHpBelow;

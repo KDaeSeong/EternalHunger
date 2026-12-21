@@ -29,7 +29,7 @@ const worker = process.argv.find(arg => arg.startsWith('--worker='))?.slice(9);
 const seed = process.argv.find(arg => arg.startsWith('--seed='))?.slice(7) || '1101';
 const asText = source => (typeof source === 'string' ? source : new TextDecoder().decode(source)).replaceAll('\r\n', '\n');
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const probe = { gates: 0, quantityReads: 0, overlays: 0 };
+const probe = { gates: 0, quantityReads: 0, indexes: 0, overlays: 0 };
 globalThis.__craftReadinessProbe = probe;
 const hook = registerHooks({
   load(url, context, nextLoad) {
@@ -40,7 +40,10 @@ const hook = registerHooks({
     if (reference) {
       if (source.includes(readyFilters)) {
         assert.equal(source.split(readyFilters).length, 2, 'Restore exactly one candidate boundary.');
-        source = source.replace(readyFilters, originalFilters);
+        const indexBlock = '  const quantities = indexInventoryQuantities(inv0);\n  const ownedQty = (id) => quantities.get(id) || 0;';
+        assert.equal(source.split(indexBlock).length, 2, 'Remove only the indexed readiness lookup from the reference.');
+        source = source.replace(readyFilters, originalFilters).replace(indexBlock, '')
+          .replace('  indexInventoryQuantities,', '  invQty,');
         probe.overlays++;
       } else {
         assert.ok(process.argv.includes('--allow-unoptimized'), 'Independent original candidate boundary missing.');
@@ -51,9 +54,12 @@ const hook = registerHooks({
     source = source.replace(gateImport,
       "import { canCraftAlongsideGrowth as readGrowthGate, getActorEquipmentTier } from './growthEquipmentRuntime.js';\n"
       + 'const canCraftAlongsideGrowth = (...args) => { globalThis.__craftReadinessProbe.gates++; return readGrowthGate(...args); };');
-    assert.equal(source.split('  invQty,').length, 2);
-    source = source.replace('  invQty,', '  invQty as readInventoryQuantity,')
-      + '\nconst invQty = (...args) => { globalThis.__craftReadinessProbe.quantityReads++; return readInventoryQuantity(...args); };';
+    const indexed = source.includes('  indexInventoryQuantities,');
+    const method = indexed ? 'indexInventoryQuantities' : 'invQty';
+    const field = indexed ? 'indexes' : 'quantityReads';
+    assert.equal(source.split(`  ${method},`).length, 2);
+    source = source.replace(`  ${method},`, `  ${method} as readInventoryQuantity,`)
+      + `\nconst ${method} = (...args) => { globalThis.__craftReadinessProbe.${field}++; return readInventoryQuantity(...args); };`;
     return { ...loaded, source };
   },
 });
@@ -85,11 +91,11 @@ try {
         targetSlot: 'head', targetTier: 4, reservedQtyById: {}, plannedCredits: 0, blocked: 'no_material_source' }, ...extra });
     const call = (runtime, input, items, customRules = rules) => {
       const actor = structuredClone(input), meta = buildItemMetaById(items.filter(Boolean)), names = buildItemNameById(items.filter(Boolean));
-      probe.gates = 0; probe.quantityReads = 0;
+      probe.gates = 0; probe.quantityReads = 0; probe.indexes = 0;
       let result, error;
       try { result = runtime.tryAutoCraftFromInventory(actor, items, names, meta, 2, 3, customRules); }
       catch (caught) { error = { name: caught.name, message: caught.message }; }
-      return { result, error, actor, gates: probe.gates, quantityReads: probe.quantityReads };
+      return { result, error, actor, gates: probe.gates, quantityReads: probe.quantityReads, indexes: probe.indexes };
     };
     const compare = (input, items, customRules) => {
       const before = structuredClone({ input, items });
@@ -110,9 +116,11 @@ try {
       const { current, old } = compare(subject({ _growthPlan: null }), items);
       assert.equal(current.result.craftedId, 'ready');
       assert.equal(current.gates, 1); assert.equal(old.gates, items.length);
-      assert.equal(current.quantityReads, 2); assert.equal(old.quantityReads, 241);
+      assert.equal(current.indexes, 1); assert.equal(current.quantityReads, 0);
+      assert.equal(old.quantityReads, 241); assert.equal(old.indexes, 0);
       console.log(JSON.stringify({ fixtureGrowthGateCalls: { reference: old.gates, production: current.gates },
-        fixtureQuantityReads: { reference: old.quantityReads, production: current.quantityReads } }));
+        fixtureQuantityReads: { reference: old.quantityReads, production: current.quantityReads },
+        fixtureIndexes: current.indexes }));
     });
     check('duplicate stacks and ingredient rows retain valid and invalid quantity rules', () => {
       for (const qty of [1, '2', 0, -1, 1.5, '', 'bad', Number.MAX_SAFE_INTEGER]) {

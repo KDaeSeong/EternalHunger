@@ -8,6 +8,7 @@ import { RANDOM_PARTICIPANT_PRESET_ID } from '../_lib/participantPresetRuntime';
 import { validateCustomRosterDraft } from '../_lib/customRosterRuntime';
 import { getCharacterSkillDef } from '../_lib/characterSkillDefinitionRuntime';
 import { getGuestEquipmentGoalErrors } from '../_lib/guestEquipmentGoalRuntime';
+import { SQUAD_STRATEGIES, squadStrategy } from '../_lib/squadStrategyRuntime.js';
 
 const SimulationLocalCharacterEditor = dynamic(() => import('./SimulationLocalCharacterEditor'), {
   loading: () => <div className="simulation-roster-modal-backdrop" role="status">캐릭터 편집기를 불러오는 중…</div>,
@@ -70,6 +71,8 @@ function RosterSetupModal({
   const [selectedIds, setSelectedIds] = useState(initialRoster.selectedIds);
   const [showSelectedOnly, setShowSelectedOnly] = useState(false);
   const [teamAssignments, setTeamAssignments] = useState(initialRoster.teamAssignments);
+  const [strategies, setStrategies] = useState(() => Object.fromEntries((survivors || []).map((actor, index) =>
+    [actorTeamNo(actor, index), squadStrategy(actor)])));
   const [validationMessage, setValidationMessage] = useState('');
   const [editingId, setEditingId] = useState(initialEditingId);
 
@@ -196,6 +199,7 @@ function RosterSetupModal({
     const result = applyCustomParticipantRoster?.({
       characterIds: selectedIds,
       teamAssignments,
+      strategies,
     });
     if (result?.ok) {
       onClose();
@@ -297,12 +301,19 @@ function RosterSetupModal({
                 <strong>스쿼드 배정</strong>
                 <span>팀당 3명</span>
               </div>
+              <p>이번 경기의 팀별 전술입니다. 공세는 유리한 교전, 장비 성장은 재료 수급, 매복은 현 위치의 목표 방어, 생존은 안전한 경로와 빠른 후퇴를 우선합니다.</p>
               <div className="simulation-roster-team-grid">
                 {teamMembers.map((members, index) => {
                   const teamNo = index + 1;
                   return (
                     <article className={`simulation-roster-team${members.length === 3 ? ' is-complete' : ''}`} key={teamNo}>
                       <header><strong>{teamNo}팀</strong><span>{members.length}/3</span></header>
+                      <label className="observer-team-strategy">전술
+                        <select aria-label={teamNo + '팀 전술'} value={strategies[teamNo] || 'balanced'}
+                          onChange={event => setStrategies({ ...strategies, [teamNo]: event.target.value })}>
+                          {Object.entries(SQUAD_STRATEGIES).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+                        </select>
+                      </label>
                       <div>
                         {members.map((actor) => {
                           const id = actorId(actor);

@@ -488,6 +488,13 @@ export function createObserverPerformanceProbe({
         samples: frames.count,
         fps: frames.count && elapsedMs > 0 ? round(frames.count * 1000 / elapsedMs) : null,
         intervalMs: { median: median.value, p95: p95.value, max: frames.count ? round(frames.maxMs) : null },
+        slowestIntervals: frames.slowest.map(gap => {
+          const overlap = row => row.startOffsetMs < gap.startOffsetMs + gap.durationMs &&
+            row.startOffsetMs + row.durationMs > gap.startOffsetMs;
+          return { ...gap, startOffsetMs: round(gap.startOffsetMs), durationMs: round(gap.durationMs),
+            sampledLongTask: target.longTasks.slowest.some(overlap),
+            sampledLongFrame: target.longAnimationFrames.slowest.some(overlap) };
+        }),
         boundaryGapsMs: { firstRafDelay: target.firstFrameAt == null ? null : round(Math.max(0, target.firstFrameAt - target.startedAt)),
           trailingRafGap: round(Math.max(0, now - (target.previousFrameAt ?? target.startedAt))) },
         scope: 'RAF_callback_cadence_not_presented_FPS',
@@ -679,7 +686,7 @@ export function createObserverPerformanceProbe({
         hardwareConcurrency: finiteNumber(windowRef?.navigator?.hardwareConcurrency) },
       // Fixed 80 KB histogram: all frames contribute, without a growing raw
       // array or per-second full-session sorting. Maxima remain exact.
-      frames: { bins: new Float64Array(FRAME_BIN_COUNT), count: 0, maxMs: 0,
+      frames: { bins: new Float64Array(FRAME_BIN_COUNT), count: 0, maxMs: 0, slowest: [],
         overflowCount: 0, overflowMin: Infinity, overflowMax: 0 },
       longTasks: { count: 0, totalMs: 0, maxMs: null, slowest: [] },
       longAnimationFrames: { count: 0, totalDurationMs: 0, maxDurationMs: null, maxWorkMs: null,
@@ -800,6 +807,12 @@ export function createObserverPerformanceProbe({
         if (next.previousFrameAt != null && interval >= 0) {
           const frames = next.frames;
           frames.count += 1; frames.maxMs = Math.max(frames.maxMs, interval);
+          if (interval >= 50 && (frames.slowest.length < 8 || interval > frames.slowest.at(-1).durationMs)) {
+            frames.slowest.push({ startOffsetMs: next.previousFrameAt - next.startedAt, durationMs: interval,
+              gameContext: observerContextEvidence(next.context?.final) });
+            frames.slowest.sort((a, b) => b.durationMs - a.durationMs);
+            if (frames.slowest.length > 8) frames.slowest.pop();
+          }
           if (interval <= FRAME_BIN_LIMIT_MS) frames.bins[Math.round(interval / FRAME_BIN_RESOLUTION_MS)] += 1;
           else {
             frames.overflowCount += 1; frames.overflowMin = Math.min(frames.overflowMin, interval);

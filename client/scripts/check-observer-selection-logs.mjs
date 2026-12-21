@@ -61,10 +61,10 @@ const observerWindow = {
   setTimeout(callback) { const id = ++timerId; timers.set(id, callback); return id; },
   clearTimeout(id) { timers.delete(id); },
 };
-function fixture(survivors = [actor('a'), actor('b'), actor('c')], { windowRef = observerWindow, drainTimers = true } = {}) {
+function fixture(survivors = [actor('a'), actor('b'), actor('c')], { windowRef = observerWindow, drainTimers = true, publishWithFrame } = {}) {
   const mutations = [];
   const props = { survivors, day: 1, phase: 'night', matchSec: 10, isGameOver: false, runInputRef: { current: null },
-    runLockedRef: { current: true }, runEvents: [], fireAndReport: () => { throw new Error('No account action'); },
+    runLockedRef: { current: true }, runEvents: [], publishWithFrame, fireAndReport: () => { throw new Error('No account action'); },
     setSurvivors: () => mutations.push('survivors'), setDead: () => mutations.push('dead') };
   const h = createHandlerHarness(Observer, props);
   const rng = createSeedRng('observer-selection-independent');
@@ -185,6 +185,9 @@ try {
         f.value.logs.addLog('fallback-2');
         f.value.logs.emitRunEvent('move', { who: 'a', ordinal: 2 });
       });
+      f.run(() => f.value.logs.flushFrameJournal());
+      f.render();
+      assert.equal(f.value.logs.runEvents.length, 0);
       assert.equal(scheduler.frames.size, 1);
       const fallbackEntries = [...scheduler.timers].filter(([, timer]) => timer.delay === 100);
       assert.equal(fallbackEntries.length, 1);
@@ -214,6 +217,31 @@ try {
     assert.equal(scheduler.timers.size, 0);
     f.run(() => { lateFrames.forEach(callback => callback()); lateTimers.forEach(callback => callback()); });
     assert.equal(f.h.writesAfterUnmount, 0);
+  });
+  await check('at high speed frames publish together with events, retaining a bounded stall fallback', async () => {
+    const scheduler = manualScheduler();
+    const f = fixture(undefined, { windowRef: scheduler.windowRef, drainTimers: false, publishWithFrame: () => true });
+    try {
+      for (const ordinal of [1, 2]) f.run(() => f.value.logs.emitRunEvent('move', { who: 'a', ordinal }));
+      assert.equal(scheduler.frames.size, 0);
+      const pending = () => [...scheduler.timers.values()].filter(timer => timer.delay === 100);
+      assert.equal(pending().length, 1);
+      assert.equal(f.value.logs.fullRunEventsRef.current.length, 2);
+      const stale = pending()[0];
+      f.run(() => f.value.logs.flushFrameJournal());
+      f.render();
+      assert.deepEqual(f.value.logs.runEvents.map(e => e.ordinal), [1, 2]);
+      assert.equal(pending().length, 0);
+      f.run(() => f.value.logs.emitRunEvent('move', { who: 'a', ordinal: 3 }));
+      f.run(stale.callback);
+      f.render();
+      assert.equal(f.value.logs.runEvents.length, 2);
+      const fallback = pending()[0];
+      assert.equal(fallback.delay, 100);
+      f.run(fallback.callback);
+      f.render();
+      assert.deepEqual(f.value.logs.runEvents.map(e => e.ordinal), [1, 2, 3]);
+    } finally { await f.dispose(); }
   });
   await check('game completion flushes the final queued logs and events before the next frame', () => {
     const scheduler = manualScheduler();

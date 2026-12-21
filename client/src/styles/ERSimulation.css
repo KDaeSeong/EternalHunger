@@ -4946,3 +4946,48 @@ body:has(.simulation-page--observer [role="dialog"]) .game-utility-dock { visibi
 .observer-recap { border-top: 1px solid #38566a; margin-top: 5px; padding-top: 4px; }
 .observer-recap strong { color: #9ddafa; }
 .observer-recap span { color: #9ce6c9; }
+.simulation-roster-team .observer-team-strategy {
+  display: flex; align-items: center; justify-content: space-between;
+  margin: 6px 0; color: #b9deef; font-size: 12px;
+}
+.simulation-roster-team .observer-team-strategy select { width: auto; min-width: 88px; min-height: 32px; }
+
+/* Shared by the inline and expanded battle map. */
+.minimap-canvas { position: relative; }
+.observer-battle-banner {
+  position: absolute; z-index: 3; inset: 5px 6px auto;
+  display: flex; align-items: center; gap: 8px; width: fit-content; max-width: calc(100% - 12px);
+  padding: 5px 9px; border-inline-start: 3px solid #69d9ff; border-radius: 3px;
+  color: #f1faff; background: #041522e8; font-size: 12px; pointer-events: none;
+}
+.observer-battle-banner strong { flex: none; color: #88e2ff; }
+.observer-battle-banner[data-highlight=true] { border-color: #ffbf5a; }
+.observer-battle-banner[data-highlight=true] strong { color: #ffcf74; }
+.observer-battle-banner span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.observer-live-fights { display: grid; gap: 4px; margin-block-end: 6px; }
+.observer-live-fights > div { padding: 5px 8px; background: #071726; border-left: 2px solid #5ed5ff; }
+.observer-live-fights span { margin-inline-start: 8px; }
+.observer-live-fights small { display: block; color: #daeefa; line-height: 1.5; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: no-preference) {
+  .observer-impact-ring { animation: observer-wave .55s ease-out; }
+  .observer-impact-trail { animation: observer-shot .3s ease-out; }
+}
+@keyframes observer-wave { from { transform: scale(.56); } to { transform: scale(1); } }
+@keyframes observer-shot { from { transform: scaleX(.2); } to { transform: scaleX(1); } }
+.observer-review { min-width: 0; font-size: 13px; margin: 10px 0; overflow-wrap: anywhere; }
+.observer-review h4 { margin-block: 14px 6px; }
+.observer-review ol { padding: 10px 12px 10px 28px; background: #edf5fc; color: #183653; line-height: 1.6; }
+.observer-review p { margin: 4px 0; }
+.observer-review-picker { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 5px; }
+.observer-review-picker :is(select,button) { min-width: 0; min-height: 36px; padding: 5px 8px; background: #fff; color: #184166; border: 1px solid #b3cadd; border-radius: 5px; }
+.observer-review-table { overflow: auto; max-height: 280px; margin-block-end: 8px; }
+.observer-review-table table { border-collapse: collapse; width: 100%; min-width: 555px; color: #173858; font-variant-numeric: tabular-nums; }
+.observer-review-table :is(th,td) { padding: 6px; text-align: end; border-bottom: 1px solid #c8d8e5; white-space: nowrap; }
+.observer-review-table th:first-child { text-align: start; }
+.observer-review-table thead { background: #edf5fc; position: sticky; top: 0; }
+.observer-review-table svg { vertical-align: middle; color: #0877a2; }
+.observer-review-table [data-winner=true] { background: #fff4cf; }
+@media (max-width: 620px) {
+  .simulation-page--observer .minimap-zoom-controls { gap: 3px; }
+  .simulation-page--observer .minimap-zoom-controls button { padding-inline: 5px; font-size: 11px; }
+}

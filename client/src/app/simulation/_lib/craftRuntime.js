@@ -333,13 +333,12 @@ export function tryAutoCraftFromLoot(inventory, lootedItemId, craftables, itemNa
 export function buildCraftDebugInfo(actor, craftables, itemNameById, ruleset) {
   const inv0 = Array.isArray(actor?.inventory) ? actor.inventory : [];
   const actorWNorm = normalizeWeaponType(String(actor?.weaponType || '').trim());
-  const withRecipe = (Array.isArray(craftables) ? craftables : [])
-    .filter((it) => getCraftRecipeTerms(it));
-  if (!withRecipe.length) return { code: 'recipe_none', text: '유효한 레시피가 있는 제작 대상이 없습니다.' };
+  const quantities = indexInventoryQuantities(inv0);
+  let hasRecipe = false;
 
   const goalBySlot = pickGoalLoadoutBySlot(actor);
   let bestTarget = null;
-  let bestMissing = [];
+  let bestIngredients = [];
   let bestScore = -1;
   let weaponMismatch = 0;
   let tierBlocked = 0;
@@ -347,23 +346,21 @@ export function buildCraftDebugInfo(actor, craftables, itemNameById, ruleset) {
   let creditBlocked = null;
   let readyCount = 0;
 
-  for (const it of withRecipe) {
-    const ings = compactIO(it?.recipe?.ingredients || []);
-    const missing = [];
+  for (const it of Array.isArray(craftables) ? craftables : []) {
+    const ings = getCraftRecipeTerms(it)?.ingredients;
+    if (!ings) continue;
+    hasRecipe = true;
     let have = 0;
     for (const ing of ings) {
-      const need = Number(ing?.qty || 1);
-      const got = invQty(inv0, ing?.itemId);
-      if (got >= need) have += 1;
-      else missing.push(`${itemNameById?.[String(ing?.itemId || '')] || String(ing?.itemId || '')} x${Math.max(0, need - got)}`);
+      if ((quantities.get(ing.itemId) || 0) >= ing.qty) have += 1;
     }
-    const score = (have * 100) - missing.length;
+    const score = (have * 100) - (ings.length - have);
     if (score > bestScore) {
       bestScore = score;
       bestTarget = it;
-      bestMissing = missing;
+      bestIngredients = ings;
     }
-    if (missing.length > 0) continue;
+    if (have < ings.length) continue;
     readyCount += 1;
 
     const cat = inferItemCategory(it);
@@ -395,7 +392,14 @@ export function buildCraftDebugInfo(actor, craftables, itemNameById, ruleset) {
     }
   }
 
+  if (!hasRecipe) return { code: 'recipe_none', text: '유효한 레시피가 있는 제작 대상이 없습니다.' };
   if (readyCount <= 0) {
+    // Format only the winning candidate, after the original tie-break order.
+    const bestMissing = [];
+    for (const { itemId, qty } of bestIngredients) {
+      const missing = qty - (quantities.get(itemId) || 0);
+      if (missing > 0) bestMissing.push(`${itemNameById?.[itemId] || itemId} x${missing}`);
+    }
     const targetName = String(bestTarget?.name || '목표 없음');
     const missText = bestMissing.length > 0 ? ` / 부족: ${bestMissing.slice(0, 3).join(', ')}` : '';
     return { code: 'missing_ing', targetName, missing: bestMissing, text: `${targetName} 제작 재료 부족${missText}` };

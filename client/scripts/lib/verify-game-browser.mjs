@@ -112,6 +112,16 @@ export async function checkObserverDirector(browser, origin, open) {
   }
   await start.click();
   await replay.waitFor({ timeout: 240000 });
+  await page.getByText('주요 장면 돌아보기 · 팀 비교', { exact: true }).click();
+  const moments = page.getByLabel('경기 주요 장면');
+  // The native details toggle mounts the review in the next React update.
+  await moments.waitFor({ state: 'visible' });
+  const total = await moments.locator('option').count();
+  assert.ok(total > 2, `Expected at least three match highlights, found ${total}`);
+  await moments.selectOption({ index: total - 1 });
+  assert.match(await page.locator('.observer-review ol strong').textContent(), /우승|전원 탈락/);
+  assert.equal(await page.locator('.observer-review-table tbody tr').count(), 8);
+  await page.getByText('주요 장면 돌아보기 · 팀 비교', { exact: true }).click();
   await replay.click();
   await start.waitFor();
   assert.equal(await page.locator('.observer-recap').count(), 0);
@@ -125,7 +135,7 @@ export async function checkObserverDirector(browser, origin, open) {
   await page.locator('.observer-brief').first().waitFor();
   await page.getByRole('tab', { name: '팀 관전' }).first().click();
   await page.evaluate(() => {
-    const observations = { speeds: [], contact: false, recap: false, loot: false, move: false };
+    const observations = { speeds: [], contact: false, recap: false, loot: false, move: false, banner: false, impact: false };
     const see = () => {
       const copy = selector => document.querySelector(selector)?.textContent || '';
       const speed = Number(copy('.observer-pace').match(/×(\d+)/)?.[1]);
@@ -134,6 +144,8 @@ export async function checkObserverDirector(browser, origin, open) {
       observations.recap ||= /직전 교전.*처치.*사망/.test(copy('.observer-recap'));
       observations.loot ||= /전리품 (\+|아이템)/.test(copy('.observer-recap'));
       observations.move ||= /→.*·/.test(copy('.observer-plan p'));
+      observations.banner ||= !!document.querySelector('.observer-battle-banner');
+      observations.impact ||= !!document.querySelector('.observer-impact');
     };
     const watcher = new MutationObserver(see);
     watcher.observe(document.querySelector('.observer-brief'), { subtree: true, childList: true, characterData: true });
@@ -169,6 +181,7 @@ export async function checkObserverDirector(browser, origin, open) {
   await page.waitForTimeout(300);
   const observed = await page.evaluate(() => window.readDirectorCheck());
   assert.ok(observed.loot, JSON.stringify(observed));
+  assert.ok(observed.banner && observed.impact, JSON.stringify(observed));
   assert.ok(observed.speeds.includes(8), JSON.stringify(observed));
   assert.deepEqual((await inspectObserver(page)).failures, []);
   await control.selectOption('32');
@@ -177,7 +190,43 @@ export async function checkObserverDirector(browser, origin, open) {
   assert.ok(match);
   check();
   await context.close();
-  console.log(JSON.stringify({ director: true, observed, match }));
+  console.log(JSON.stringify({ director: true, observed, match, total }));
+}
+
+export async function checkTouchObserver(browser, origin, open) {
+  const { page, context, check } = await open(browser, origin, '/eternalhunger');
+  const custom = page.locator('.simulation-pregame-roster__actions button[data-game-sfx="open"]').first();
+  const settings = page.locator('details:has(> .simulation-match-settings-body) > summary').first();
+  await settings.tap();
+  await custom.tap();
+  const strategy = page.getByLabel('1팀 전술', { exact: true });
+  await strategy.selectOption('ambush');
+  await page.locator('.simulation-roster-modal-backdrop .is-primary').tap();
+  await custom.tap();
+  assert.equal(await strategy.inputValue(), 'ambush');
+  await page.getByRole('button', { name: '취소', exact: true }).first().tap();
+  await settings.tap();
+  const follow = page.getByLabel('관전 팀 자동 추적', { exact: true }).first();
+  const view = page.locator('[data-observer-map-viewport]').first();
+  await follow.tap();
+  assert.equal(await follow.getAttribute('aria-pressed'), 'true');
+  await view.tap({ position: { x: 6, y: 6 } });
+  assert.equal(await follow.getAttribute('aria-pressed'), 'false');
+  await page.getByLabel('지도 전체 보기', { exact: true }).first().tap();
+  await page.getByRole('button', { name: '게임 시작', exact: true }).first().tap();
+  await page.locator('.observer-plan').first().waitFor();
+  for (const [width, height] of [[390, 844], [844, 390], [360, 740]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(500);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'horizontal overflow at ' + width);
+    for (const control of [view, follow]) {
+      const box = await control.boundingBox();
+      assert.ok(box && box.width > 0 && box.height > 0 && box.x >= -1 && box.x + box.width <= width + 1, JSON.stringify({ width, box }));
+    }
+  }
+  check();
+  await context.close();
+  console.log('PASS touch emulation, team strategy, follow, manual cancellation, portrait and landscape');
 }
 
 export async function checkTaskPackLoading(browser, origin, open) {

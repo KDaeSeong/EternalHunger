@@ -54,6 +54,7 @@ function resizeSimulationWindowToContent() {
 
 export function useSimulationLogs({
   day,
+  publishWithFrame,
   exportState = {},
   isGameOver = false,
   matchSec,
@@ -109,7 +110,13 @@ export function useSimulationLogs({
     };
     // Worker messages have separate microtask checkpoints. Publish their
     // read-only views together, while the full journals stay immediate FIFO.
-    if (typeof viewWindow?.requestAnimationFrame === 'function') {
+    if (viewWindow && publishWithFrame?.()) {
+      publication.frameBound = true;
+      // The next simulation frame can commit the journal in the same React
+      // update. Still publish on a stall, pause or last frame with no successor.
+      const timerId = viewWindow.setTimeout(flush, 100);
+      publication.cancel = () => viewWindow.clearTimeout(timerId);
+    } else if (typeof viewWindow?.requestAnimationFrame === 'function') {
       const frameId = viewWindow.requestAnimationFrame(flush);
       const timerId = viewWindow.setTimeout(flush, 100);
       publication.cancel = () => {
@@ -232,6 +239,9 @@ export function useSimulationLogs({
     addLogRef,
     emitRunEvent,
     exportBattleLog,
+    flushFrameJournal: () => {
+      if (visiblePublicationRef.current?.frameBound) flushVisibleJournal();
+    },
     fullLogEntriesRef,
     fullLogsRef,
     fullRunEventsRef,
