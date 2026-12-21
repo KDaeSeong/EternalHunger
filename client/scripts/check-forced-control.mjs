@@ -27,6 +27,25 @@ await check('a fractional phase advances the same elapsed time as its combat clo
   assert.deepEqual(growth, [0]);
 });
 
+await check('each action reads effects once, then observes in-place changes on the next decision', () => {
+  let reads = 0;
+  const current = { name: 'test', tags: [], remainingDuration: 4, durationUnit: 'sec' };
+  const subject = { get activeEffects() { reads++; return [current]; } };
+  for (const query of [status.canMoveByStatus, status.canActVoluntarilyByStatus,
+    status.canBasicAttackByStatus, a => status.canUseSkillByStatus(a, { includesMovement: true })]) {
+    current.tags = [];
+    current.remainingDuration = 2;
+    reads = 0;
+    assert.equal(query(subject), true);
+    assert.equal(reads, 1);
+    current.tags.push(' ACTION_BLOCK ');
+    assert.equal(query(subject), false);
+    current.remainingDuration = 0;
+    assert.equal(query(subject), true);
+    assert.equal(reads, 3);
+  }
+});
+
 await check('forced behavior blocks voluntary actions and skills, while root also blocks forced walking', () => {
   for (const name of ['공포', '매혹', '도발']) {
     const a = unit('a', 8, { activeEffects: [control(name, 3)] });

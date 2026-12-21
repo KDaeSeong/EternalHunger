@@ -41,8 +41,11 @@ const hook = registerHooks({
       if (source.includes(readyFilters)) {
         assert.equal(source.split(readyFilters).length, 2, 'Restore exactly one candidate boundary.');
         const indexBlock = '  const quantities = indexInventoryQuantities(inv0);\n  const ownedQty = (id) => quantities.get(id) || 0;';
-        assert.equal(source.split(indexBlock).length, 2, 'Remove only the indexed readiness lookup from the reference.');
+        const candidateLookup = 'craftCandidates(craftables, quantities.keys())';
+        assert.equal(source.split(indexBlock).length, 2, 'Remove the indexed readiness lookup from the reference.');
+        assert.equal(source.split(candidateLookup).length, 2, 'Restore the full candidate scan before removing its quantity index.');
         source = source.replace(readyFilters, originalFilters).replace(indexBlock, '')
+          .replace(candidateLookup, '(Array.isArray(craftables) ? craftables : [])')
           .replace('  indexInventoryQuantities,', '  invQty,');
         probe.overlays++;
       } else {

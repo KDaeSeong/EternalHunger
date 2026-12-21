@@ -94,11 +94,18 @@ export function* runPhaseActorActionPipelineSteps({
   // The world checks readiness each second; don't clone inventories or plan
   // every team's recipes when nobody can take a field action. Combat, status
   // and movement still advance on the separate elapsed-world path.
-  const holdKey = scheduled && state.growthHoldCache ? JSON.stringify([
-    [...(state.forbiddenIds || [])], roster.map((actor) => [actor._id, actor.teamId,
-      getCombatSpaceId(actor), actor.zoneId, actor.hp, actor.maxHp, growthHoldStatus(actor)]),
+  // Only a completely idle roster can use this key. Stop at the first
+  // ready actor and recheck live eligibility later as teammates act.
+  const holds = [];
+  const allHeld = scheduled && roster.every((actor) => {
+    const reason = growthHoldStatus(actor);
+    if (reason) holds.push(reason);
+    return reason;
+  });
+  const holdKey = allHeld && state.growthHoldCache ? JSON.stringify([
+    [...(state.forbiddenIds || [])], roster.map((actor, index) => [actor._id, actor.teamId,
+      getCombatSpaceId(actor), actor.zoneId, actor.hp, actor.maxHp, holds[index]]),
   ]) : '';
-  const allHeld = scheduled && roster.every((actor) => growthHoldStatus(actor));
   // Cache only a wholly held boundary, after publishing its real decisions
   // once. This phase-local cache is never attached to actors or saved frames.
   if (allHeld && holdKey && state.growthHoldCache.key === holdKey) {

@@ -20,11 +20,49 @@ export function getValidRecipeIngredients(item) {
 // A shallow Object.freeze on an editor item does not make its recipe immutable.
 const preparedTerms = new WeakMap();
 const pendingTerms = Symbol('unread recipe');
+const craftIndexes = new WeakMap();
 
 export function registerPreparedRecipes(items) {
   for (const item of items) {
     if (item && typeof item === 'object' && Object.isFrozen(item)) preparedTerms.set(item, pendingTerms);
   }
+}
+
+// Only the private, sorted catalogue built for a prepared run is stable.
+// Inventory quantities, tier and budget decisions are always read live.
+export function indexPreparedCraftables(items) {
+  if (!items.every(item => preparedTerms.has(item))) return items;
+  const ingredients = new Map(), goals = new Map(), legacy = [];
+  const add = (index, key, position) => {
+    if (!index.has(key)) index.set(key, []);
+    index.get(key).push(position);
+  };
+  items.forEach((item, position) => {
+    const terms = getCraftRecipeTerms(item);
+    // Invalid strict recipes may still have a partial preview.
+    if (!terms) { legacy.push(position); return; }
+    for (const { itemId } of terms.ingredients) add(ingredients, itemId, position);
+    const key = String(item.itemKey || item.externalId || '').trim();
+    if (key) add(goals, key, position);
+  });
+  craftIndexes.set(items, { ingredients, goals, legacy });
+  return Object.freeze(items);
+}
+
+export function craftCandidates(items, materialIds, goalKeys = []) {
+  const index = craftIndexes.get(items);
+  if (!index) return Array.isArray(items) ? items : [];
+  const positions = new Set(index.legacy);
+  for (const id of materialIds) {
+    const matches = index.ingredients.get(id);
+    if (matches) for (const position of matches) positions.add(position);
+  }
+  for (const key of goalKeys) {
+    const matches = index.goals.get(key);
+    if (matches) for (const position of matches) positions.add(position);
+  }
+  // Preserve catalogue order on score ties, even for repeated entries.
+  return [...positions].sort((a, b) => a - b).map(position => items[position]);
 }
 
 export function getPreparedIngredients(item) {

@@ -360,13 +360,22 @@ export function classifySimulationMajorEvent(entry) {
   };
 }
 
-function latestMajorEvent(logs, predicate = () => true) {
+// Only the newest qualifying entry of each kind affects the HUD and sound.
+// Fold the append once. Never rescan the phase on a clock-only update.
+export function appendLogFeedback(previous, logs) {
   const rows = Array.isArray(logs) ? logs : [];
+  let majorEvent = null, fatalEvent = null, teamEvent = null;
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const event = classifySimulationMajorEvent(rows[index]);
-    if (event && predicate(event)) return event;
+    if (!event) continue;
+    majorEvent ??= event;
+    if (event.key === 'combatKill' || event.key === 'detonationDeath') fatalEvent ??= event;
+    if (event.key === 'teamEliminated' || event.key === 'teamRevivalPending' || event.key === 'teamReturned') teamEvent ??= event;
+    if (fatalEvent && teamEvent) break;
   }
-  return null;
+  if (!majorEvent && previous) return previous;
+  return { majorEvent, fatalEvent: fatalEvent ?? previous?.fatalEvent ?? null,
+    teamEvent: teamEvent ?? previous?.teamEvent ?? null };
 }
 
 export function createSimulationFeedbackSnapshot({
@@ -376,22 +385,21 @@ export function createSimulationFeedbackSnapshot({
   forbiddenAddedNow,
   isGameOver,
   logs,
+  logFeedback,
   phase,
   winner,
 }) {
+  const { fatalEvent, majorEvent, teamEvent } = logFeedback ?? appendLogFeedback(null, logs);
   return {
     autoPlay: Boolean(autoPlay),
-    fatalEvent: latestMajorEvent(
-      logs,
-      (event) => event.key === 'combatKill' || event.key === 'detonationDeath',
-    ),
+    fatalEvent,
     day: Math.max(0, Number(day || 0)),
     deadCount: listLength(dead),
     forbiddenSignature: listSignature(forbiddenAddedNow),
     gameOver: Boolean(isGameOver),
     hasWinner: Boolean(winner),
-    majorEvent: latestMajorEvent(logs),
-    teamEvent: latestMajorEvent(logs, (event) => ['teamEliminated', 'teamRevivalPending', 'teamReturned'].includes(event.key)),
+    majorEvent,
+    teamEvent,
     phase: String(phase || ''),
     winnerName: String(winner?.name || '').trim(),
   };

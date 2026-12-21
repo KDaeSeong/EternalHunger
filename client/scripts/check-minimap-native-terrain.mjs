@@ -89,13 +89,27 @@ function native(tree, svg = tree.nodes.find(node => node.tag === 'svg')) {
 function points(node) {
   return String(attr(node, 'points') || '').trim().split(/\s+/).filter(Boolean).map(pair => pair.split(',').map(Number));
 }
+function contours(bundle) {
+  assert.equal(bundle.clip.children.length, 1, 'one clip shape avoids a geometry union during pre-paint');
+  const path = bundle.clip.children[0];
+  assert.equal(path.tag, 'path');
+  assert.equal(attr(path, 'clip-rule'), 'nonzero');
+  const ids = attr(path, 'data-zone-ids').split(' ');
+  const parts = attr(path, 'd').split('Z');
+  assert.equal(parts.pop(), '');
+  assert.equal(parts.length, ids.length);
+  return parts.map((part, i) => {
+    assert.equal(part[0], 'M');
+    return { id: ids[i], points: part.slice(1).split(' ').map(pair => pair.split(',').map(Number)) };
+  });
+}
 function expectCoverage(bundle, ids) {
-  const polygons = children(bundle.clip, node => node.tag === 'polygon');
-  assert.deepEqual(polygons.map(node => attr(node, 'data-zone-id')).sort(), [...ids].sort());
-  for (const node of polygons) {
-    const id = attr(node, 'data-zone-id'), expected = coverage[referenceId(id)];
+  const polygons = contours(bundle);
+  assert.deepEqual(polygons.map(row => row.id).sort(), [...ids].sort());
+  for (const { id, points: vertices } of polygons) {
+    const expected = coverage[referenceId(id)];
     assert.ok(expected, 'Registered raw ID must resolve supported native coverage');
-    assert.equal(digest(points(node)), digest(expected), `Painted clip uses generated coverage for ${id}`);
+    assert.equal(digest(vertices), digest(expected), `Painted clip uses generated coverage for ${id}`);
   }
   assert.ok(!bundle.clip.parent || svgOwner(bundle.clip) === bundle.svg);
 }
@@ -113,8 +127,8 @@ const checks = [
   }],
   ['the painted image references the current registered restricted coverage rather than decorative polygons', () => {
     const b = native(render()); expectCoverage(b, ['park', 'apartment']);
-    for (const node of children(b.svg, node => node.tag === 'polygon' && hasClass(node, 'forbidden'))) assert.equal(node.parent, b.clip);
-    assert.notEqual(digest(points(b.clip.children[0])), digest(LUMIA_REFERENCE_POLYGONS[attr(b.clip.children[0], 'data-zone-id')]));
+    const [first] = contours(b);
+    assert.notEqual(digest(first.points), digest(LUMIA_REFERENCE_POLYGONS[first.id]));
   }],
   ['all21 canonical raw IDs have exactly one real coverage clip on the same painted image', () => {
     const ids = Object.keys(coverage); assert.equal(ids.length, 21);
@@ -122,6 +136,28 @@ const checks = [
       'The original 10,742 registered vertices retain their exact order and coordinates');
     for (const id of ids) assert.strictEqual(coverage[id], coverage[id], 'Repeated draws reuse decoded vertices');
     expectCoverage(native(render(props({ zones: ids.map(zoneId => ({ zoneId })), forbiddenNow: new Set(ids) }))), ids);
+  }],
+  ['all contours have nonnegative winding across every band, so overlaps cannot cancel', () => {
+    // The registered outlines are rectilinear. Winding is constant between
+    // consecutive vertex heights. This also covers partial sets and aliases.
+    for (const [id, polygon] of Object.entries(coverage)) {
+      const edges = polygon.map(([x, y], i) => {
+        const [nx, ny] = polygon[(i + 1) % polygon.length];
+        assert.ok(x === nx || y === ny, id);
+        return { x, min: Math.min(y, ny), max: Math.max(y, ny), step: y > ny ? 1 : -1 };
+      }).filter(edge => edge.max > edge.min).sort((a, b) => a.x - b.x);
+      const levels = [...new Set(polygon.map(([, y]) => y))].sort((a, b) => a - b);
+      assert.ok(levels.length > 1);
+      for (let i = 1; i < levels.length; i++) {
+        const y = (levels[i - 1] + levels[i]) / 2;
+        let winding = 0;
+        for (const edge of edges) if (edge.min < y && y < edge.max) {
+          winding += edge.step;
+          assert.ok(winding >= 0, id);
+        }
+        assert.equal(winding, 0, id);
+      }
+    }
   }],
   ['filter and all21 label rectangles resolve within the same SVG and image frame', () => {
     const b = native(render()); assert.deepEqual(frame(b.filter), frame(b.tint)); assert.deepEqual(frame(b.mask), frame(b.tint));
@@ -161,7 +197,7 @@ const checks = [
     assert.equal(children(b.svg, node => node.tag === 'circle' && hasClass(node, 'minimap-zone-surface')).length, 0);
   }],
   ['Set, array and duplicate membership produce the same actual painted clip', () => {
-    const get = banned => { const b = native(render(props({ forbiddenNow: banned }))); return b.clip.children.map(node => ({ id: attr(node, 'data-zone-id'), points: points(node) })); };
+    const get = banned => contours(native(render(props({ forbiddenNow: banned }))));
     assert.deepEqual(get(new Set(['park', 'apartment'])), get(['park', 'apartment']));
     assert.deepEqual(get(['park', 'park', 'apartment']), get(['park', 'apartment']));
   }],

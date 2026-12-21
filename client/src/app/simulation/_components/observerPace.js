@@ -7,6 +7,11 @@ const paceCues = new Set([
   'move', 'team_decision', 'growth_plan', 'craft', 'objective', 'hunt_start', 'hunt_end', 'gain',
 ]);
 
+export function orderProjectedCues(projection) {
+  return projection.rows.filter(row => paceCues.has(row.event.kind))
+    .sort((a, b) => a.sec - b.sec || a.index - b.index);
+}
+
 export function orderObserverCues(projected) {
   const rows = [];
   projected.forEach((event, index) => {

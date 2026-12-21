@@ -51,9 +51,11 @@ if (worker) {
       if (!(inventoryQuantities.get(entryId) > 0)
         || !usableWeapon({ ...byId.get(entryId), ...entry })) return false;
       if (entryId === id) return true;
-      if (hasAuthoredSlot(target)) return false;
-      return fallbackFulfills(entry, target) || (!entry.craftComponent
-        && inferEquipSlot(entry) === slot && Number(entry.tier || 0) > Number(target.tier));
+      if (hasAuthoredSlot(target) || entry.craftComponent || inferEquipSlot(entry) !== slot) return false;
+      // The independent scan owns the fallback rule even when the live planner inlines it.
+      const fallback = !actor.goalLoadouts?.hero?.[slot + 'Key'] && entryId === actor._growthFallbackTargets?.[slot];
+      return (fallback && Number(entry.tier) >= Number(target.tier))
+        || Number(entry.tier || 0) > Number(target.tier);
     });
   };`;
       assert.doesNotThrow(() => compileFunction(reference), 'The independent replacement must parse before a match starts.');

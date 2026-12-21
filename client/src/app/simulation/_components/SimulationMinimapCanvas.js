@@ -398,6 +398,14 @@ export default function SimulationMinimapCanvas({
   const activeForbiddenPolygons = useMemo(() => forbiddenZonePolygonRows.filter(
     row => availableZoneIds.has(row.id) && forbiddenSet.has(row.id)
   ), [availableZoneIds, forbiddenSet, forbiddenZonePolygonRows]);
+  // Every registered contour has the same winding. One nonzero path paints
+  // their union without asking the browser to intersect thousands of edges
+  // during pre-paint. Worker frames replace the Set even if its members match.
+  const restrictedIds = customGeometry ? '' : activeForbiddenPolygons.map(row => row.id).join(' ');
+  const restrictedPath = useMemo(() => restrictedIds && restrictedIds.split(' ').map(id => {
+    const points = getReferenceAlertPoints(id) ?? polygonPoints(LUMIA_REFERENCE_POLYGONS[referenceGeometryId(id)]);
+    return `M${points}Z`;
+  }).join(''), [restrictedIds]);
   const hyperloopSet = useMemo(() => asSet(hyperloopZoneSet), [hyperloopZoneSet]);
   const aliveByZone = useMemo(() => groupActorsByZone(survivors, activeMapId), [survivors, activeMapId]);
   const deadByZone = useMemo(() => groupActorsByZone(dead, activeMapId), [dead, activeMapId]);
@@ -464,8 +472,7 @@ export default function SimulationMinimapCanvas({
               </polygon>
           )) : activeForbiddenPolygons.length ? <>
             <defs><clipPath id={restrictedClipId}>
-              {activeForbiddenPolygons.map(row => <polygon key={`area-${row.id}`} data-zone-id={row.id}
-                points={getReferenceAlertPoints(row.id) ?? row.points} className="minimap-zone-area forbidden"><title>{row.zoneName}</title></polygon>)}
+              <path data-zone-ids={restrictedIds} d={restrictedPath} clipRule="nonzero" />
             </clipPath></defs>
             <image className="minimap-reference-map minimap-restricted-map" data-native-forbidden-image="true"
               href={LUMIA_MINIMAP_REFERENCE_IMAGE.src}

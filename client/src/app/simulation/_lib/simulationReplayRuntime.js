@@ -5,7 +5,7 @@ import { buildBaseZoneGraph, buildHyperloopZoneGraph, getHyperloopZoneIds, isHyp
 import { getForbiddenAddedZoneIdsForPhase, getForbiddenZoneIdsForPhase } from './forbiddenZoneRuntime';
 import { buildCraftableItems, buildItemKeyById, buildItemMetaById, buildItemNameById } from './itemOptionsRuntime';
 import { lockPreparedLateGrowthCatalog } from './lateGrowthTargetRuntime.js';
-import { registerPreparedRecipes } from './gearRecipeGuardRuntime.js';
+import { indexPreparedCraftables, registerPreparedRecipes } from './gearRecipeGuardRuntime.js';
 import { GAMEPLAY_PERK_CODES, normalizeGameplayPerkCodes } from '../../../utils/gameplayPerks';
 import { measureObserverWork } from './observerWorkMeasurementRuntime.js';
 import { requestSimulationMainThreadYield } from './simulationCooperativeYieldRuntime.js';
@@ -164,7 +164,7 @@ export function prepareSimulationRunInput(input) {
   const cache = {};
   const state = { ...owned, zones,
     zoneGraph: buildHyperloopZoneGraph(baseGraph, zones, loops),
-    craftables: buildCraftableItems(owned.publicItems), itemKeyById: buildItemKeyById(owned.publicItems),
+    craftables: indexPreparedCraftables(buildCraftableItems(owned.publicItems)), itemKeyById: buildItemKeyById(owned.publicItems),
     itemMetaById: buildItemMetaById(owned.publicItems), itemNameById: buildItemNameById(owned.publicItems),
   };
   return { state, helpers: {

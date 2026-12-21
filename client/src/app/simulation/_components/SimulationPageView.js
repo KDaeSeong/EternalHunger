@@ -113,6 +113,7 @@ export default function SimulationPageView(props) {
     settings,
     isGameOver,
     logs,
+    logFeedback,
     showMarketPanel,
     showResultModal,
     specialSourceSummary,
@@ -142,9 +143,10 @@ export default function SimulationPageView(props) {
     forbiddenAddedNow,
     isGameOver,
     logs,
+    logFeedback,
     phase,
     winner,
-  }), [autoPlay, day, dead, forbiddenAddedNow, isGameOver, logs, phase, winner]);
+  }), [autoPlay, day, dead, forbiddenAddedNow, isGameOver, logs, logFeedback, phase, winner]);
   const eventFeedback = useMemo(
     () => getSimulationFeedbackDisplay(feedbackSnapshot),
     [feedbackSnapshot],

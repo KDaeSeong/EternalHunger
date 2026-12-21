@@ -41,11 +41,13 @@ function render(zoneIds, restricted, expanded = false) {
   const html = renderToStaticMarkup(React.createElement(Canvas, props));
   fingerprints.push({ props, before });
   assert.equal(fingerprint(props), before, 'Rendering must not alter actual zone IDs, Sets, arrays or other props');
-  return [...html.matchAll(/<polygon\b([^>]*)>/g)].flatMap(([, attributes]) => {
+  return [...html.matchAll(/<path\b([^>]*)>/g)].flatMap(([, attributes]) => {
     const attr = name => attributes.match(new RegExp(`(?:^|\\s)${name}="([^"]*)"`))?.[1];
-    const classNames = String(attr('class') || '').split(/\s+/);
-    if (!classNames.includes('minimap-zone-area') || !classNames.includes('forbidden')) return [];
-    return [{ zoneId: attr('data-zone-id'), points: attr('points') }];
+    if (!attr('data-zone-ids')) return [];
+    const ids = attr('data-zone-ids').split(' ');
+    const contours = [...attr('d').matchAll(/M([^MZ]+)Z/g)];
+    assert.equal(contours.length, ids.length);
+    return ids.map((zoneId, index) => ({ zoneId, points: contours[index][1] }));
   }).sort((a, b) => String(a.zoneId).localeCompare(String(b.zoneId)));
 }
 function expectAreas(rows, ids) {

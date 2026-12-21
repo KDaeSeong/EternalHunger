@@ -376,8 +376,17 @@ export function canReduceControlDuration(effect) {
 }
 
 function protectionNames(character, stored) {
-  return new Set([...(Array.isArray(character?.statusImmunities) ? character.statusImmunities : []),
-    ...stored.flatMap((effect) => [effect.name, ...effect.grantsImmunity])].map(canonicalizeEffectName).filter((name) => PROTECTION_NAMES.has(name)));
+  const names = new Set();
+  const add = (value) => {
+    const name = canonicalizeEffectName(value);
+    if (PROTECTION_NAMES.has(name)) names.add(name);
+  };
+  if (Array.isArray(character?.statusImmunities)) character.statusImmunities.forEach(add);
+  for (const effect of stored) {
+    add(effect.name);
+    effect.grantsImmunity.forEach(add);
+  }
+  return names;
 }
 
 function protectionReason(effect, protections) {

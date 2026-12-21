@@ -67,19 +67,37 @@ function observerMemberKey(memberIds) {
   return JSON.stringify([...new Set(memberIds)].sort());
 }
 
-// UI-only projection of one owned, immutable event window. Keep future rows
-// for clock rewind/advance, and never retain an earlier window or actor state.
-// Mutable callers should omit this option or build a fresh window after edits.
-export function buildTeamObserverEventWindow(events, memberIds = []) {
-  const members = new Set((memberIds instanceof Set ? [...memberIds] : list(memberIds))
-    .filter(id => typeof id === 'string' || typeof id === 'number').map(String).filter(Boolean));
+// A cache belongs to one team's read-only journal. Only the active window
+// carries positions. Rollover and duplicate references can change an index.
+export function projectTeamEvents(events, members, cache) {
   const rows = [];
   list(events).forEach((event, index) => {
+    if (!event || typeof event !== 'object') return;
+    const cached = cache?.get(event);
+    if (cached === false) return;
+    if (cached) {
+      rows.push(cached.index === index ? cached : Object.freeze({ event, index, sec: cached.sec }));
+      return;
+    }
     const sec = event?.at?.sec == null ? NaN : Number(event.at.sec);
-    if (!Number.isFinite(sec) || sec < 0 || !observerEventInvolvesMember(event, members)) return;
-    rows.push(Object.freeze({ event, index, sec }));
+    if (!Number.isFinite(sec) || sec < 0 || !observerEventInvolvesMember(event, members)) {
+      cache?.set(event, false);
+      return;
+    }
+    const row = Object.freeze({ event, index, sec });
+    cache?.set(event, row);
+    rows.push(row);
   });
-  const window = Object.freeze({ eventsRef: events, memberKey: observerMemberKey(members), rows: Object.freeze(rows) });
+  return Object.freeze({ eventsRef: events, memberKey: observerMemberKey(members), rows: Object.freeze(rows) });
+}
+
+// Mutable callers omit the projection and rebuild after edits.
+export function buildTeamObserverEventWindow(events, memberIds = [], projection = null) {
+  const members = new Set((memberIds instanceof Set ? [...memberIds] : list(memberIds))
+    .filter(id => typeof id === 'string' || typeof id === 'number').map(String).filter(Boolean));
+  const window = projection && projection.eventsRef === events && projection.memberKey === observerMemberKey(members)
+    ? projection : projectTeamEvents(events, members);
+  const { rows } = window;
   observerEventWindows.add(window);
   let ordered = true;
   for (let index = 1; index < rows.length; index += 1) {

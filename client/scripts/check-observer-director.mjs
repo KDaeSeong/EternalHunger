@@ -1,12 +1,12 @@
 import './lib/register-simulation-modules.mjs';
 import assert from 'node:assert/strict';
-const { chooseObserverPace, finalFightCues, orderObserverCues, stabilizeObserverPace } =
+const { chooseObserverPace, finalFightCues, orderObserverCues, orderProjectedCues, stabilizeObserverPace } =
   await import('../src/app/simulation/_components/observerPace.js');
 const { describeObserverGoal } = await import('../src/app/simulation/_components/observerBrief.js');
 const { finalContact, observeContact } = await import('../src/app/simulation/_components/observerContact.js');
 const { describeLastClash } = await import('../src/app/simulation/_components/observerClash.js');
 const { createTeamObserverEventProjection } = await import('../src/app/simulation/_components/teamObserverEventProjection.js');
-const { buildObserverRoster } = await import('../src/app/simulation/_lib/teamObserverRuntime.js');
+const { buildObserverRoster, buildTeamObserverEventWindow } = await import('../src/app/simulation/_lib/teamObserverRuntime.js');
 
 const actor = (id, teamId = 'a', zoneId = '숲') => ({
   _id: id, name: id, teamId, zoneId, hp: 100, maxHp: 100,
@@ -16,7 +16,7 @@ const lead = actor('A');
 const ally = actor('B');
 const other = actor('C', 'c');
 const event = (kind, sec, data = {}) => ({ kind, at: { sec }, zoneId: '숲', who: 'A', ...data });
-const project = (events, ids = ['A', 'B']) => orderObserverCues(createTeamObserverEventProjection(ids).project(events));
+const project = (events, ids = ['A', 'B']) => orderProjectedCues(createTeamObserverEventProjection(ids).project(events));
 const pace = (events, matchSec = 5, options = {}) =>
   chooseObserverPace({ rows: project(events), matchSec, living: [lead], ...options }).speed;
 const clash = event('battle', 4, { a: 'A', b: 'C',
@@ -25,6 +25,23 @@ const kill = event('elimination', 5, { victimId: 'C', assistIds: ['B'] });
 const loot = event('gain', 5, { itemId: 'CREDITS', from: 'C', source: 'pvp', qty: 34 });
 
 const tests = [
+  ['one compact journal preserves indices across late arrivals, duplicates, rollover and team changes', () => {
+    const source = createTeamObserverEventProjection(['A']);
+    const outside = event('move', 1, { who: 'C' });
+    const history = [...Array(4997).fill(outside), clash, loot, kill];
+    const projection = source.project(history);
+    assert.equal(projection.rows.length, 3);
+    const window = buildTeamObserverEventWindow(history, source.memberIds, projection);
+    assert.equal(window.rows, projection.rows);
+    assert.equal(orderProjectedCues(projection)[0], window.rows[0]);
+    const rolled = history.slice(2).concat(clash, kill);
+    const next = source.project(rolled);
+    assert.deepEqual(orderProjectedCues(next), orderObserverCues(rolled.map(e => e === outside ? null : e)));
+    assert.deepEqual(next.rows.map(r => r.index), [4995, 4996, 4997, 4998, 4999]);
+    assert.deepEqual(window.rows.map(r => r.index), [4997, 4998, 4999]);
+    assert.deepEqual(buildTeamObserverEventWindow(rolled, source.memberIds, projection).rows, next.rows);
+    assert.equal(buildTeamObserverEventWindow(history, ['other'], projection).rows.length, 0);
+  }],
   ['normal play, crafting, approach, combat, regrouping and idle', () => {
     assert.equal(pace([]), 8);
     assert.equal(pace([event('craft', 4)]), 4);

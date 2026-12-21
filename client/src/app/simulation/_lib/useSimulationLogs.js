@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { LOG_DETAIL_OPEN_KEY } from './logPresentation';
+import { appendLogFeedback } from './simulationFeedbackRuntime';
 import {
   appendVisibleRunEvents,
   appendSimulationLog,
@@ -61,7 +62,7 @@ export function useSimulationLogs({
   phase,
   runInputRef,
 } = {}) {
-  const [logs, setLogs] = useState([]);
+  const [{ logs, logFeedback }, setLogView] = useState({ logs: [], logFeedback: null });
   const [prevPhaseLogs, setPrevPhaseLogs] = useState([]);
   const [showPrevLogs, setShowPrevLogs] = useState(() => readStoredFlag(PREVLOGS_OPEN_KEY));
   const [showDetailedLogs, setShowDetailedLogs] = useState(() => readStoredFlag(LOG_DETAIL_OPEN_KEY));
@@ -93,7 +94,10 @@ export function useSimulationLogs({
     const pendingEvents = pendingVisibleRunEventsRef.current;
     pendingVisibleLogsRef.current = [];
     pendingVisibleRunEventsRef.current = [];
-    if (pendingLogs.length) setLogs((previous) => previous.concat(pendingLogs));
+    if (pendingLogs.length) setLogView((previous) => ({
+      logs: previous.logs.concat(pendingLogs),
+      logFeedback: appendLogFeedback(previous.logFeedback, pendingLogs),
+    }));
     if (pendingEvents.length) setVisibleRunEvents((previous) => appendVisibleRunEvents(previous, pendingEvents));
   }
   useEffect(() => {
@@ -175,7 +179,7 @@ export function useSimulationLogs({
       text,
       type,
       refs: { fullLogsRef, fullLogEntriesRef, logSeqRef },
-      actions: { enqueueVisibleLog, setLogs },
+      actions: { enqueueVisibleLog },
     });
   }
 
@@ -214,7 +218,7 @@ export function useSimulationLogs({
     if (!pendingVisibleRunEventsRef.current.length) cancelVisiblePublication();
     setPrevPhaseLogs([]);
     setShowPrevLogs(false);
-    setLogs(() => []);
+    setLogView({ logs: [], logFeedback: null });
     setLogBoxMaxH(180);
   }
 
@@ -249,6 +253,7 @@ export function useSimulationLogs({
     logBoxRef,
     logWindowRef,
     logs,
+    logFeedback,
     prevPhaseLogs,
     resetPhaseLogs,
     runEvents,

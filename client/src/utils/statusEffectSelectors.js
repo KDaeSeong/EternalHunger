@@ -58,34 +58,51 @@ export function isForcedControlEffect(effect) {
 }
 
 export function getForcedControlEffect(character) {
-  return getActiveEffects(character).filter(isForcedControlEffect)
-    .reduce((latest, effect) => !latest || Number(effect.controlSerial || 0) >= Number(latest.controlSerial || 0)
-      ? { ...effect, mode: effectMetaByName(effect.name).forcedControl } : latest, null);
+  return latestControl(getActiveEffects(character));
+}
+
+function latestControl(effects) {
+  let latest = null;
+  for (const effect of effects) {
+    if (isForcedControlEffect(effect)
+      && (!latest || Number(effect.controlSerial || 0) >= Number(latest.controlSerial || 0))) latest = effect;
+  }
+  return latest && { ...latest, mode: effectMetaByName(latest.name).forcedControl };
+}
+
+// Each query owns one current, normalized view. Never share it across
+// decisions: damage, cleansing and immunity expiry can occur in the same tick.
+function blocksAction(effect) {
+  return effect.tags.includes('action_block') || effect.name === EFFECT_STUN || effect.name === EFFECT_AIRBORNE;
 }
 
 export function canActVoluntarilyByStatus(character) {
-  return !hasActionBlockStatus(character) && !hasStatusTag(character, 'voluntary_block');
+  return !isDimensionRiftDefeated(character) && !getActiveEffects(character)
+    .some(effect => blocksAction(effect) || effect.tags.includes('voluntary_block'));
 }
 
 export function canBasicAttackByStatus(character, target = null) {
   // Only the selected forced command controls basics. Older fear/charm may
   // remain timed underneath a newer taunt without vetoing that taunt's attack.
-  if (hasActionBlockStatus(character) || getActiveEffects(character)
-    .some((effect) => !isForcedControlEffect(effect) && effect.tags.includes('basic_block'))) return false;
-  const control = getForcedControlEffect(character);
+  if (isDimensionRiftDefeated(character)) return false;
+  const effects = getActiveEffects(character);
+  if (effects.some(effect => blocksAction(effect)
+    || (effect.tags.includes('basic_block') && !isForcedControlEffect(effect)))) return false;
+  const control = latestControl(effects);
   if (!control) return true;
   return control.mode === 'taunt' && (!target
     || Boolean(control.sourceActorId) && String(target._id || target.id || '') === String(control.sourceActorId));
 }
 
 export function canMoveByStatus(character, { forced = false } = {}) {
-  return !hasActionBlockStatus(character) && !hasStatusTag(character, 'move_block')
-    && (forced || !hasStatusTag(character, 'voluntary_block'));
+  return !isDimensionRiftDefeated(character) && !getActiveEffects(character).some(effect =>
+    blocksAction(effect) || effect.tags.includes('move_block') || (!forced && effect.tags.includes('voluntary_block')));
 }
 
 export function canUseSkillByStatus(character, { includesMovement = false } = {}) {
-  return !hasActionBlockStatus(character) && !hasStatusTag(character, 'skill_block')
-    && (!includesMovement || canMoveByStatus(character));
+  return !isDimensionRiftDefeated(character) && !getActiveEffects(character).some(effect =>
+    blocksAction(effect) || effect.tags.includes('skill_block')
+    || (includesMovement && (effect.tags.includes('move_block') || effect.tags.includes('voluntary_block'))));
 }
 
 export function isTargetableByStatus(character) {
@@ -154,11 +171,7 @@ export function getLifestealPercent(character) {
 }
 
 export function hasActionBlockStatus(character) {
-  if (isDimensionRiftDefeated(character)) return true;
-  return getActiveEffects(character).some((eff) => {
-    const tags = new Set([...(effectMetaByName(eff?.name)?.tags || []), ...safeTags(eff?.tags)]);
-    return tags.has('action_block') || eff?.name === EFFECT_STUN || eff?.name === EFFECT_AIRBORNE;
-  });
+  return isDimensionRiftDefeated(character) || getActiveEffects(character).some(blocksAction);
 }
 
 export function getKnockbackDistance(character) {

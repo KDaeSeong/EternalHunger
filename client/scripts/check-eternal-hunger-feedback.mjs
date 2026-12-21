@@ -2,6 +2,7 @@ import { themeCues } from '../src/app/games/_lib/gameSfxProfiles.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
+  appendLogFeedback,
   classifySimulationMajorEvent,
   createSimulationFeedbackSnapshot,
   getSimulationFeedbackCue,
@@ -225,6 +226,27 @@ assert.equal(
 );
 
 const riftOpenLog = getMajorEventLog('riftOpen');
+{
+  const phase = [combatKillLog, eventLog('t1', '팀 최종 탈락 · 가람'), hyperloopLog,
+    detonationDeathLog, eventLog('t2', '전장 복귀 · 1명 생존'), riftOpenLog, eventLog('m1', '이동')];
+  for (let size = 1; size <= phase.length; size++) {
+    let state = null;
+    for (let i = 0; i < phase.length; i += size) {
+      state = appendLogFeedback(state, phase.slice(i, i + size));
+      const history = phase.slice(0, i + size).map(classifySimulationMajorEvent).filter(Boolean).reverse();
+      const expected = {
+        majorEvent: history[0],
+        fatalEvent: history.find(e => ['combatKill', 'detonationDeath'].includes(e.key)) ?? null,
+        teamEvent: history.find(e => ['teamEliminated', 'teamRevivalPending', 'teamReturned'].includes(e.key)) ?? null,
+      };
+      assert.deepEqual(state, expected);
+      assert.deepEqual(snapshot({ logFeedback: state }), snapshot({ logs: phase.slice(0, i + size) }));
+    }
+    assert.equal(appendLogFeedback(state, [eventLog('m2', '이동')]), state);
+    assert.equal(state.teamEvent.key, 'teamReturned');
+  }
+  assert.deepEqual(snapshot({ logFeedback: appendLogFeedback(null, []) }), base);
+}
 const repeatedRift = snapshot({ logs: [riftOpenLog] });
 assert.equal(
   getSimulationFeedbackCue(repeatedRift, snapshot({ logs: [riftOpenLog, eventLog('ordinary-1', '파밍을 계속합니다.', 'normal')] })),

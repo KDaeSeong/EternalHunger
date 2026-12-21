@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { buildTeamObserverEventWindow, buildTeamObserverModel } from '../_lib/teamObserverRuntime';
-import { chooseObserverPace, finalFightCues, orderObserverCues, stabilizeObserverPace } from './observerPace.js';
+import { chooseObserverPace, finalFightCues, orderProjectedCues, stabilizeObserverPace } from './observerPace.js';
 import { createTeamObserverEventProjection } from './teamObserverEventProjection';
 import { measureObserverWork } from '../_lib/observerWorkMeasurementRuntime';
 import { buildObserverRoster, buildObserverObjectives } from '../_lib/teamObserverRuntime';
@@ -157,9 +157,9 @@ export default function SimulationMainStage({
   const observerEventWindow = useMemo(() => {
     if (observerTab !== 'team') return null;
     return measureObserverWork('observer.eventWindow', () =>
-      buildTeamObserverEventWindow(projected, observerEventProjection.memberIds));
+      buildTeamObserverEventWindow(projected.eventsRef, observerEventProjection.memberIds, projected));
   }, [observerTab, projected, observerEventProjection]);
-  const cues = useMemo(() => orderObserverCues(projected), [projected]);
+  const cues = useMemo(() => orderProjectedCues(projected), [projected]);
   const living = useMemo(() => roster.team?.members.filter(actor => actor.hp > 0) || [], [roster]);
   const ruleset = useMemo(() => getRuleset(settings?.rulesetId, settings?.simulationRuleset), [settings]);
   const contact = useMemo(() => isGameOver ? null : observeContact({

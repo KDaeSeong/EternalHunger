@@ -18,7 +18,7 @@ import {
 } from './perkRuntime';
 import { getInvItemId, hasSpecialInventoryTag } from './inventoryItemRules.js';
 import { markGrowthComponent } from './growthPlanRuntime';
-import { getCraftRecipeTerms, getPreparedIngredients } from './gearRecipeGuardRuntime.js';
+import { craftCandidates, getCraftRecipeTerms, getPreparedIngredients } from './gearRecipeGuardRuntime.js';
 import { prepareCraftTransaction } from './craftTransactionRuntime.js';
 import { canCraftAlongsideGrowth } from './growthEquipmentRuntime.js';
 
@@ -139,7 +139,7 @@ export function buildCraftGoal(inventory, craftables, itemNameById, opts) {
   const quantities = indexInventoryQuantities(inventory);
   let best = null;
 
-  for (const it of list) {
+  for (const it of craftCandidates(list, quantities.keys(), goalKeys)) {
     const tier = Number(it?.tier || 1);
     if (tier > goalTier) continue;
 
@@ -275,7 +275,7 @@ export function tryAutoCraftFromLoot(inventory, lootedItemId, craftables, itemNa
     );
   };
 
-  const candidates = (Array.isArray(craftables) ? craftables : [])
+  const candidates = craftCandidates(craftables, [lootId])
     .filter((it) => getCraftRecipeTerms(it)?.ingredients.some((ing) => ing.itemId === lootId))
     .filter((it) => canCraftAlongsideGrowth({ ...opts.craftActor, inventory,
       weaponType: opts.weaponType, _growthPlan: opts.growthPlan }, it))

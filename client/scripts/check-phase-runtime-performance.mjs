@@ -8,7 +8,8 @@ const { getLateGrowthDecision, getLateGrowthTargets } = await import('../src/app
 const { getActorEquipmentTier } = await import('../src/app/simulation/_lib/growthEquipmentRuntime.js');
 const { buildCraftGoal } = await import('../src/app/simulation/_lib/craftRuntime.js');
 const { lockPreparedLateGrowthCatalog } = await import('../src/app/simulation/_lib/lateGrowthTargetRuntime.js');
-const { getCraftRecipeTerms, registerPreparedRecipes } = await import('../src/app/simulation/_lib/gearRecipeGuardRuntime.js');
+const { craftCandidates, getCraftRecipeTerms, indexPreparedCraftables, registerPreparedRecipes } =
+  await import('../src/app/simulation/_lib/gearRecipeGuardRuntime.js');
 const { areEquipmentWeaponTypesCompatible, normalizeWeaponType } = await import('../src/utils/equipmentCatalog.js');
 const { getActorDimensionRiftId } = await import('../src/app/simulation/_lib/dimensionRiftSpaceRuntime.js');
 const { appendSimulationLog } = await import('../src/app/simulation/_lib/logActionRuntime.js');
@@ -137,12 +138,36 @@ check('equipment classification reads a material once instead of once per equipm
   assert.equal(nameReads, 1, 'The shared hot path must not infer each item slot five times.');
 });
 
+check('craft index preserves ties, duplicate slots, missing materials, direct goals and editable previews', () => {
+  const make = (id, material) => ({ _id: id, itemKey: id, tier: 4,
+    recipe: { ingredients: [{ itemId: material, qty: 1 }, { itemId: material, qty: 1 }] } });
+  const a = make('a', 'wood'), b = make('b', 'ore');
+  const legacy = make('old', 'ore');
+  legacy.recipe.ingredients.push({ itemId: '' });
+  const fresh = [a, b, a, legacy, make('c', 'cloth')];
+  assert.equal(indexPreparedCraftables(fresh), fresh);
+  assert.equal(Object.isFrozen(fresh), false);
+  const prepared = lockPreparedLateGrowthCatalog(structuredClone(fresh));
+  registerPreparedRecipes(prepared);
+  const indexed = indexPreparedCraftables(prepared.slice());
+  assert.deepEqual(craftCandidates(indexed, ['ore', 'wood', 'ore']).map(item => item._id), ['a', 'b', 'a', 'old']);
+  assert.deepEqual(craftCandidates(indexed, [], ['c']).map(item => item._id), ['old', 'c']);
+  for (const goalItemKeys of [[], ['c'], ['a', 'b'], ['old']]) {
+    for (const inventory of [[], [{ itemId: 'wood', qty: 1 }], [{ itemId: 'ore', qty: 2 }],
+      [{ itemId: 'ore', qty: 2 }, { itemId: 'wood', qty: 2 }]]) {
+      assert.deepEqual(buildCraftGoal(inventory, indexed, {}, { goalItemKeys }),
+        buildCraftGoal(inventory, fresh, {}, { goalItemKeys }));
+    }
+  }
+});
+
 check('frozen goal candidates preserve compatibility, direct priorities and per-decision quantities', () => {
   const make = (id, type) => ({ _id: id, itemKey: 'goal-' + id, type: 'weapon', weaponType: type,
     equipSlot: 'weapon', tier: 5, recipe: { ingredients: [{ itemId: 'cloth', qty: '2' }, { itemId: 'cloth', qty: 1 }] } });
   const fresh = [make('plain', ''), make('one', '권총'), make('two', '저격총'), make('three', '돌격소총')];
   const prepared = lockPreparedLateGrowthCatalog(structuredClone(fresh));
   registerPreparedRecipes(prepared);
+  indexPreparedCraftables(prepared);
   const who = { inventory: [{ itemId: 'cloth', qty: '1' }, { itemId: 'cloth', qty: 2 },
     { itemId: 'cloth', qty: 0 }, { itemId: 'cloth', qty: -1 }] };
   for (const weaponType of ['', '기관총', '권총', '저격총', '활']) {
@@ -199,16 +224,18 @@ const planningActor = (extra = {}) => ({ _id: 'planning-actor', hp: 100, maxHp: 
 const planningWorld = () => ({ mapObj: { zones: ['a', 'b', 'c'].map(zoneId => ({ zoneId, name: zoneId })) },
   zoneGraph: { a: ['b', 'c'], b: ['a'], c: ['a'] }, forbiddenIds: new Set() });
 
-check('alternative growth recipes share one source filter and one route query per destination', () => {
-  let graphReads = 0, stockReads = 0;
+check('alternative growth recipes share one source filter and one traversal from the actor', () => {
+  let edgeReads = 0, stockReads = 0;
   const world = planningWorld();
-  Object.defineProperty(world.zoneGraph, 'a', { get() { graphReads++; return ['b', 'c']; } });
+  // Count visits to the first edge. Looking up the adjacency array for a
+  // type check is not a traversal, and reachability now shares the same BFS.
+  Object.defineProperty(world.zoneGraph.a, 0, { get() { edgeReads++; return 'b'; } });
   world.fieldResources = { byZone: { b: { raw: { get remaining() { stockReads++; return 1; } } } } };
   const items = [planningMaterial('raw'), planningGear('recovery-a'), planningGear('recovery-b')];
   const who = planningActor(), before = structuredClone(who);
   const plan = buildActorGrowthPlan(who, items, world);
   assert.equal(plan.targetId, 'recovery-a'); assert.equal(plan.nextStep, 'b');
-  assert.equal(graphReads, 3, 'One reachability read plus the two property reads inside a single route query, not another BFS for each recipe.');
+  assert.equal(edgeReads, 1, 'Both recipes share the same traversal including reachability.');
   assert.equal(stockReads, 3, 'Filter the shared source once; each recipe still checks its own required quantity.');
   assert.deepEqual(who, before, 'Lookup reuse cannot grant items or change the actor.');
 });

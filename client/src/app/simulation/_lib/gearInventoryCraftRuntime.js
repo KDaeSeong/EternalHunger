@@ -20,7 +20,7 @@ import {
 import { clampGearTier } from './gearCatalogRuntime';
 import { autoEquipBest } from './gearFallbackRuntime';
 import { markGrowthComponent } from './growthPlanRuntime';
-import { getCraftRecipeTerms } from './gearRecipeGuardRuntime.js';
+import { craftCandidates, getCraftRecipeTerms } from './gearRecipeGuardRuntime.js';
 import { prepareCraftTransaction, commitCraftTransaction, craftFailureText } from './craftTransactionRuntime.js';
 import { canCraftAlongsideGrowth, getActorEquipmentTier } from './growthEquipmentRuntime.js';
 
@@ -46,7 +46,7 @@ export function tryAutoCraftFromInventory(actor, craftables, itemNameById, itemM
   const quantities = indexInventoryQuantities(inv0);
   const ownedQty = (id) => quantities.get(id) || 0;
 
-  const candidates = (Array.isArray(craftables) ? craftables : [])
+  const candidates = craftCandidates(craftables, quantities.keys())
     .filter((item) => {
       // Preserve the legacy null-candidate error boundary before terms reject it.
       if (item == null) return canCraftAlongsideGrowth(actor, item) && getCraftRecipeTerms(item);
