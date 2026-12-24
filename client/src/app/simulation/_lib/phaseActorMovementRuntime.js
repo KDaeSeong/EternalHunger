@@ -329,7 +329,9 @@ export function runActorMovementDecisionPhase({
   if (endgameMove) nextMove.nextZoneId = endgameMove.nextStep;
   let retreatCooldownHeld = false;
   if (!mustEscape && !endgameMove) {
-    if (retreatAvoidZoneId && String(nextMove.nextZoneId || '') === retreatAvoidZoneId) {
+    const heldForReentry = activeTeamPlan?.mode === 'team_regroup_wait'
+      && state.teamRegroupDecision?.heldExit === retreatAvoidZoneId;
+    if (retreatAvoidZoneId && (heldForReentry || String(nextMove.nextZoneId || '') === retreatAvoidZoneId)) {
       consumeRetreatAvoidDecision(updated);
       nextMove.nextZoneId = currentZone;
       retreatCooldownHeld = true;

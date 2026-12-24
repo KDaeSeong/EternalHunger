@@ -138,7 +138,7 @@ export function* runPhaseActorActionPipelineSteps({
       maxDepth: Math.max(1, Number(ruleset?.ai?.safeSearchDepth ?? 3)),
       estimatePower: estimatePlanningPower,
       chooseLeaderMove: (actor) => chooseAiMoveTargets({
-        actor,
+        actor, zoneGraph: state.zoneGraph,
         craftGoal: getActorGrowthCraftGoal(actor, publicItems) || buildCraftGoal(actor.inventory, state.craftables, itemNameById, {
           goalTier: actor.goalGearTier, goalItemKeys: pickGoalLoadoutKeys(actor), perkEffects: getActorPerkEffects(actor),
         }),
@@ -221,7 +221,10 @@ export function* runPhaseActorActionPipelineSteps({
         movementRoster,
         rewardRoster,
         teamMovementPlan,
-        teamMovementPlanCommitted: Boolean(resourceGoal?.beneficiary),
+        // Everyone committed to the same physical route before the first
+        // pickup. Loot and observation still recheck live source availability.
+        teamMovementPlanCommitted: Boolean(resourceGoal?.beneficiary || (scheduled
+          && teamMovementPlan?.mode === 'team_rotate' && teamMovementPlan.objective)),
         deferredCoreSourceIds,
         teamRegroupDecision: regroupDecision,
         pendingPickAssigned,

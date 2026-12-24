@@ -5,6 +5,7 @@ import { createPhaseCombatSkillSplashRuntime } from './phaseCombatSkillSplashRun
 import { createPhaseCombatTacticalRuntime } from './phaseCombatTacticalRuntime';
 import { canJoinTeamCombat, runTeamCombatRound } from './teamCombatRuntime';
 import { engageCombatParticipants } from './combatTimingRuntime.js';
+import { isAiRecoveryLocked } from './survivorLifecycleRuntime.js';
 import { shareCombatSpace } from '../../../utils/combatSpaceLogic.js';
 import { canMoveByStatus, isTargetableByStatus, getForcedControlEffect } from '../../../utils/statusLogic.js';
 import { resolveEquipmentEffectDamage } from './equipmentEffectDamageRuntime.js';
@@ -45,6 +46,7 @@ function resolvePhaseCombatEncounter({
     roundAssists = {},
     roundKills = {},
     ruleset = {},
+    retreatDecisions,
     shouldAvoidCombatByPower = () => null,
     survivorMap = new Map(),
     todaysSurvivors = [],
@@ -240,10 +242,19 @@ function resolvePhaseCombatEncounter({
     if (!curZone) return null;
 
     const hpBelow = Number(ruleset?.ai?.escapeHpBelow ?? 42);
-    const aAvoid = shouldAvoidCombatByPower(actor, target);
-    const bAvoid = shouldAvoidCombatByPower(target, actor);
-    const aWants = canMoveByStatus(actor) && ((Number(actor.hp || 0) > 0 && Number(actor.hp || 0) <= hpBelow) || !!aAvoid);
-    const bWants = canMoveByStatus(target) && ((Number(target.hp || 0) > 0 && Number(target.hp || 0) <= hpBelow) || !!bAvoid);
+    const wantsRetreat = (member, enemy) => {
+      if (!canMoveByStatus(member) || isAiRecoveryLocked(member, absNow) || member._pendingCharacterCast
+        || member._wildlifeHunt || Number(member._actionReadyAtSec || 0) > absNow) return false;
+      const prior = retreatDecisions?.get(member._id);
+      if (prior?.atSec === absNow && prior.attempted) return false;
+      // Newly critical HP still takes precedence over an accepted power gap.
+      if (Number(member.hp) <= hpBelow) return { reason: 'low_hp', hpThreshold: hpBelow };
+      if (prior?.atSec === absNow && prior.acceptedTargetId === enemy._id) return false;
+      const gap = shouldAvoidCombatByPower(member, enemy);
+      return gap && { reason: gap.reason || 'power_gap', comparison: gap.comparison || gap };
+    };
+    const aWants = wantsRetreat(actor, target);
+    const bWants = wantsRetreat(target, actor);
     if (!aWants && !bWants) return null;
 
     let flee = null;
@@ -260,17 +271,16 @@ function resolvePhaseCombatEncounter({
       if (actorHp !== targetHp) {
         flee = (actorHp < targetHp) ? actor : target;
       } else {
-        const actorRatio = aAvoid ? Number(aAvoid.ratio || 0.5) : 0.5;
-        const targetRatio = bAvoid ? Number(bAvoid.ratio || 0.5) : 0.5;
+        const actorRatio = Number(aWants.comparison?.ratio ?? 0.5);
+        const targetRatio = Number(bWants.comparison?.ratio ?? 0.5);
         flee = (actorRatio < targetRatio) ? actor : target;
       }
       chaser = (flee === actor) ? target : actor;
     }
-    const lowHp = Number(flee.hp || 0) <= hpBelow;
-    const avoidanceInfo = flee === actor ? aAvoid : bAvoid;
-    return resolveFleeSequence(flee, chaser, { curZone, reason: lowHp ? 'low_hp' : avoidanceInfo?.reason || 'power_gap',
-      hpThreshold: lowHp ? hpBelow : null,
-      comparison: lowHp ? null : avoidanceInfo?.comparison || avoidanceInfo });
+    const prior = retreatDecisions?.get(chaser._id);
+    const disengaging = !!(aWants && bWants) || (prior?.atSec === absNow && prior.attempted);
+    retreatDecisions?.set(flee._id, { atSec: absNow, attempted: true });
+    return resolveFleeSequence(flee, chaser, { curZone, disengaging, ...(flee === actor ? aWants : bWants) });
   })();
 
   if (escapeOutcome && escapeOutcome.escaped && !escapeOutcome.caught) {

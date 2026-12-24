@@ -29,19 +29,46 @@ const stats = { encounters: 0, opens: 0, hits: 0, kills: 0, deaths: 0, isolatedD
   retreats: 0, moved: 0, chases: 0, escaped: 0, covers: 0, joinSteps: 0, arrived: 0,
   strikes: 0, focus: 0, jointTargets: 0, jointHits: 0, isolatedSec: 0, memberSec: 0 };
 let lastSec = 0, isolated = new Set(), active = 0, cursor = 0;
+const separation = { growing: 0, recovering: 0, blocked: 0, other: 0 };
+const reasons = {}, previousMoves = new Map();
+const isolation = { byDay: {}, byStatus: {}, byActor: {}, byStage: {} };
+const snapshot = a => a._growthPlan && !a._growthPlan.openingComplete && !a._growthPlan.blocked;
+let causes = [];
 function onFrame(frame, { events }) {
   frame.survivors.forEach(validateStrategy);
   const dt = frame.matchSec - lastSec;
   stats.isolatedSec += dt * isolated.size;
   stats.memberSec += dt * active;
+  for (const { cause, move, byDay, byStatus, byActor, byStage } of causes) {
+    separation[cause] += dt;
+    reasons[move] = (reasons[move] || 0) + dt;
+    for (const [key, value] of Object.entries({ byDay, byStatus, byActor, byStage })) {
+      isolation[key][value] = (isolation[key][value] || 0) + dt;
+    }
+  }
   lastSec = frame.matchSec;
   for (; cursor < events.length; cursor++) {
     const e = events[cursor];
     if (e.kind === 'elimination' && isolated.has(e.victimId)) stats.isolatedDeaths++;
+    if (e.kind === 'move' && own(e.who)) previousMoves.set(e.who, e.reason);
+    if (e.kind === 'elimination') previousMoves.delete(e.victimId);
   }
   const live = frame.survivors.filter(a => own(a._id) && a.hp > 0 && getCombatSpaceId(a) === 'world');
   active = live.length > 1 ? live.length : 0;
   isolated = new Set(live.filter(a => active && !live.some(b => b !== a && b.zoneId === a.zoneId)).map(a => String(a._id)));
+  causes = live.filter(a => isolated.has(String(a._id))).map(a => ({
+    cause: snapshot(a) ? 'growing'
+      : a._recentCombatUntil > lastSec ? 'recovering'
+        : ['enemy_path', 'path_blocked', 'forbidden_path'].includes(a._teamRegroup?.status) ? 'blocked' : 'other',
+    move: previousMoves.get(a._id) || 'spawn',
+    byDay: String(frame.day),
+    byStatus: a._teamRegroup?.status || 'no_report',
+    byActor: a._id,
+    byStage: snapshot(a) ? 'ownOpening' : live.some(snapshot) ? 'allyOpening'
+      : a._wildlifeHunt ? 'hunt' : a._pendingCharacterCast ? 'cast'
+        : a._combatIntent ? 'intent' : a._recentCombatUntil > frame.matchSec ? 'recover'
+          : a._growthReadyAtSec > frame.matchSec || a._actionReadyAtSec > frame.matchSec ? 'actionClock' : 'free',
+  }));
 }
 const { evidence, finalFrame, events, logs } = await runRandomIsolationMatch(null, { savedInput, onFrame });
 assert.equal(digest(savedInput), before);
@@ -92,9 +119,14 @@ for (const e of events) {
     if (e.retreatOutcome === 'moved') stats.moved++;
   }
 }
+assert.ok(Math.abs(Object.values(separation).reduce((a, b) => a + b, 0) - stats.isolatedSec) < 1e-5);
+for (const sizes of [separation, reasons, ...Object.values(isolation)]) {
+  assert.ok(Math.abs(Object.values(sizes).reduce((a, b) => a + b, 0) - stats.isolatedSec) < 1e-5);
+  for (const key of Object.keys(sizes)) sizes[key] = +sizes[key].toFixed(3);
+}
 for (const key of ['isolatedSec', 'memberSec']) stats[key] = +stats[key].toFixed(3);
 assert.ok(stats.isolatedDeaths <= stats.deaths && stats.focus <= stats.strikes);
 console.log(JSON.stringify({ seed, team, style, roster: digest(roster), fixture: digest(fixture),
-  input: before, stats, decisions, movements, eventCount: events.length, events: evidence.eventDigest,
+  input: before, stats, decisions, movements, separation, reasons, isolation, eventCount: events.length, events: evidence.eventDigest,
   frames: evidence.frameDigest, logs: digest(logs), final: digest(finalFrame), rng: digest(evidence.random),
   winner: evidence.ending.winnerTeamId, ending: digest(evidence.ending), seconds: evidence.ending.atSec }));

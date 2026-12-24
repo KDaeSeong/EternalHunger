@@ -8,6 +8,7 @@ import { getCombatSpaceId, shareCombatSpace, WORLD_COMBAT_SPACE } from '../../..
 import { predictCooldownReadyAt, resolveCharacterSkillCooldownSec } from './cooldownRuntime.js';
 import { canPaySkillResource, spendSkillResource } from './uniqueResourceRuntime.js';
 import { castPriority } from './squadStrategyRuntime.js';
+import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic.js';
 
 const idOf = (actor) => String(actor?._id || actor?.id || '');
 const roundTime = (value) => Math.round(Number(value) * 1e6) / 1e6;
@@ -19,12 +20,32 @@ const reasons = { dead: '시전자 사망', status: '행동 제한 상태', move
   target_team: '대상 팀 변경', out_of_sight: '대상 시야 이탈', out_of_range: '대상 사거리 이탈', expired: '강화 대기 시간 만료',
   hunt_end: '보스 공동 사냥 종료 또는 지원 중단' };
 
+function chooseUltimateTiming(candidates) {
+  const top = candidates[0];
+  if (!top || top.def.slot !== 'r' || top.stage !== 1) return top || null;
+  const { def, decision } = top;
+  // Never replace a requested, multi-target, supportive or multi-stage R.
+  if (def.type !== 'attack_skill' || def.targetPriority !== 'auto' || def.useCondition !== 'auto'
+    || def.statusEffects?.length || def.includesMovement || def.resourceGain || decision.clusterCount
+    || def.shield.some(Boolean) || def.heal.some(Boolean) || hasSecondStagePayload(def)) return top;
+  return candidates.find(other => {
+    if (other.def.slot === 'r' || other.def.type !== 'attack_skill' || other.targetId !== top.targetId
+      || other.atSec !== top.atSec || other.def.castDelaySec > def.castDelaySec) return false;
+    // Do not spend R if another ready cast can already finish that target,
+    // or an earlier hit fits an allied control window that R will miss.
+    return other.decision.reason === 'killable'
+      || (other.decision.reason === 'ally_control' && decision.reason !== 'killable' && decision.reason !== 'ally_control'
+        && other.decision.expectedDamage * decision.timing.actionLockSec >= decision.expectedDamage * other.decision.timing.actionLockSec);
+  }) || top;
+}
+
 export function findCharacterSkillChoice(actor, opponents, roster, nowSec, settings = {}) {
   if (!actor || actor._pendingCharacterCast || Number(actor.hp || 0) <= 0 || !areCharacterSkillsEnabled(settings)) return null;
   const state = normalizeSkillState(actor);
   const allies = roster.filter((row) => idOf(row) !== idOf(actor) && shareCombatSpace(actor, row) && areSameTeam(actor, row) && String(row.zoneId) === String(actor.zoneId));
   const localOpponents = opponents.filter((row) => shareCombatSpace(actor, row));
   const candidates = [];
+  let squadControl;
   for (const slot of ACTIVE_CHARACTER_SKILL_SLOTS) {
     // R is reserved for enemy-team combat, including support/self-cast R.
     // Filter the encounter opponents before scoring so Q/W/E remain eligible
@@ -47,15 +68,25 @@ export function findCharacterSkillChoice(actor, opponents, roster, nowSec, setti
     }
     const defender = skillOpponents.find(isTargetableByStatus) || skillOpponents[0];
     if (!defender) continue;
+    if (squadControl === undefined && allies.length && def.type === 'attack_skill' && !defender._wildlifeKind) {
+      const local = allies.filter(ally => ally.hp > 0 && !isDimensionRiftDefeated(ally));
+      const pending = local.filter(ally => {
+        const cast = ally._pendingCharacterCast;
+        return cast?.def?.type === 'attack_skill' && cast.def.statusEffects?.length
+          && cast.releaseAtSec >= nowSec && !getCharacterCastInvalidReason(ally, cast, roster, settings);
+      });
+      squadControl = local.length ? { sources: new Set(local.map(idOf)), pending, nowSec } : null;
+    }
     const plan = previewCharacterSkill(actor, defender, def, recast ? 2 : 1, {
       settings, splashTargets: skillOpponents.filter((row) => idOf(row) !== idOf(defender)), supportTargets: allies,
       previewFuture: true, visionRoster: roster, nowSec,
+      squadControl: squadControl && { ...squadControl, atSec },
     });
     if (plan) candidates.push({ ...plan, atSec });
   }
   candidates.sort((a, b) => a.atSec - b.atSec || castPriority(actor, b) - castPriority(actor, a)
     || ACTIVE_CHARACTER_SKILL_SLOTS.indexOf(a.def.slot) - ACTIVE_CHARACTER_SKILL_SLOTS.indexOf(b.def.slot));
-  return candidates[0] || null;
+  return chooseUltimateTiming(candidates);
 }
 
 function castEvent(kind, actor, cast, nowSec, actions, extra = {}) {

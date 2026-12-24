@@ -184,11 +184,14 @@ function* pvpActionSteps({
   });
 
 
+  // Discovery and several scheduled strikes can share one instant. Remember
+  // the last voluntary decision per actor without writing to replay state.
+  const retreatDecisions = new Map();
   const runEncounter = (actor, target, actionType = 'discover', preparedSkill = null, equipmentEffectId = '') => runPhaseCombatEncounter({
     state: { actor, target, assistWindowPhases, battleSettings, canReviveThisMatch, craftables,
       currentActionSec, estimatePower, forbiddenIds, isSoloMatch, itemMetaById, itemNameById,
       newDeadIds, nextDay, phaseIdxNow, phaseSurvivors, publicItems, restrictedRatio,
-      reviveCutoffIdx, roundAssists, roundKills, ruleset, shouldAvoidCombatByPower,
+      reviveCutoffIdx, roundAssists, roundKills, ruleset, shouldAvoidCombatByPower, retreatDecisions,
       survivorMap, todaysSurvivors, totalZonesCount, useDetonation, zoneGraph, actionType, preparedSkill, equipmentEffectId },
     actions: { addEarnedCredits, addLog, appendPhaseDeadSnapshots, applyErTraitAfterBattle,
       applyErWeaponSkillAfterCombat, atNow, emitDeathRunEventOnce, emitEffectRunEvents, emitRunEvent, observeCombatRuntime,
@@ -463,7 +466,7 @@ function* pvpActionSteps({
 
       if (!actor?._id || newDeadIds.includes(actor._id) || actor.hp <= 0) continue;
       if (getForcedControlEffect(actor)) continue;
-      if (Number(actor._actionReadyAtSec || 0) > currentActionSec()) {
+      if (actor._pendingCharacterCast || Number(actor._actionReadyAtSec || 0) > currentActionSec()) {
         // Growth/travel cooldowns must not starve automatic recovery forever.
         // Consumption still validates status, inventory and its own phase budget;
         // attacks and skill decisions remain locked until their normal ready time.
@@ -553,9 +556,6 @@ function* pvpActionSteps({
       const battleProb2 = isDay1MorningFarmPhase
         ? 0
         : Math.min(0.99, Math.max(0, battleProb2Base * earlyFarmEncounterMult + gatherPvpBonus * (earlyRouteFarming ? 0.55 : 1) + objectiveEncounterBonus + midgameEncounterBonus + aggressionEncounterBonus + erEncounterBonus - evadeBonus));
-      if (lowHpAvoidCombat && canDual) {
-        addLog(`🛡️ [${actor.name}] 저HP로 교전 회피`, 'system');
-      }
 
       if (canDual && earlyRouteFarming && rand < battleProb2 && pvpTarget && canMoveByStatus(actor)) {
         const baseAvoid = Number(pvpProbCfg.earlyRouteFarmAvoidChance ?? 0.72);
@@ -607,7 +607,10 @@ function* pvpActionSteps({
           const willAvoid = suddenDeath ? false : ((avoidInfo.ratio < extremeRatio || delta >= extremeDelta) ? true : (simulationRandom() < avoidChance));
 
           if (!willAvoid) {
-            addLog(`🔥 [${actor.name}] 불리하지만 [${opponentName}]과 교전합니다!`, 'highlight');
+            retreatDecisions.set(actor._id, { atSec: currentActionSec(), acceptedTargetId: targetEval._id });
+            if (Number(actor.hp) > Number(ruleset?.ai?.escapeHpBelow ?? 42)) {
+              addLog(`🔥 [${actor.name}] 불리하지만 [${opponentName}]과 교전합니다!`, 'highlight');
+            }
           } else {
             actor = upsertRuntimeSurvivor(survivorMap, actor);
             resolvePvpAvoidanceMove({

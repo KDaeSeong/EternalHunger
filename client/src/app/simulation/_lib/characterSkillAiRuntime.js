@@ -1,8 +1,8 @@
-import { getEffectiveStats, isTargetableByStatus, canUseSkillByStatus } from '../../../utils/statusLogic.js';
+import { getEffectiveStats, isTargetableByStatus, canUseSkillByStatus, getShieldValue, getDamageBlockReason } from '../../../utils/statusLogic.js';
 import { squadStrategy } from './squadStrategyRuntime.js';
 import { isInSpatialSkillRange, spatialDistance, getSpatialStats } from './combatSpatialRuntime.js';
 import { getCharacterSkillMovementEstimate } from './characterSkillMovementRuntime.js';
-import { getCharacterStatusSkillValue } from './characterStatusSkillRuntime.js';
+import { alliedControlAtImpact, getCharacterStatusSkillValue } from './characterStatusSkillRuntime.js';
 import { getUniqueResourceSnapshot, normalizeSkillResourceAmount } from './uniqueResourceRuntime.js';
 import { isStatusSupportSkill } from '../../../utils/characterStatusSkillDefinition.js';
 import { areSameTeam } from './teamRuntime.js';
@@ -143,11 +143,18 @@ function getMovementUtility(attacker, target, def, opts = {}) {
 function scoreTarget({ target, def, priority, candidates, damageInfo, attacker, resourceValue = 0, opts = {} }) {
   const hp = hpSnapshot(target);
   const expectedDamage = Math.max(0, Number(damageInfo?.damage || 0));
-  const killable = hp.hp > 0 && expectedDamage >= hp.hp;
+  const killable = hp.hp > 0 && expectedDamage >= hp.hp && expectedDamage >= hp.hp + getShieldValue(target)
+    && !getDamageBlockReason(attacker, target);
   const clusterCount = Number(def?.radius || 0) > 0 ? countClusterTargets(target, candidates, Number(def.radius)) : 0;
-  const statusValue = getCharacterStatusSkillValue(attacker, target, def);
+  const control = alliedControlAtImpact(target, def, opts.squadControl);
+  const statusValue = getCharacterStatusSkillValue(attacker, target, def, control);
+  const followUp = control?.confirmed && expectedDamage > 0
+    && def.targetPriority === 'auto' && def.useCondition === 'auto';
   const movement = getMovementUtility(attacker, target, def, opts);
   let score = expectedDamage + statusValue + resourceValue + movement.value;
+  // A tie-break worth at most one full missing-HP preference. Do not
+  // change actual damage, explicit priorities, or the kill bonus.
+  if (followUp) score += Math.min(20, expectedDamage);
 
   if (killable) score += 80;
   if (priority === 'killable') score += killable ? 120 : (1 - hp.ratio) * 30;
@@ -163,6 +170,7 @@ function scoreTarget({ target, def, priority, candidates, damageInfo, attacker, 
 
   return {
     clusterCount,
+    followUp,
     expectedDamage,
     statusValue,
     movementValue: movement.value,
@@ -347,6 +355,7 @@ export function selectCharacterSkillAiDecision({
   return {
     shouldUse: true,
     reason: best.killable ? 'killable' : useCondition !== 'auto' ? useCondition
+      : best.followUp ? 'ally_control'
       : resourceValue > 0 && best.expectedDamage <= 0 ? 'resource_gain'
         : best.movementValue > 0 && best.expectedDamage <= 0 ? `movement_${best.movementMode}` : priority,
     target: best.target,

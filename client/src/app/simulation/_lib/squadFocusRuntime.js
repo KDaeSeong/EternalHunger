@@ -4,12 +4,12 @@ import { isTargetableByStatus } from '../../../utils/statusLogic.js';
 import { areSameTeam, getActorTeamId } from './teamRuntime.js';
 import { squadStrategy } from './squadStrategyRuntime.js';
 
-export function compareTeamTargets(a, b, mark = '') {
+export function compareTeamTargets(a, b, mark = '', current = '') {
   const aId = String(a._id || a.id || '');
   const bId = String(b._id || b.id || '');
   return Number(bId === mark) - Number(aId === mark)
     || Number(a.hp) / Math.max(1, Number(a.maxHp || 100)) - Number(b.hp) / Math.max(1, Number(b.maxHp || 100))
-    || Number(a.hp) - Number(b.hp) || aId.localeCompare(bId);
+    || Number(a.hp) - Number(b.hp) || Number(bId === current) - Number(aId === current) || aId.localeCompare(bId);
 }
 
 export function matchesLocalFight(member, target) {

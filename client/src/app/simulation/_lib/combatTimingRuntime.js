@@ -8,6 +8,7 @@ import { simulationRandom } from '../../../utils/simulationRandom.js';
 import { getCombatSpaceId, shareCombatSpace, WORLD_COMBAT_SPACE } from '../../../utils/combatSpaceLogic.js';
 import { observeCombatParticipation } from './combatParticipationObservationRuntime.js';
 import { compareTeamTargets } from './squadFocusRuntime.js';
+import { chooseSquadApproach, planSquadSpacing } from './squadPositioningRuntime.js';
 import { canObserveActor, spatialDistance, getSpatialStats, planSpatialApproach, planSpatialPatrol, rememberSpatialContact,
   getForcedControlMotion, isInBasicAttackRange, SPATIAL_STEP_SEC } from './combatSpatialRuntime.js';
 
@@ -168,11 +169,12 @@ export function findNextCombatAction(survivorMap, nowSec, newDeadIds = [], setti
     if (choice) consider({ actorId: idOf(actor), targetId: choice.targetId, atSec: choice.atSec, choice, actionType: 'skill_start' }, actor);
     const actionDelay = Math.max(statusReleaseDelay(actor, 'action_block'), statusReleaseDelay(actor, 'basic_block'));
     const candidates = opponents.map((target) => ({ target, delay: statusReleaseDelay(target, 'untargetable') }))
-      .sort((a, b) => a.delay - b.delay || compareTeamTargets(a.target, b.target, intent.focusTargetId));
-    const reachable = candidates.filter(({ target }) => spatialDistance(actor, target) <= getSpatialStats(actor).attackRange + 1e-6);
+      .sort((a, b) => a.delay - b.delay || compareTeamTargets(a.target, b.target, intent.focusTargetId, intent.targetId));
+    const stats = getSpatialStats(actor);
+    const reachable = candidates.filter(({ target }) => spatialDistance(actor, target) <= stats.attackRange + 1e-6);
     if (!reachable.length) {
-      const nearest = [...candidates].sort((a, b) => spatialDistance(actor, a.target) - spatialDistance(actor, b.target))[0].target;
-      consider(planSpatialApproach(actor, nearest, nowSec, roster), actor);
+      const approach = chooseSquadApproach(actor, candidates, roster, stats);
+      consider(planSpatialApproach(actor, approach, nowSec, roster), actor);
       record?.('observed_out_of_range', opponents);
       continue;
     }
@@ -181,6 +183,9 @@ export function findNextCombatAction(survivorMap, nowSec, newDeadIds = [], setti
     rememberSpatialContact(actor, target, nowSec, roster);
     const atSec = roundCombatTime(Math.max(Number(nowSec) + Math.max(actionDelay, delay), Number(actor._basicAttackReadyAtSec || 0), Number(actor._actionReadyAtSec || 0)));
     consider({ actorId: idOf(actor), targetId: idOf(target), atSec, actionType: 'basic' }, actor);
+    if (atSec > nowSec && (!choice || choice.atSec > atSec)) {
+      consider(planSquadSpacing(actor, target, roster, stats, nowSec, settings), actor);
+    }
     record?.('basic_in_range', opponents);
   }
   if (observing) observeCombatParticipation(observeCombatRuntime, { stage: 'actor_schedule', nowSec,

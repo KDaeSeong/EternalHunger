@@ -1,4 +1,4 @@
-import { getStoredActiveStatusEffects, getStatusProtectionReason, getStatusDurationAdjustment,
+import { EFFECT_ROOT, EFFECT_STUN, getActiveStatusEffects, getStoredActiveStatusEffects, getStatusProtectionReason, getStatusDurationAdjustment,
   hasEffectImmunity, isHarmfulStatusEffect, isTargetableByStatus } from '../../../utils/statusLogic.js';
 import { normalizeCharacterStatusEffects } from '../../../utils/characterStatusSkillDefinition.js';
 import { areSameTeam } from './teamRuntime.js';
@@ -19,10 +19,43 @@ function validRecipient(caster, target, entry) {
     && (isHarmfulStatusEffect(entry) ? !sameSide(caster, target) : sameSide(caster, target));
 }
 
+// Project allied control to this candidate's actual release, including its
+// ready time. Pending casts can reserve control but never guarantee a hit.
+export function alliedControlAtImpact(target, def, context) {
+  if (!context || target._wildlifeKind || def.type !== 'attack_skill') return null;
+  const { sources, pending, nowSec, atSec } = context;
+  const impact = Math.round((atSec + def.castDelaySec) * 1e6) / 1e6;
+  const covered = { [EFFECT_ROOT]: 0, [EFFECT_STUN]: 0 };
+  const active = new Set();
+  const reserve = (name, duration) => {
+    covered[name] = Math.max(covered[name], duration);
+    // Stun already prevents walking. A root does not block attacks.
+    if (name === EFFECT_STUN) covered[EFFECT_ROOT] = Math.max(covered[EFFECT_ROOT], duration);
+  };
+  for (const effect of getActiveStatusEffects(target)) {
+    if (!Object.hasOwn(covered, effect.name) || !sources.has(String(effect.sourceActorId || ''))) continue;
+    active.add(effect.name);
+    reserve(effect.name, (effect.remainingDuration ?? Infinity) - (impact - nowSec));
+  }
+  const confirmed = covered[EFFECT_ROOT] > 1e-6;
+  if (def.statusEffects?.length) for (const ally of pending) {
+    const cast = ally._pendingCharacterCast;
+    if (cast.targetId !== idOf(target) || cast.releaseAtSec > impact) continue;
+    for (const entry of cast.def.statusEffects || []) {
+      if (entry.target === 'self' || !Object.hasOwn(covered, entry.name)) continue;
+      const effect = runtimeEffect(entry, ally);
+      if (hasEffectImmunity(target, effect, { random: () => 1 }).immune) continue;
+      const duration = getStatusDurationAdjustment(target, effect)?.appliedSec ?? entry.durationSec;
+      reserve(entry.name, cast.releaseAtSec + duration - impact);
+    }
+  }
+  return { active, covered, confirmed };
+}
+
 // Pure AI estimate: probabilistic resistance is resolved only at actual release.
 // Project policy: refresh a state only after at least half its new duration has
 // elapsed. A cleanse has value only when a stored harmful effect can be removed.
-export function getCharacterStatusSkillValue(caster, skillTarget, def) {
+export function getCharacterStatusSkillValue(caster, skillTarget, def, allied = null) {
   let value = 0;
   for (const entry of def?.statusEffects || []) {
     const target = entry.target === 'self' ? caster : skillTarget;
@@ -37,7 +70,9 @@ export function getCharacterStatusSkillValue(caster, skillTarget, def) {
     const duration = getStatusDurationAdjustment(target, effect)?.appliedSec ?? entry.durationSec;
     if (duration <= 0) continue;
     const current = stored.find((row) => row.name === entry.name);
-    if (current && (current.remainingDuration == null || current.remainingDuration > duration / 2)) continue;
+    if (target === skillTarget && allied?.covered[entry.name] > duration / 2) continue;
+    if (current && !allied?.active.has(entry.name)
+      && (current.remainingDuration == null || current.remainingDuration > duration / 2)) continue;
     value += 20 + Math.min(5, duration) * 10;
   }
   return value;

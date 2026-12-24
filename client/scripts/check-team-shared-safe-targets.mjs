@@ -193,5 +193,47 @@ check('the real scheduled actor pipeline holds the complete party when every sou
     assert.equal(actor.inventory.length, 0); assert.equal(actor.simCredits, 30);
   }
 });
+check('a shared route cannot strand a teammate at a remembered exit', () => {
+  const input = fixture({ threats: [] });
+  Object.assign(input.members[1], { _retreatAvoidZoneId: 'b', _retreatAvoidDecisions: 1 });
+  assertShared(input, plan(input), 'c');
+  assert.equal(input.members[1]._retreatAvoidDecisions, 0);
+});
+check('the whole rotation uses a safe detour when a member cannot return on the first step', () => {
+  const input = fixture({ threats: [], nodes: [{ id: 'safe-core', kind: 'meteor', zoneId: 'd' }],
+    graph: { a: ['b', 'c'], b: ['a', 'd'], c: ['a', 'd'], d: ['b', 'c'] } });
+  Object.assign(input.members[0], { _retreatAvoidZoneId: 'b', _retreatAvoidDecisions: 1 });
+  assertShared(input, plan(input), 'd', 'c', 'safe-core');
+});
+check('no detour holds the party once and releases the remembered edge at execution', () => {
+  const input = fixture({ threats: [], nodes: [{ id: 'safe-core', kind: 'meteor', zoneId: 'b' }] });
+  Object.assign(input.members[1], { _retreatAvoidZoneId: 'b', _retreatAvoidDecisions: 1 });
+  const first = plan(input);
+  assert.equal(input.members[1]._retreatAvoidDecisions, 1);
+  for (const actor of input.members) {
+    const actual = move(input, first, actor);
+    assert.equal(actual.actor.zoneId, 'a');
+    assert.equal(actual.movementObjective, null);
+  }
+  assert.equal(input.members[1]._retreatAvoidDecisions, 0);
+  assertShared(input, plan(input), 'b', 'b', 'safe-core');
+});
+check('a pickup by the first arrival does not scatter its rotating companions or pay the item twice', () => {
+  for (const reverse of [false, true]) {
+    const input = fixture({ threats: [] });
+    for (const actor of input.members) actor.aiTargetZoneId = 'c';
+    const moves = [];
+    if (reverse) input.members.reverse();
+    const result = withSimulationRandom(() => 0, () => runPhaseActorActionPipeline({ state: { ...input,
+      phaseSurvivors: input.members, actionIntervalSec: 20, currentActionSec: () => 500,
+    }, actions: { atNow: () => ({ day: 3, phase: 'morning', sec: 500 }),
+      emitRunEvent: (kind, event) => { if (kind === 'move') moves.push(event.reason); } } }));
+    assert.equal(input.nextSpawn.coreNodes[0].picked, true);
+    assert.deepEqual(moves, ['team_rotate', 'team_rotate']);
+    assert.deepEqual(result.updatedSurvivors.map(a => a.zoneId), ['b', 'b']);
+    assert.equal(input.nextSpawn.coreNodes[1].picked, false);
+    assert.equal(result.updatedSurvivors.flatMap(a => a.inventory).filter(row => row.itemId === meteor._id).length, 1);
+  }
+});
 console.log(`TEAM_SHARED_SAFE_TARGET_CHECKS ${passed}/${passed + failed}`);
 if (failed) process.exitCode = 1;

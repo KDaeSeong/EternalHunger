@@ -3,7 +3,7 @@ import { squadStrategy } from './squadStrategyRuntime.js';
 import {
   hash32,
 } from './simulationCommon';
-import { isAtOrAfterWorldTime } from './worldTime';
+import { getTimeOfDayFromPhase, isAtOrAfterWorldTime } from './worldTime';
 import {
   canUseKioskAtWorldTime,
 } from './marketRuntime';
@@ -17,20 +17,77 @@ import {
 import { pickGoalResourceZoneTargets } from './resourceTargetingRuntime';
 import { getActorTeamId } from './teamRuntime';
 import { getKioskMovementTargets } from './kioskMovementRuntime.js';
-import { inferItemCategory } from './inventoryRules.js';
+import { canReceiveItem, inferItemCategory } from './inventoryRules.js';
+import { getLegendaryCoreCandidates } from './legendaryRuntime.js';
+import { findSpecialResourceItem } from './specialResourceRuntime.js';
+import { findBossPrimaryDrop } from './bossRewardRuntime.js';
+import { getCombatSpaceId, WORLD_COMBAT_SPACE } from '../../../utils/combatSpaceLogic.js';
 import {
   markObjectiveTarget,
   scoreWildlifeZoneForActor,
 } from './aiMoveTargetScoringRuntime';
 
-export function chooseAiMoveTargets({ actor, craftGoal, upgradeNeed, mapObj, spawnState, forbiddenIds, day, phase, kiosks, publicItems = [], itemMetaById = null, itemNameById = null, nowSec, ruleset = {}, isSoloMatch = false }) {
+// Use only announced sources and actual graph edges. The squad planner still
+// checks the whole party's safety and can try another source of the same type.
+function chooseLocalContest({ actor, style, zoneGraph, coreNodes, crates, bosses, day, phase, forbiddenIds, ruleset, publicItems }) {
+  const here = String(actor.zoneId || '');
+  const near = style === 'attack' ? new Set((zoneGraph[here] || []).map(String)) : new Set();
+  const distance = zone => zone === here ? 0 : near.has(zone) ? 1 : 2;
+  const eligible = row => row?.zoneId && !forbiddenIds.has(String(row.zoneId))
+    && Number(row.spawnedDay || 0) <= day && Object.hasOwn(zoneGraph, String(row.zoneId));
+  const time = getTimeOfDayFromPhase(phase);
+  const possible = (zone, chances) => Number(chances?.[time]?.[zone === here ? 'stay' : 'moved'] ?? 1) > 0;
+  const fits = item => item?._id && canReceiveItem(actor.inventory, item, String(item._id), 1, ruleset);
+  const plans = [];
+  const offer = (targets, reason, type, kind) => {
+    const zones = uniqStrings(targets).sort((a, b) => distance(a) - distance(b));
+    if (zones.length && distance(zones[0]) < 2) plans.push({ zones, reason, type, kind });
+  };
+  const world = ruleset.worldSpawns || {};
+  for (const [key, label, unlockDay, unlockPhase] of [
+    ['weakline', '위클라인', 5, 'day'], ['omega', '오메가', 4, 'day'], ['alpha', '알파', 2, 'night'],
+  ]) {
+    const boss = bosses[key];
+    if (!boss?.alive || !eligible(boss) || distance(String(boss.zoneId)) > 1 || boss.engagedBy
+      || !isAtOrAfterWorldTime(day, phase, unlockDay, unlockPhase) || !findBossPrimaryDrop(key, publicItems, ruleset)?._id) continue;
+    offer([String(boss.zoneId)], label + (style === 'ambush' ? ' 매복' : ' 선점'), 'boss', key);
+  }
+  if (isAtOrAfterWorldTime(day, phase, 1, 'night')) {
+    const sources = coreNodes.filter(n => n?.id && !n.picked && eligible(n)
+      && (world.core?.alwaysPick !== false || possible(String(n.zoneId), world.core?.pickChance)));
+    if (sources.some(n => distance(String(n.zoneId)) < 2)) {
+      const zones = sources.filter(n => {
+        const item = findSpecialResourceItem(publicItems, n.kind);
+        // Same built-in material IDs as pickupSpawnedCore when a map has no catalogue row.
+        const fallback = n.kind === 'meteor' ? 'SIM_MATERIAL_METEOR' : n.kind === 'life_tree' ? 'SIM_MATERIAL_LIFETREE' : '';
+        return fits(item || { _id: fallback, type: '재료' });
+      }).map(n => String(n.zoneId));
+      offer(zones, style === 'ambush' ? '특수 재료 매복' : '특수 재료 선점', 'natural_core', 'core');
+    }
+  }
+  if (isAtOrAfterWorldTime(day, phase, 2, 'night')) {
+    const rule = world.legendaryCrate;
+    const zones = crates.filter(c => (c?.id || c?.crateId) && !c.opened && eligible(c)
+      && possible(String(c.zoneId), rule?.openChance)).map(c => String(c.zoneId));
+    if (zones.some(zone => distance(zone) < 2) && getLegendaryCoreCandidates(publicItems, rule?.dropWeightsByKey).some(row => fits(row.item))) {
+      offer(zones, style === 'ambush' ? '전설 상자 매복' : '전설 상자 선점', 'legendary_crate', 'legendary_material');
+    }
+  }
+  const selected = plans.sort((a, b) => distance(a.zones[0]) - distance(b.zones[0]))[0];
+  const plan = selected && markObjectiveTarget({ targets: selected.zones, reason: selected.reason }, actor, selected.type, selected.kind);
+  // A rejected nearby source must not come back through the random roaming fallback.
+  const untested = row => row && distance(String(row.zoneId)) === 2;
+  return { plan, untested };
+}
+
+export function chooseAiMoveTargets({ actor, craftGoal, upgradeNeed, mapObj, zoneGraph, spawnState, forbiddenIds, day, phase, kiosks, publicItems = [], itemMetaById = null, itemNameById = null, nowSec, ruleset = {}, isSoloMatch = false }) {
   const miss = Array.isArray(craftGoal?.missing) ? craftGoal.missing : [];
   const hasGoal = !!craftGoal?.target && miss.length > 0;
 
   const s = spawnState && typeof spawnState === 'object' ? spawnState : null;
   const bosses = s?.bosses || {};
-  const coreNodes = Array.isArray(s?.coreNodes) ? s.coreNodes : [];
-  const crates = Array.isArray(s?.legendaryCrates) ? s.legendaryCrates : [];
+  let coreNodes = Array.isArray(s?.coreNodes) ? s.coreNodes : [];
+  let crates = Array.isArray(s?.legendaryCrates) ? s.legendaryCrates : [];
   const transcendCrates = Array.isArray(s?.transcendCrates) ? s.transcendCrates : [];
 
   const result = { targets: [], reason: '' };
@@ -154,6 +211,16 @@ export function chooseAiMoveTargets({ actor, craftGoal, upgradeNeed, mapObj, spa
     }
   }
 
+  const style = squadStrategy(actor);
+  const discretionary = !openingGrowth && !hasNamedRareNeed && !hasGoal && !s?.endgame && !needVf;
+  if (discretionary && zoneGraph && !isSoloMatch && !craftGoal?.target && !farmCredits && !spendSurplus
+    && getCombatSpaceId(actor) === WORLD_COMBAT_SPACE
+    && (style === 'ambush' || (style === 'attack' && actor.hp > .65 * actor.maxHp))) {
+    const { plan, untested } = chooseLocalContest({ actor, style, zoneGraph, coreNodes, crates, bosses, day, phase, forbiddenIds, ruleset, publicItems });
+    if (plan) return plan;
+    coreNodes = coreNodes.filter(untested);
+    crates = crates.filter(untested);
+  }
   const activeCoreZones = uniqStrings(
     coreNodes
       .filter((n) => n && !n.picked && n.zoneId)
@@ -163,16 +230,16 @@ export function chooseAiMoveTargets({ actor, craftGoal, upgradeNeed, mapObj, spa
   );
   // Only divert discretionary roaming. A named recipe, opening route or
   // expiring rift keeps its existing precedence.
-  const style = squadStrategy(actor);
-  if (!openingGrowth && !hasNamedRareNeed && !hasGoal && !s?.endgame && !needVf) {
+  if (discretionary) {
     const here = String(actor?.zoneId || '');
-    if (style === 'ambush' && activeCoreZones.includes(here) && isAtOrAfterWorldTime(day, phase, 1, 'night')) {
+    if (!zoneGraph && style === 'ambush' && activeCoreZones.includes(here) && isAtOrAfterWorldTime(day, phase, 1, 'night')) {
       return markObjectiveTarget({ targets: [here], reason: '특수 재료 매복' }, actor, 'natural_core', 'core');
     }
     if (style === 'attack' && actor.hp > .65 * actor.maxHp) {
       for (const [key, unlockDay, unlockPhase] of [['omega', 4, 'day'], ['alpha', 2, 'night']]) {
         const boss = bosses[key];
         if (!boss?.alive || !boss.zoneId || forbiddenIds.has(String(boss.zoneId))
+          || (zoneGraph && (boss.engagedBy || Number(boss.spawnedDay || 0) > day || !findBossPrimaryDrop(key, publicItems, ruleset)?._id))
           || !isAtOrAfterWorldTime(day, phase, unlockDay, unlockPhase)) continue;
         return markObjectiveTarget({ targets: [String(boss.zoneId)], reason: key === 'omega' ? '오메가 선점' : '알파 선점' }, actor, 'boss', key);
       }

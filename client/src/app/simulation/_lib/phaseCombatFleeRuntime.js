@@ -25,6 +25,7 @@ import { collectRuntimeEffectResultTexts } from './runtimeStatus';
 import { assessTeamCombat, pickTeamSafeZone } from './teamTacticsRuntime';
 import { retreatThreshold } from './squadStrategyRuntime.js';
 import { commitRetreatCover } from './teamCombatRuntime';
+import { isAiRecoveryLocked } from './survivorLifecycleRuntime.js';
 import { shareCombatSpace } from '../../../utils/combatSpaceLogic.js';
 import { getActorDimensionRiftId } from './dimensionRiftSpaceRuntime.js';
 import { withdrawFromDimensionRift } from './dimensionRiftWithdrawalRuntime.js';
@@ -193,11 +194,10 @@ export function createPhaseCombatFleeRuntime({
     const escTacBonus = (fleeTacTrig?.applyBonus === true)
       ? getTacEffectNumber(fleeTac, 'escapeBonus', 1 + fleeLv, 0)
       : 0;
-    const chaseTacBonus = (chaseTacTrig?.applyBonus === true)
-      ? Math.max(
-        getTacEffectNumber(chaseTac, 'escapeBonus', 1 + chaseLv, 0),
-        getTacEffectNumber(chaseTac, 'chaseBonus', 1 + chaseLv, 0)
-      )
+    // One paid pursuit covers both following and catching. Its cooldown starts
+    // at commitment and must not erase the bonus from that same pursuit.
+    const chaseTacBonus = chaseTacTrig?.applyBonus === true && canUseTac(chaser)
+      ? getTacEffectNumber(chaseTac, 'chaseBonus', 1 + chaseLv, 0)
       : 0;
     const fleeMs = getEquipMoveSpeed(flee);
     const chaseMs = getEquipMoveSpeed(chaser);
@@ -215,13 +215,11 @@ export function createPhaseCombatFleeRuntime({
     const msScale = Number(ruleset?.ai?.escapeMoveSpeedScale ?? 0.12);
     const pressurePenalty = Number(ruleset?.ai?.escapePressurePenalty ?? 0.28);
     const lowSafePenalty = Number(ruleset?.ai?.escapeLowSafePenalty ?? 0.15);
-    const recoveryPenalty = Number(ruleset?.ai?.chaseRecoveryPenalty ?? 0.12);
     const safeCount = Math.max(0, totalZonesCount - forbiddenIds.size);
     const curForbidden = forbiddenIds.has(curZone);
     const powDelta = estimatePower(chaser) - estimatePower(flee);
     const fleeSustain = Math.min(0.14, fleeShield * 0.008 + fleeRegen * 0.02);
     const chaseSustain = Math.min(0.10, chaseShield * 0.006 + chaseRegen * 0.015);
-    const chaserRecovering = Number(chaser?._aiRecoverUntilSec || 0) > Number(currentActionSec() || 0);
     const cover = ruleset?.pvp?.teamCombatEnabled === false ? { helpers: [], bonus: 0 } : commitRetreatCover(flee, chaser, [...survivorMap.values()], {
       nowSec: currentActionSec(), newDeadIds, estimatePower, roundSec: Number(ruleset?.pvp?.teamRoundCooldownSec ?? 8),
     });
@@ -244,7 +242,6 @@ export function createPhaseCombatFleeRuntime({
     pEscape += fleeSustain;
     pEscape -= fleeAggro * 0.08;
     pEscape -= chaseAggro * 0.04;
-    pEscape -= chaserRecovering ? recoveryPenalty * 0.45 : 0;
     pEscape = Math.max(0.05, Math.min(0.9, pEscape));
 
     const didEscape = (opts.forceAttempt === true) ? true : (simulationRandom() < pEscape);
@@ -277,15 +274,16 @@ export function createPhaseCombatFleeRuntime({
     pChase -= Number(fleeEr?.escapeBonus || 0) * 0.4;
     pChase -= Math.max(0, (0.55 - chaseHpRatio)) * 0.22;
     pChase += chaseSustain * 0.5;
-    pChase -= chaserRecovering ? recoveryPenalty : 0;
-    pChase += (chaseTacBonus && canUseTac(chaser) && (chaseTacTrig?.applyBonus ?? true)) ? chaseTacBonus : 0;
+    pChase += chaseTacBonus;
     pChase = Math.max(0, Math.min(0.95, pChase));
 
     // Only the pursuer would cross this edge. Count allies already at the
     // destination, never the whole group that stayed at the origin.
     let pursuitHold = '';
-    if (!canMoveByStatus(chaser)) pursuitHold = 'status';
+    if (isAiRecoveryLocked(chaser, currentActionSec())) pursuitHold = 'recovery';
     else if (chaser._pendingCharacterCast || chaser._wildlifeHunt) pursuitHold = 'committed';
+    else if (!canMoveByStatus(chaser)) pursuitHold = 'status';
+    else if (opts.disengaging) pursuitHold = 'disengaging';
     else if (getRetreatAvoidZoneId(chaser) === String(flee.zoneId)) {
       consumeRetreatAvoidDecision(chaser);
       pursuitHold = 'retreat_cooldown';
@@ -297,13 +295,13 @@ export function createPhaseCombatFleeRuntime({
       if (arrival.enemyCount > arrival.allyCount && arrival.shouldAvoid) pursuitHold = 'team_outnumbered';
     }
     const willChase = !pursuitHold && simulationRandom() < pChase;
-    if (willChase && chaseTacBonus && canUseTac(chaser) && (chaseTacTrig?.useOnCommit ?? true)) {
+    if (willChase && chaseTacBonus && (chaseTacTrig?.useOnCommit ?? true)) {
       applyTacUse(chaser, chaseTac);
       addLog(`🧭 [${chaser.name}] 전술 스킬(${chaseTac})로 추격 강화!`, 'combat-detail');
       emitRunEvent('skill', { who: String(chaser?._id || ''), whoName: chaser?.name, skill: String(chaseTac || ''), mode: 'chase_bonus', zoneId: String(chaser?.zoneId || curZone || '') }, atNow());
     }
     if (!willChase) {
-      if (pursuitHold !== 'committed') applyAiRecoveryWindow(chaser, currentActionSec(), {
+      if (!['committed', 'recovery', 'disengaging'].includes(pursuitHold)) applyAiRecoveryWindow(chaser, currentActionSec(), {
         reason: 'lost_track', opponentId: String(flee?._id || ''), recoverSec: 4,
         retargetZoneId: pursuitHold ? '' : String(flee.zoneId || curZone), retargetTtl: 1,
       });
@@ -328,7 +326,7 @@ export function createPhaseCombatFleeRuntime({
     pCatch -= Math.max(0, (0.5 - chaseHpRatio)) * 0.18;
     pCatch -= Math.min(0.18, fleeShield * 0.01 + fleeRegen * 0.03);
     pCatch += Math.min(0.08, chaseShield * 0.006 + chaseRegen * 0.012);
-    pCatch += (chaseTacBonus && canUseTac(chaser)) ? (chaseTacBonus * 0.9) : 0;
+    pCatch += chaseTacBonus * 0.9;
     pCatch = Math.max(0.05, Math.min(0.95, pCatch));
 
     const caught = simulationRandom() < pCatch;

@@ -74,7 +74,7 @@ function createRouteCombatAssessment(actor, roster, travelParty, estimatePower) 
 // dangerous enemy zone is not a valid retreat. No synthetic teleport fallback.
 function collectTeamSafeRoutes(actor, roster, zoneGraph, forbiddenIds = new Set(), {
   estimatePower = estimateMovePower, maxDepth = 3, enemyFree = false, travelParty = [], allowStay = true,
-  excludedZoneIds = [],
+  excludedZoneIds = [], blockedFirstSteps,
 } = {}) {
   const from = String(actor?.zoneId || '');
   const forbidden = forbiddenIds instanceof Set ? forbiddenIds : new Set(forbiddenIds || []);
@@ -94,6 +94,7 @@ function collectTeamSafeRoutes(actor, roster, zoneGraph, forbiddenIds = new Set(
     if (row.distance >= maxDepth) continue;
     for (const value of [...(zoneGraph[row.zoneId] || [])].map(String).sort()) {
       if (!value || seen.has(value) || forbidden.has(value) || excluded.has(value)) continue;
+      if (row.distance === 0 && blockedFirstSteps?.has(value)) continue;
       let assessment;
       if (routeAssessment) assessment = routeAssessment(value);
       else {
@@ -120,10 +121,10 @@ function pickSafeRouteCandidate(candidates, targetZoneId) {
 
 export function pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds = new Set(), {
   estimatePower = estimateMovePower, maxDepth = 3, targetZoneId = '', enemyFree = false, travelParty = [], allowStay = true,
-  excludedZoneIds = [],
+  excludedZoneIds = [], blockedFirstSteps,
 } = {}) {
   return pickSafeRouteCandidate(collectTeamSafeRoutes(actor, roster, zoneGraph, forbiddenIds,
-    { estimatePower, maxDepth, enemyFree, travelParty, allowStay, excludedZoneIds }), targetZoneId);
+    { estimatePower, maxDepth, enemyFree, travelParty, allowStay, excludedZoneIds, blockedFirstSteps }), targetZoneId);
 }
 
 // Recipe selection changes only the requested destination. Its internal
@@ -288,12 +289,13 @@ export function* buildTeamCoordinationSteps({
           { estimatePower, maxDepth: destinationDepth, travelParty: members }) }) : null;
     const proposed = grouped && !rotationWaiting ? teamResource || teamPurchase || chooseLeaderMove(leader) : null;
     let target = grouped && !rotationWaiting ? '' : rallyZone;
-    let objective = null, sharedRoutes = null, sharedTargetBlocked = '';
+    let objective = null, sharedRoutes = null, sharedTargetBlocked = '', heldExit = '';
     if (grouped && !rotationWaiting) {
       const candidates = [...new Set((proposed?.targets || []).map(zone => String(zone || '')).filter(Boolean))];
       const requiresSource = !!spawnState && ['natural_core', 'boss', 'legendary_crate', 'transcend_crate', 'dimension_rift']
         .includes(String(proposed?.objectiveType || ''));
       const queriesByActor = new Map();
+      const blockedFirstSteps = new Set(members.map(getRetreatAvoidZoneId).filter(Boolean));
       let rejectedReason = '';
       // Keep the leader's order, but a rejected first destination must not
       // discard its safe alternatives or restore individual unsafe targets.
@@ -325,10 +327,24 @@ export function* buildTeamCoordinationSteps({
         if (routes.size !== members.length) {
           rejectedReason ||= regroupPathBlockReason(leader, candidate, zoneGraph, forbiddenIds, depth); continue;
         }
+        // One member's immediate return guard must not split a healthy rotation.
+        // Keep the destination if the whole party can use another first edge.
+        const blocked = blockedFirstSteps.size && [...routes.values()].find(route =>
+          route.distance > 0 && blockedFirstSteps.has(route.nextStep));
+        if (blocked) {
+          for (const actor of members) {
+            const detour = pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds, {
+              estimatePower, maxDepth: depth, targetZoneId: candidate, travelParty: members, blockedFirstSteps,
+            });
+            if (!detour) { routes.clear(); break; }
+            routes.set(actor, detour);
+          }
+          if (!routes.size) { heldExit ||= blocked.nextStep; continue; }
+        }
         target = candidate; objective = captured; sharedRoutes = routes; break;
       }
       if (!target && candidates.length) {
-        target = candidates[0]; sharedTargetBlocked = rejectedReason || 'replanned';
+        target = candidates[0]; sharedTargetBlocked = heldExit ? 'reentry' : rejectedReason || 'replanned';
       }
     }
     if (!target) continue;
@@ -361,6 +377,7 @@ export function* buildTeamCoordinationSteps({
         continue;
       }
       if (sharedTargetBlocked) {
+        if (heldExit) decision.heldExit = heldExit;
         // The movement phase already implements an explicit path-blocked hold.
         // Publish that contract instead of allowing an individual fallback.
         regroupDecisions.set(idOf(actor), decision);
