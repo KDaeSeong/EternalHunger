@@ -4925,6 +4925,19 @@ body:has(.simulation-page--observer [role="dialog"]) .game-utility-dock { visibi
 .observer-plan strong { font-size: 13px; color: #fff1bd; }
 .observer-plan strong span { margin-right: 4px; color: #edc45e; }
 .observer-brief p { margin: 2px 0 0; color: #c9e0ef; }
+.observer-decision {
+  display: flex;
+  align-items: baseline;
+  gap: 2px 8px;
+  flex-wrap: wrap;
+  margin-top: 5px;
+  padding: 4px 7px;
+  border-inline-start: 3px solid #73dfce;
+  background: #143947;
+}
+.observer-decision strong { color: #95f0db; }
+.observer-decision span { flex: 1 1 130px; min-width: 0; }
+.observer-decision small { color: #bed6e1; font-variant-numeric: tabular-nums; }
 .observer-map-goal, .observer-map-detail { display: none; }
 @media (max-width: 999px) {
   .simulation-page--observer .simulation-battlefield-column { gap: 2px; }

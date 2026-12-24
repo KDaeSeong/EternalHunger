@@ -4,8 +4,10 @@ import { buildCraftGoal, chooseAiMoveTargets, computeLateGameUpgradeNeed, getAct
 import { buildTeamCoordinationSteps } from './teamTacticsRuntime';
 import { publishTeamRegroupDecision } from './teamRegroupRuntime';
 import { createPlanningMovePowerSnapshot } from './movePowerRuntime';
-import { hasActionBlockStatus, getForcedControlEffect, canMoveByStatus } from '../../../utils/statusLogic';
+import { hasActionBlockStatus, getForcedControlEffect, canMoveByStatus, getKnockbackDistance } from '../../../utils/statusLogic';
 import { refreshActorGrowthPlan, getActorGrowthCraftGoal } from './growthPlanRuntime';
+import { getGrowthSafeRoute } from './growthSafeRouteRuntime.js';
+import { isOpeningFarmPhase } from './pvpPhaseRuntime.js';
 import { getCombatIntentOpponents } from './combatTimingRuntime.js';
 import { getActorDimensionRiftId } from './dimensionRiftSpaceRuntime.js';
 import { getCombatSpaceId } from '../../../utils/combatSpaceLogic.js';
@@ -130,6 +132,19 @@ export function* runPhaseActorActionPipelineSteps({
       day: nextDay, phase: nextPhase, isSoloMatch: state.isSoloMatch,
       spawnState: state.nextSpawn, ruleset, publicItems,
       mapObj: state.mapObj, kiosks: state.kiosks,
+      // Predict only the farmer's next safe edge. Its actual movement, stock
+      // checks, random draw and action cost still run on the live action path.
+      getOpeningStep: scheduled ? (actor) => {
+        const hold = growthHoldStatus(actor);
+        if ((hold && hold !== 'action_wait') || !canMoveByStatus(actor) || getKnockbackDistance(actor) >= 1) return null;
+        const growthPlan = actor._growthPlan;
+        const route = !isOpeningFarmPhase(nextDay, nextPhase) && getGrowthSafeRoute({
+          actor, growthPlan, roster: movementRoster, zoneGraph: state.zoneGraph, forbiddenIds: state.forbiddenIds,
+          fieldResources: state.nextSpawn?.fieldResources, estimatePower: estimatePlanningPower,
+        });
+        if (route?.blocked) return null;
+        return { nextStep: route?.nextStep || growthPlan.nextStep, pending: hold === 'action_wait' };
+      } : null,
       getRotationHold: scheduled ? (actor) => {
         const reason = growthHoldStatus(actor) || (!canMoveByStatus(actor) ? 'status' : '');
         return reason ? { reason, readyAtSec: reason === 'action_wait'
@@ -188,6 +203,11 @@ export function* runPhaseActorActionPipelineSteps({
       // Do not start another hunt or advance this member's action clock while
       // waiting: staggered 20-second clocks would otherwise never align.
       return hold('rotation_wait');
+    }
+    if (regroupDecision?.waitForOpening && canMoveByStatus(sourceActor) && getKnockbackDistance(sourceActor) < 1) {
+      // Staying for the last recipe is not a new hunt or a paid travel action.
+      // Existing movement, cast and combat clocks were checked above.
+      return hold(regroupDecision.stage);
     }
     let moveCost = 1;
     const openingPlan = planningActorsById.get(String(sourceActor?._id || sourceActor?.id || ''))?._growthPlan;

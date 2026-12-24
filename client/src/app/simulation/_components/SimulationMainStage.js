@@ -11,6 +11,7 @@ import { battleTimeline, followObserverTeam, liveBattle, summarizeExchange } fro
 import { finalContact, observeContact } from './observerContact.js';
 import { describeObserverGoal } from './observerBrief.js';
 import SimulationObserverBrief from './SimulationObserverBrief';
+import { describeSquadDecision, orderSquadDecisions } from './observerSquadDecision';
 import SimulationTeamObserverPanel from './SimulationTeamObserverPanel';
 import SimulationPhaseHighlights from './SimulationPhaseHighlights';
 import { getRuleset } from '../../../utils/rulesets';
@@ -161,6 +162,11 @@ export default function SimulationMainStage({
   }, [observerTab, projected, observerEventProjection]);
   const cues = useMemo(() => orderProjectedCues(projected), [projected]);
   const living = useMemo(() => roster.team?.members.filter(actor => actor.hp > 0) || [], [roster]);
+  const squadRows = useMemo(() => orderSquadDecisions(projected.rows, observerEventProjection.memberIds),
+    [projected, observerEventProjection]);
+  const decision = useMemo(() => describeSquadDecision({
+    rows: squadRows, actors: roster.actors, living, matchSec, isGameOver,
+  }), [squadRows, roster.actors, living, matchSec, isGameOver]);
   const ruleset = useMemo(() => getRuleset(settings?.rulesetId, settings?.simulationRuleset), [settings]);
   const contact = useMemo(() => isGameOver ? null : observeContact({
     living, survivors, day, phase, settings, ruleset, zoneName: getZoneName,
@@ -215,6 +221,7 @@ export default function SimulationMainStage({
   const exchange = summarizeExchange(timeline, recap, roster.actors, observerEventProjection.memberIds);
   const mobileDetail = contact
     ? `${contact.zone} · 위험도 ${contact.risk} · 아군 ${contact.allyCount}명 ${contact.allyPower} / 적군 ${contact.enemyCount}명 ${contact.enemyPower}`
+    : decision ? decision.label + ' · ' + decision.text
     : recap && matchSec - recap.lastSec < 15
       ? `${recap.zone} · ${recap.score} · ${recap.gains}` : goal?.reason;
   const battlefield = (
@@ -274,7 +281,7 @@ export default function SimulationMainStage({
         </div>
 
         <aside className="simulation-side-column" aria-label="관전과 경기 기록">
-          <SimulationObserverBrief model={roster} goal={goal} pace={pace} onTeamChange={setObservedTeamId}
+          <SimulationObserverBrief model={roster} goal={goal} pace={pace} decision={decision} onTeamChange={setObservedTeamId}
             contact={contact} recap={exchange ? { ...recap, evidence: [...recap.evidence, exchange] } : recap} />
           <div className="simulation-observer-tabs" role="tablist" aria-label="관전 정보">
             {observerTabs.map((option, index) => (

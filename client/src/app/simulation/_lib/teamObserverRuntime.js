@@ -19,6 +19,7 @@ import { getRuleset } from '../../../utils/rulesets.js';
 import { describeConsumableReceipt } from './consumableObservationRuntime.js';
 import { describeProcurementPurpose, isProcurementAction } from './procurementPurposeRuntime.js';
 import { describeTacticalEffectReceipt } from './tacticalEffectEvidenceRuntime.js';
+import { squadDecisionLabel, squadMotionLabel } from './squadDecisionDisplay.js';
 
 const list = (value) => Array.isArray(value) ? value : [];
 const idOf = (actor) => String(actor?._id || actor?.id || '');
@@ -293,7 +294,11 @@ export function describeObserverEvent(event, { nameOf = String, zoneName = Strin
       return `${who}: 차원의 틈 ${reason}${where}`;
     }
     case 'team_engagement': return `${zoneName(event.zoneId)} 팀 교전 · 공격 자격 후보 ${list(event.participants).map(nameOf).join(', ') || '없음'}`;
-    case 'team_strike': return `${who} → ${nameOf(event.targetId)}: ${({ focus_fire: '같은 표적 집중 공격', taunted_target: '도발 시전자에게 기본 공격' })[event.reason] || '공격'} · HP 감소 ${num(event.damage)}`;
+    case 'team_strike': {
+      const label = squadDecisionLabel(event) || (event.reason === 'taunted_target' ? '도발 시전자에게 기본 공격' : '공격');
+      const prior = event.previousFocusId && event.previousFocusId !== event.targetId ? ' · 이전 표적 ' + nameOf(event.previousFocusId) : '';
+      return `${who} → ${nameOf(event.targetId)}: ${label} · HP 감소 ${num(event.damage)}${prior}`;
+    }
     case 'forced_control': return `${who}: ${event.effect} · ${event.reason || '강제 행동'} · 시전자 ${nameOf(event.sourceActorId || '미확인')}${where}`;
     case 'forced_control_end': return `${who}: ${event.effect} 강제 행동 종료${where}`;
     case 'sleep_break': return `${who}: ${nameOf(event.by || '상대')}에게 피격되어 수면 해제 · 추가 피해 ${num(event.bonusDamage)} (보호막 적용 전)${where}`;
@@ -307,7 +312,12 @@ export function describeObserverEvent(event, { nameOf = String, zoneName = Strin
       return `${who}: ${source} · ${outcome}${reduction}${where}`;
     }
     case 'team_cover': return `${list(event.helpers).map(nameOf).join(', ')}: ${who}의 퇴로 엄호 · 행동 시간 소비${where}`;
-    case 'skill_cast': return `${who}: ${event.skill} 시전 → ${nameOf(event.targetId)} · ${Math.max(0, num(event.releaseAtSec) - num(event.startedAtSec)).toFixed(2)}초 후 발동${where}`;
+    case 'skill_cast': {
+      const label = squadDecisionLabel(event);
+      const forecast = event.supportThreat?.estimatedDamage;
+      const detail = forecast > 0 ? ' · 예상 피해 ' + Math.round(forecast) : '';
+      return `${who}: ${event.skill} 시전 → ${nameOf(event.targetId)} · ${Math.max(0, num(event.releaseAtSec) - num(event.startedAtSec)).toFixed(2)}초 후 발동${label ? ' · ' + label : ''}${detail}${where}`;
+    }
     case 'skill_cancel': return `${who}: ${event.skill} 취소 · ${({ dead: '시전자 사망', status: '행동 제한 상태', moved: '지역 이탈', target_dead: '대상 사망', target_moved: '대상 지역 이탈', untargetable: '대상 지정 불가', target_team: '대상 팀 변경', out_of_range: '대상 사거리 이탈', out_of_sight: '대상 시야 이탈', disabled: '스킬 꺼짐' })[event.reason] || '시전 조건 해제'}${where}`;
     case 'skill_armed': return `${who}: ${event.skill} 강화 준비 · 다음 기본 공격에 적용${where}`;
     case 'skill_expired': return `${who}: ${event.skill} 강화 종료${where}`;
@@ -466,7 +476,7 @@ export function buildTeamObserverModel({ survivors = [], dead = [], events = [],
       equipment: getEquipSummary(actor).full, goal: progress.remaining[0]?.name || '', readyIn,
       spatial: position ? `지역 내 (${position.x.toFixed(1)}, ${position.y.toFixed(1)})m · 평타 ${spatialStats.attackRange.toFixed(1)}m / 시야 ${spatialStats.sightRange.toFixed(1)}m / 이속 ${spatialStats.moveSpeed.toFixed(1)}m/s` : '',
       motion: [getActionStatePresentation(actor).text, forcedText || (motion && position && motion.zoneId === position.zoneId
-        ? `이동 계획: ${({ patrol: '지역 내부 탐색', approach: '공격 사거리까지 접근', last_seen: '마지막 목격 위치 탐색' })[motion.reason] || '이동'}` : '')].filter(Boolean).join(' · '),
+        ? `이동 계획: ${squadMotionLabel(motion) || ({ patrol: '지역 내부 탐색', approach: '공격 사거리까지 접근', last_seen: '마지막 목격 위치 탐색' })[motion.reason] || '이동'}` : '')].filter(Boolean).join(' · '),
       casting: actor._pendingCharacterCast ? `${actor._pendingCharacterCast.def.name} 시전 중 · ${Math.max(0, actor._pendingCharacterCast.releaseAtSec - matchSec).toFixed(2)}초 후 발동` : '',
       armed: actor._armedCharacterSkill ? `${actor._armedCharacterSkill.def.name} 강화 준비 · 다음 기본 공격 대기` : '',
       hunt: hunt ? `${actor._wildlifeHunt?.target?.name || '야생동물'} 사냥 중 · 대상 HP ${Math.max(0, Math.ceil(hunt.wildlifeHp))}/${Math.max(1, Math.ceil(hunt.wildlifeMaxHp))} · 거리 ${Number.isFinite(hunt.distance) ? hunt.distance.toFixed(1) : '?'}m · 가한 피해 ${Math.round(hunt.damageDealt)} / 받은 피해 ${Math.round(hunt.damageTaken)}` : '',

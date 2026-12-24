@@ -1,6 +1,7 @@
 import { ACTIVE_CHARACTER_SKILL_SLOTS, PASSIVE_STAT_TYPE, areCharacterSkillsEnabled, getCharacterSkillDef,
   normalizeSkillState } from './characterSkillDefinitionRuntime.js';
 import { previewCharacterSkill, applyPreparedCharacterSkill, hasSecondStagePayload } from './characterSkillRuntime.js';
+import { skillDecisionEvent } from './characterSkillAiRuntime.js';
 import { canUseSkillByStatus, getActiveStatusEffects, isTargetableByStatus } from '../../../utils/statusLogic.js';
 import { areSameTeam } from './teamRuntime.js';
 import { canObserveActor, isInSpatialSkillRange, rememberSpatialContact } from './combatSpatialRuntime.js';
@@ -79,12 +80,14 @@ export function findCharacterSkillChoice(actor, opponents, roster, nowSec, setti
     }
     const plan = previewCharacterSkill(actor, defender, def, recast ? 2 : 1, {
       settings, splashTargets: skillOpponents.filter((row) => idOf(row) !== idOf(defender)), supportTargets: allies,
-      previewFuture: true, visionRoster: roster, nowSec,
+      previewFuture: true, visionRoster: roster, nowSec, atSec,
+      ...(def.type === 'heal_skill' && { validCast: (source, cast) => !getCharacterCastInvalidReason(source, cast, roster, settings) }),
       squadControl: squadControl && { ...squadControl, atSec },
     });
     if (plan) candidates.push({ ...plan, atSec });
   }
-  candidates.sort((a, b) => a.atSec - b.atSec || castPriority(actor, b) - castPriority(actor, a)
+  candidates.sort((a, b) => a.atSec - b.atSec || Number(!!b.decision.rescue) - Number(!!a.decision.rescue)
+    || castPriority(actor, b) - castPriority(actor, a)
     || ACTIVE_CHARACTER_SKILL_SLOTS.indexOf(a.def.slot) - ACTIVE_CHARACTER_SKILL_SLOTS.indexOf(b.def.slot));
   return chooseUltimateTiming(candidates);
 }
@@ -92,7 +95,7 @@ export function findCharacterSkillChoice(actor, opponents, roster, nowSec, setti
 function castEvent(kind, actor, cast, nowSec, actions, extra = {}) {
   const payload = { who: idOf(actor), targetId: cast.targetId, skill: cast.def.name, slot: cast.def.slot, stage: cast.stage,
     castId: cast.castId, zoneId: cast.zoneId, startedAtSec: cast.startedAtSec, releaseAtSec: cast.releaseAtSec,
-    recoveryUntilSec: cast.recoveryUntilSec, ...extra };
+    recoveryUntilSec: cast.recoveryUntilSec, ...(kind === 'skill_cast' && skillDecisionEvent(cast.decision)), ...extra };
   actions.emitRunEvent?.(kind, payload, actions.atNow?.() || { sec: nowSec });
   const text = kind === 'skill_cast' ? `시전 시작 → ${cast.releaseAtSec}초 발동 예정`
     : kind === 'skill_cancel' ? `시전 취소: ${reasons[extra.reason] || extra.reason}`

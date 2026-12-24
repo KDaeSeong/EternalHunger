@@ -1,5 +1,6 @@
 import { DEFAULT_ER_STATS } from '../../../utils/erStats.js';
 import { applyGuestCharacterProfiles } from './guestCharacterProfileRuntime.js';
+import { buildGuestDefaultSkills } from './guestDefaultSkills.js';
 import {
   LUMIA_DEFAULT_EDGES,
   LUMIA_HYPERLOOP_ZONE_IDS,
@@ -135,6 +136,7 @@ export function buildGuestSimulationRoster() {
       weaponType: archetype.weaponType,
       erWeapons: [archetype.weaponType],
       erRole: archetype.role,
+      characterSkills: buildGuestDefaultSkills(archetype.role),
       erTrait: archetype.erTrait,
       tacticalSkill: archetype.tacticalSkill,
       tacticalSkillLevel: 1,

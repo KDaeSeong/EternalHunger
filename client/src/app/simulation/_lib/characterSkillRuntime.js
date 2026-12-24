@@ -13,7 +13,8 @@ import {
   normalizeSkillState,
   resolveCharacterSkillCode,
 } from './characterSkillDefinitionRuntime.js';
-import { selectCharacterSkillAiDecision } from './characterSkillAiRuntime.js';
+import { selectCharacterSkillAiDecision, skillDecisionEvent } from './characterSkillAiRuntime.js';
+import { supportUtilityAmounts } from './squadSupportRuntime.js';
 import { calculateCombatDamage, getCombatStats } from './combatDamageRuntime.js';
 import { isInSpatialSkillRange, isInBasicAttackRange, spatialDistance, getSpatialPosition } from './combatSpatialRuntime.js';
 import { areSameTeam } from './teamRuntime.js';
@@ -23,7 +24,6 @@ import {
   addOrRefreshEffect,
   canUseSkillByStatus,
   isTargetableByStatus,
-  applyHealingModifier,
   getEffectiveStats,
   makeShieldEffect,
 } from '../../../utils/statusLogic.js';
@@ -42,13 +42,6 @@ function getSkillAmpDamage(actor, def, key, fallbackSettingsKey, settings) {
 
 function isPureSupportSkill(def) {
   return isStatusSupportSkill(def);
-}
-
-function getSupportSkillAmpValue(actor, def) {
-  const scale = Number(def?.skillAmpScale ?? def?.firstSkillAmpScale ?? 0);
-  if (!Number.isFinite(scale) || scale <= 0) return 0;
-  const stats = getCombatStats(actor);
-  return Math.max(0, Math.round(Number(stats?.skillAmp || 0) * scale));
 }
 
 function getTargetHpSnapshot(target) {
@@ -111,15 +104,10 @@ function calculateSkillDamage(attacker, defender, def, idx, stage, settings, bas
 function applySupportUtility(attacker, supportTarget, def, idx) {
   const target = supportTarget || attacker;
   if (Number(target?.hp || 0) <= 0 || !shareCombatSpace(attacker, target) || !isTargetableByStatus(target)) return { healAmount: 0, shieldValue: 0, target };
-  let healAmount = Math.max(0, Math.round(levelValue(def.heal, idx, 0)));
-  let shieldValue = Math.max(0, Math.round(levelValue(def.shield, idx, 0)));
-  const supportAmpValue = getSupportSkillAmpValue(attacker, def);
-  if (String(def?.type || '') === 'heal_skill') healAmount += supportAmpValue;
-  if (String(def?.type || '') === 'shield_skill') shieldValue += supportAmpValue;
+  let { healAmount, shieldValue } = supportUtilityAmounts(attacker, target, def, idx);
   const maxHp = Math.max(1, Number(target?.maxHp || getEffectiveStats(target)?.maxHp || 100));
 
   if (healAmount > 0) {
-    healAmount = applyHealingModifier(target, healAmount);
     const before = Math.max(0, Number(target.hp || 0));
     target.hp = Math.max(0, Math.min(maxHp, before + healAmount));
     healAmount = Math.max(0, Math.round(Number(target.hp || 0) - before));
@@ -338,7 +326,7 @@ function applySingleSkillOnBasicAttack(attacker, defender, def, opts = {}) {
       movementDistance: movement?.actualDistance || 0,
       splashCount: splashHits.filter((hit) => !hit?.primary).length,
       directRetarget: !targetIsDefender,
-      aiReason: aiDecision.reason || '',
+      ...skillDecisionEvent(aiDecision),
       targetPriority: aiDecision.targetPriority || '',
       targetScore: Math.round(Number(aiDecision.targetScore || 0) * 100) / 100,
       castDelaySec: aiDecision.timing?.castDelaySec || 0,
@@ -382,6 +370,11 @@ function applySingleSkillOnBasicAttack(attacker, defender, def, opts = {}) {
 // target is reduced to an ID before a cast is stored on an actor.
 export function previewCharacterSkill(attacker, defender, def, stage, opts = {}) {
   const level = getCharacterSkillLevel(attacker, def.slot);
+  if (def.type === 'heal_skill' && opts.validCast) {
+    const pendingDamage = (source, target, cast) =>
+      calculateSkillDamage(source, target, cast.def, cast.level - 1, cast.stage, opts.settings, false).damage;
+    opts = { ...opts, pendingDamage };
+  }
   const decision = selectCharacterSkillAiDecision({ attacker, defender, def, stage, idx: level - 1,
     settings: opts.settings, splashTargets: opts.splashTargets, supportTargets: opts.supportTargets,
     estimateDamage: (target) => calculateSkillDamage(attacker, target, def, level - 1, stage, opts.settings, false), opts });

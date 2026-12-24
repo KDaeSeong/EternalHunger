@@ -13,7 +13,7 @@ const localAlly = (actor, member) => idOf(actor) !== idOf(member) && Number(memb
 
 // The scheduler already filtered by sight, space and combat intent. Permit
 // one extra movement tick for an ally's mark or to intercept a back-line dive.
-export function chooseSquadApproach(actor, candidates, roster, stats) {
+export function chooseSquadApproach(actor, candidates, roster, stats, evidence) {
   const immediatelyAvailable = candidates.filter(row => !row.delay);
   const pool = immediatelyAvailable.length ? immediatelyAvailable : candidates;
   const ordered = pool.map(({ target }) => ({ target, distance: spatialDistance(actor, target) }))
@@ -22,12 +22,22 @@ export function chooseSquadApproach(actor, candidates, roster, stats) {
   if (ordered.length === 1) return nearest.target;
   const close = ordered.filter(row => row.distance <= nearest.distance + stats.moveSpeed * SPATIAL_STEP_SEC);
   const mark = close.find(row => idOf(row.target) === actor._combatIntent?.focusTargetId);
-  if (mark) return mark.target;
+  if (mark) {
+    if (evidence) evidence.squadReason = 'close_on_mark';
+    return mark.target;
+  }
   if (close.length > 1) {
     const rear = roster.filter(row => localAlly(actor, row) && getSpatialStats(row).attackRange > stats.attackRange);
-    const diver = close.find(({ target }) => rear.some(ally =>
-      spatialDistance(ally, target) <= getSpatialStats(target).attackRange));
-    if (diver) return diver.target;
+    for (const { target } of close) {
+      const exposed = rear.find(ally => spatialDistance(ally, target) <= getSpatialStats(target).attackRange);
+      if (exposed) {
+        if (evidence) {
+          evidence.squadReason = 'guard_rear';
+          evidence.guardId = idOf(exposed);
+        }
+        return target;
+      }
+    }
   }
   return nearest.target;
 }

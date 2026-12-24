@@ -19,7 +19,7 @@ const values = new Map(), storage = { getItem: key => values.get(key) ?? null, s
 const saved = saveGuestItem(custom, fixture.items, storage);
 assert.equal(saved.ok, true, saved.error);
 fixture.items = mergeGuestItemCatalog(fixture.items, { storage });
-// Explicit authored test conditions: the ordinary guest roster has no Q/W/E/R.
+// Replace the role-specific guest Q/W/E/R with a single controlled attack.
 // Select a custom craft target for one team, but add no materials, credits or
 // finished equipment. Normal starting supplies, farming and actual recipes run.
 fixture.survivors.forEach((actor, index) => {

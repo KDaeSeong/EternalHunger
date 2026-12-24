@@ -188,6 +188,43 @@ function countRallyReachability(members, roster, zoneGraph, forbiddenIds, zones,
   return counts;
 }
 
+// A ready escort must not leave B for A just as the last farmer goes A → B.
+// Only change an existing safe rally if every escort can reach the new step.
+function openingRendezvous({ members, farmer, roster, zoneGraph, forbiddenIds, getOpeningStep,
+  estimatePower, maxDepth, ruleset }) {
+  const plan = farmer._growthPlan;
+  if (plan.stage !== 'opening' || !plan.targetId || plan.totalSlots !== plan.completedSlots + 1
+    || members.some(row => (row !== farmer && !row._growthPlan?.openingComplete)
+      || Number(row.hp) <= Math.max(0, Number(ruleset?.ai?.recoverHpBelow ?? 38))
+      || forbiddenIds.has(String(row.zoneId)))) return null;
+  const from = String(farmer.zoneId);
+  const step = getOpeningStep(farmer);
+  if (!step?.nextStep || getLocalTeamCombatants(farmer, roster).enemies.length) return null;
+  const zone = String(step.nextStep);
+  if (zone === from || (step.pending && members.every(row => String(row.zoneId) === from))) return { zone: from };
+  if (forbiddenIds.has(zone) || !(zoneGraph[from] || []).map(String).includes(zone)
+    || getRetreatAvoidZoneId(farmer) === zone || getLocalTeamCombatants(farmer, roster, zone).enemies.length) return null;
+  const routes = new Map();
+  for (const actor of members) {
+    if (actor === farmer) continue;
+    // Preserve a split escort on both ends of the link during paid travel.
+    if (step.pending && String(actor.zoneId) !== zone && String(actor.zoneId) !== from) return null;
+    const route = pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds, { estimatePower, maxDepth,
+      targetZoneId: zone, enemyFree: true });
+    if (!route) return null;
+    routes.set(actor, route);
+  }
+  return { zone, routes, waitingAt: step.pending ? from : '' };
+}
+
+function hasOpeningStopWork(actor, spawnState) {
+  const here = row => row && String(row.zoneId) === String(actor.zoneId);
+  return actor._growthPlan?.readyCraftId || actor._growthPlan?.currentZoneItemIds?.length
+    || spawnState?.coreNodes?.some(row => here(row) && !row.picked)
+    || ['legendaryCrates', 'transcendCrates', 'foodCrates'].some(key => spawnState?.[key]?.some(row => here(row) && !row.opened))
+    || Object.values(spawnState?.bosses || {}).some(row => here(row) && row.alive);
+}
+
 export function buildTeamCoordination(options = {}) {
   const steps = buildTeamCoordinationSteps(options);
   let step = steps.next();
@@ -201,7 +238,7 @@ export function buildTeamCoordination(options = {}) {
 export function* buildTeamCoordinationSteps({
   roster = [], zoneGraph = {}, forbiddenIds = new Set(), day = 1, phase = 'morning',
   estimatePower = estimateMovePower, chooseLeaderMove = () => null, maxDepth = 3, isSoloMatch = false,
-  spawnState, ruleset, publicItems = [], getRotationHold = null,
+  spawnState, ruleset, publicItems = [], getRotationHold = null, getOpeningStep = null,
   mapObj, kiosks = [],
 } = {}) {
   const plans = new Map();
@@ -255,11 +292,16 @@ export function* buildTeamCoordinationSteps({
       && ((reachable.get(zone) || 0) > 1 || !zones.some(candidate =>
         metrics.get(candidate).threat <= metrics.get(zone).threat && (reachable.get(candidate) || 0) > 1)) ? 1 : 0])) : null;
     zones.sort((a, b) => compare(a, b, reachable, farmingRanks));
-    const rallyZone = zones[0];
+    let rallyZone = zones[0];
     const rallySelection = rallyZone !== previousRally ? { reason: 'reachable_rendezvous',
       previousZoneId: previousRally, previousReachableCount: reachable.get(previousRally),
       reachableCount: reachable.get(rallyZone) } : null;
     const leader = safeMembers.find((row) => String(row.zoneId) === rallyZone);
+    const farmer = getOpeningStep && !rallySelection && !spawnState?.endgame
+      && safeMembers.find(row => stillGrowing(row) && String(row.zoneId) === rallyZone);
+    const opening = farmer && openingRendezvous({ members, farmer, roster, zoneGraph, forbiddenIds,
+      getOpeningStep, estimatePower, maxDepth: destinationDepth, ruleset });
+    if (opening) rallyZone = opening.zone;
     const separated = members.some((row) => String(row.zoneId) !== rallyZone);
     const grouped = !members.some(stillGrowing) && members.every((row) => String(row.zoneId) === rallyZone);
     // Synchronize only an already gathered, healthy squad in a safe region.
@@ -350,7 +392,7 @@ export function* buildTeamCoordinationSteps({
     if (!target) continue;
     // Sharing a region does not mean the squad has selected a common goal.
     // Keep the active farmer and its ready companions' real wait distinct.
-    const growthWaitingFor = !separated && !grouped ? ordered.filter(stillGrowing).map(row => ({
+    const growthWaitingFor = (!separated || opening?.waitingAt) && !grouped ? ordered.filter(stillGrowing).map(row => ({
       who: idOf(row), name: String(row.name || idOf(row)),
       targetName: String(row._growthPlan.targetName || ''),
       completedSlots: Number(row._growthPlan.completedSlots) || 0,
@@ -363,7 +405,8 @@ export function* buildTeamCoordinationSteps({
         nextStep: '', distance: null, stage: sharedTargetBlocked ? 'path_blocked' : rotationWaiting ? 'rotation_wait' : separated ? 'joining'
           : growthWaitingFor.length ? 'growth_wait' : 'together', blocked: sharedTargetBlocked,
         ...(rotationWaiting ? { waitingFor: waitingFor.map((row) => ({ ...row })) } : {}),
-        ...(growthWaitingFor.length ? { waitingFor: growthWaitingFor.map(row => ({ ...row })) } : {}),
+        ...(growthWaitingFor.length && (!separated || opening?.waitingAt === String(actor.zoneId))
+          ? { waitingFor: growthWaitingFor.map(row => ({ ...row })) } : {}),
         ...(rallySelection ? { rallySelection: { ...rallySelection } } : {}) };
       // An unfinished farmer keeps its real recipe. Ready allies can join it;
       // the observer must be told why this actor is not following a rally yet.
@@ -384,7 +427,7 @@ export function* buildTeamCoordinationSteps({
         continue;
       }
       // Recovery/forbidden-area escape are higher priorities at execution time.
-      let route = sharedRoutes?.get(actor) || pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds, {
+      let route = opening?.routes?.get(actor) || sharedRoutes?.get(actor) || pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds, {
         // A concrete spawned recipe source, like a rally, is a known destination.
         // Nearby retreat/wandering searches retain their configured depth.
         estimatePower, maxDepth: !grouped || teamResource || teamPurchase ? destinationDepth : maxDepth,
@@ -403,6 +446,12 @@ export function* buildTeamCoordinationSteps({
         decision.distance = route?.distance ?? null;
         if (!route) decision.blocked = regroupPathBlockReason(actor, rallyZone, zoneGraph, forbiddenIds);
       }
+      if (route && opening?.waitingAt === String(actor.zoneId)) {
+        route = { ...route, nextStep: opening.waitingAt, distance: 0 };
+        decision.stage = 'growth_wait';
+        decision.nextStep = route.nextStep;
+      }
+      if (opening && route?.distance === 0 && !hasOpeningStopWork(actor, spawnState)) decision.waitForOpening = true;
       regroupDecisions.set(idOf(actor), decision);
       if (!route) continue;
       plans.set(idOf(actor), {

@@ -64,9 +64,9 @@ function buildPvpPhaseRuntime(opts = {}) {
   };
 }
 
-function pickPvpTarget(list, survivorMap, phaseIdxNow, rng = simulationRandom, actor = null) {
+function pickPvpTarget(list, survivorMap, phaseIdxNow, rng = simulationRandom, actor = null, nowSec = 0) {
   if (!Array.isArray(list) || list.length === 0) return null;
-  const choices = actor ? squadTargetPool(actor, list, survivorMap) : list;
+  const choices = actor ? squadTargetPool(actor, list, survivorMap, nowSec) : list;
   if (!choices.length) return null;
   const noisy = choices.filter((target) => {
     const runtimeTarget = survivorMap?.get?.(target?._id);

@@ -49,10 +49,14 @@ check('a melee fighter moves to protect an endangered back line when the detour 
   const near = unit('red-1', 'red', 5, 1.5), diver = unit('red-2', 'red', 12, 1.5);
   const ally = unit('blue-2', 'blue', 13, 5);
   assert.equal(choose([fighter, near, diver, ally]).targetId, diver._id);
+  assert.equal(fighter._spatialMotion.squadReason, 'guard_rear');
+  assert.equal(fighter._spatialMotion.guardId, ally._id);
   ally._spatial.x = 17;
   assert.equal(choose([fighter, near, diver, ally]).targetId, near._id);
+  assert.equal(fighter._spatialMotion.squadReason, undefined);
   fighter._combatIntent.focusTargetId = diver._id;
   assert.equal(choose([fighter, near, diver, ally]).targetId, diver._id);
+  assert.equal(fighter._spatialMotion.squadReason, 'close_on_mark');
   diver._spatial.x += .5;
   assert.equal(choose([fighter, near, diver, ally]).targetId, near._id);
 });

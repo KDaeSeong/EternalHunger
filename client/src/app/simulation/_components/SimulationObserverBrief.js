@@ -1,6 +1,6 @@
 'use client';
 
-export default function SimulationObserverBrief({ model, goal, pace, onTeamChange, contact, recap }) {
+export default function SimulationObserverBrief({ model, goal, pace, onTeamChange, contact, recap, decision }) {
   if (!model.team) return null;
   return (
     <section className="observer-brief" aria-label="관전 팀 상황">
@@ -14,6 +14,11 @@ export default function SimulationObserverBrief({ model, goal, pace, onTeamChang
       {goal && <div className="observer-plan">
         <strong><span>목표</span> {goal.title}</strong>
         <p>{goal.reason}</p>
+      </div>}
+      {decision && <div className="observer-decision" role="group" aria-label="전투 판단">
+        <strong>{decision.label}</strong>
+        <span>{decision.text}</span>
+        <small>{decision.clock}</small>
       </div>}
       {contact && <div className="observer-contact" data-risk={contact.risk}
         title="같은 전장의 해당 지역에서 생존한 아군과 적군의 인원 및 추정 전력을 비교합니다. 체력·장비·능력치가 반영되며 승률을 뜻하지 않습니다.">

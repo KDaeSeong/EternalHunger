@@ -4,10 +4,10 @@ import { areSameTeam, getActorTeamId } from './teamRuntime';
 import { isAiRecoveryLocked } from './survivorLifecycleRuntime';
 import { lockActorActionTime } from './phaseActionTimelineRuntime';
 import { isBasicAttackReady } from './combatTimingRuntime.js';
-import { isInBasicAttackRange } from './combatSpatialRuntime.js';
+import { canObserveActor, isInBasicAttackRange } from './combatSpatialRuntime.js';
 import { shareCombatSpace, getCombatSpaceId } from '../../../utils/combatSpaceLogic.js';
 import { observeCombatParticipation } from './combatParticipationObservationRuntime.js';
-import { compareTeamTargets, matchesLocalFight } from './squadFocusRuntime.js';
+import { activeFocusId, chooseBasicFocus, matchesLocalFight, setTeamFocus } from './squadFocusRuntime.js';
 
 const idOf = (actor) => String(actor?._id || actor?.id || '');
 
@@ -21,11 +21,15 @@ export function canJoinTeamCombat(actor, { nowSec = 0, zoneId = '', newDeadIds =
     && Number(actor._actionReadyAtSec || 0) <= nowSec && isBasicAttackReady(actor, nowSec);
 }
 
-export function pickTeamFocusTarget(actor, targets, preferredId = '', roster = [actor]) {
+function chooseTeamStrike(actor, targets, mark, preferredId, roster) {
   const candidates = targets.filter((target) => Number(target?.hp || 0) > 0 && !areSameTeam(actor, target)
     && String(target.zoneId) === String(actor.zoneId) && canBasicAttackByStatus(actor, target)
     && isTargetableByStatus(target) && isInBasicAttackRange(actor, target, roster));
-  return candidates.sort((a, b) => compareTeamTargets(a, b, preferredId))[0] || null;
+  return chooseBasicFocus(actor, candidates, mark, actor._combatIntent?.targetId, preferredId);
+}
+
+export function pickTeamFocusTarget(actor, targets, preferredId = '', roster = [actor]) {
+  return chooseTeamStrike(actor, targets, preferredId, preferredId, roster)?.target || null;
 }
 
 export function recordCombatContribution(victim, attacker, damage, phaseIdx, nowSec = 0) {
@@ -80,7 +84,7 @@ export function runTeamCombatRound({ actor, target, survivorMap, newDeadIds = []
   }
   const focus = sides.map((side, index) => {
     const member = side.find(row => {
-      const mark = survivorMap.get(row._combatIntent?.focusTargetId);
+      const mark = survivorMap.get(activeFocusId(row, nowSec));
       return mark && sides[1 - index].includes(mark) && matchesLocalFight(row, mark) && isTargetableByStatus(mark);
     });
     return member?._combatIntent.focusTargetId || '';
@@ -107,14 +111,18 @@ export function runTeamCombatRound({ actor, target, survivorMap, newDeadIds = []
     const opponents = sides[1 - turn.side].map((row) => survivorMap.get(idOf(row))).filter((row) => row
       && !newDeadIds.includes(idOf(row)));
     const roster = [...survivorMap.values()];
+    const forced = !!getForcedControlEffect(striker);
     const preferred = onlyActorId ? idOf(target) : focus[turn.side];
-    const victim = pickTeamFocusTarget(striker, opponents, preferred, roster);
+    const previous = !forced && focus[turn.side] && opponents.find(row => idOf(row) === focus[turn.side]);
+    const mark = previous && Number(previous.hp) > 0 && String(previous.zoneId) === zoneId
+      && isTargetableByStatus(previous) && canObserveActor(striker, previous, roster) ? idOf(previous) : '';
+    const selection = chooseTeamStrike(striker, opponents, mark, preferred, roster);
+    const victim = selection?.target;
     if (!victim) {
       observeResolution(turn.id, '', 'no_valid_target');
       continue;
     }
-    const heldFocus = focus[turn.side] === idOf(victim);
-    const forced = !!getForcedControlEffect(striker);
+    const heldFocus = selection.focusReason === 'focus_fire';
     const beforeHp = Number(victim.hp);
     const result = resolveStrike(striker, victim);
     if (result?.performed === false) {
@@ -122,11 +130,18 @@ export function runTeamCombatRound({ actor, target, survivorMap, newDeadIds = []
       continue;
     }
     const after = survivorMap.get(idOf(victim)) || victim;
+    const netHpDamage = Math.max(0, beforeHp - Number(after.hp));
+    // Level growth and pursuit can change HP after the directional hit.
+    // Only that hit's committed damage belongs to this team engagement.
+    const committedDamage = Number.isFinite(result?.damageDealt) && result.damageDealt >= 0
+      ? result.damageDealt : netHpDamage;
     // Publish only committed strikes. A personal fallback must not pull other
     // members off a live mark still in their range.
-    if (!forced) {
+    // Legacy resolvers only acknowledge a performed strike. An explicit zero
+    // from the combat damage resolver is a blocked hit, not a renewed mark.
+    if (!forced && result?.damageDealt !== 0) {
       const oldMark = survivorMap.get(focus[turn.side]);
-      const keep = !heldFocus && oldMark && !newDeadIds.includes(idOf(oldMark))
+      const keep = !selection.focusReason && oldMark && !newDeadIds.includes(idOf(oldMark))
         && sides[turn.side].some(row => {
           const member = survivorMap.get(idOf(row));
           return matchesLocalFight(member, oldMark) && !newDeadIds.includes(idOf(member))
@@ -139,19 +154,15 @@ export function runTeamCombatRound({ actor, target, survivorMap, newDeadIds = []
         for (const row of sides[turn.side]) {
           const member = survivorMap.get(idOf(row));
           if (matchesLocalFight(member, after) && !newDeadIds.includes(idOf(member))) {
-            member._combatIntent.focusTargetId = focus[turn.side];
-          } else if (member?._combatIntent?.focusTargetId === idOf(after)) {
-            member._combatIntent.focusTargetId = '';
+            setTeamFocus(member, focus[turn.side], nowSec);
+          } else if (member?._combatIntent?.focusTargetId === idOf(after) || (mark && member?._combatIntent?.focusTargetId === mark)) {
+            setTeamFocus(member, '', nowSec);
           }
         }
       }
     }
-    const netHpDamage = Math.max(0, beforeHp - Number(after.hp));
-    // Level growth and pursuit can change HP after the directional hit.
-    // Only that hit's committed damage belongs to this team engagement.
-    const committedDamage = Number.isFinite(result?.damageDealt) && result.damageDealt >= 0
-      ? result.damageDealt : netHpDamage;
     const hit = { who: turn.id, targetId: idOf(victim), teamId: getActorTeamId(striker), encounterId,
+      ...(mark && { focusReason: selection.focusReason || 'range_fallback', previousFocusId: mark }),
       damage: committedDamage, reason: forced ? 'taunted_target' : heldFocus ? 'focus_fire' : 'vulnerable_target', zoneId };
     strikes.push(hit);
     emitRunEvent('team_strike', hit, at);

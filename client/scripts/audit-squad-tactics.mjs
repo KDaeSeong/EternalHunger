@@ -3,6 +3,7 @@
 import './lib/register-simulation-modules.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 const { createRandomIsolationInput, runRandomIsolationMatch } = await import('./lib/run-random-isolation-match.mjs');
 const { createSimulationRunInput } = await import('../src/app/simulation/_lib/simulationReplayRuntime.js');
 const { SQUAD_STRATEGIES, assignStrategies } = await import('../src/app/simulation/_lib/squadStrategyRuntime.js');
@@ -10,7 +11,13 @@ const { getCombatSpaceId } = await import('../src/utils/combatSpaceLogic.js');
 const digest = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 const [team = '1', style = 'balanced', seed = '1789192220412'] = process.argv.slice(2);
 assert.ok(Object.hasOwn(SQUAD_STRATEGIES, style) && /^[1-8]$/.test(team) && /^\d+$/.test(seed));
-const fixture = JSON.parse(await createRandomIsolationInput(seed, { initialRosterSeed: 'EVALUATION_SETUP:1789192220412' }));
+const fixture = JSON.parse(await createRandomIsolationInput(seed, { initialRosterSeed: process.argv[5] || 'EVALUATION_SETUP:1789192220412' }));
+const legacyKit = process.env.EH_SQUAD_GUEST_SKILLS
+  ? (await import(pathToFileURL(process.env.EH_SQUAD_GUEST_SKILLS).href)).buildGuestDefaultSkills : null;
+fixture.survivors = fixture.survivors.map(({ characterSkills, ...actor }) => {
+  if (legacyKit) assert.equal(characterSkills, undefined);
+  return { ...actor, characterSkills: legacyKit ? legacyKit(actor.erRole) : characterSkills };
+});
 const roster = fixture.survivors;
 const assigned = assignStrategies(roster, { [team]: style });
 const group = new Map(roster.map(a => [String(a._id), a.teamId]));
@@ -127,6 +134,7 @@ for (const sizes of [separation, reasons, ...Object.values(isolation)]) {
 for (const key of ['isolatedSec', 'memberSec']) stats[key] = +stats[key].toFixed(3);
 assert.ok(stats.isolatedDeaths <= stats.deaths && stats.focus <= stats.strikes);
 console.log(JSON.stringify({ seed, team, style, roster: digest(roster), fixture: digest(fixture),
-  input: before, stats, decisions, movements, separation, reasons, isolation, eventCount: events.length, events: evidence.eventDigest,
+  input: before, conditions: digest({ ...savedInput, engineVersion: '' }), engine: savedInput.engineVersion,
+  stats, decisions, movements, separation, reasons, isolation, eventCount: events.length, events: evidence.eventDigest,
   frames: evidence.frameDigest, logs: digest(logs), final: digest(finalFrame), rng: digest(evidence.random),
   winner: evidence.ending.winnerTeamId, ending: digest(evidence.ending), seconds: evidence.ending.atSec }));

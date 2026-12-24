@@ -517,7 +517,7 @@ function* pvpActionSteps({
       }
 
       const squadActor = !isSoloMatch && ruleset?.pvp?.teamCombatEnabled !== false ? actor : null;
-      const pvpTarget = canDual ? pickPvpTarget(potentialTargets, survivorMap, phaseIdxNow, simulationRandom, squadActor) : null;
+      const pvpTarget = canDual ? pickPvpTarget(potentialTargets, survivorMap, phaseIdxNow, simulationRandom, squadActor, currentActionSec()) : null;
       const rand = simulationRandom();
 
       const midgameCombatWindow = !suddenDeath && Number(nextDay || 0) >= 2 && Number(nextDay || 0) <= 4;

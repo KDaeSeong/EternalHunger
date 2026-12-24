@@ -6,6 +6,9 @@ import { alliedControlAtImpact, getCharacterStatusSkillValue } from './character
 import { getUniqueResourceSnapshot, normalizeSkillResourceAmount } from './uniqueResourceRuntime.js';
 import { isStatusSupportSkill } from '../../../utils/characterStatusSkillDefinition.js';
 import { areSameTeam } from './teamRuntime.js';
+import { activeFocusId, matchesLocalFight } from './squadFocusRuntime.js';
+import { anticipateAllyHit } from './squadSupportRuntime.js';
+import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic.js';
 
 function actorId(actor) {
   return String(actor?._id || actor?.id || '');
@@ -38,7 +41,7 @@ function uniqueAliveTargets(targets) {
   const out = [];
   for (const target of Array.isArray(targets) ? targets : []) {
     const id = actorId(target);
-    if (!id || seen.has(id) || Number(target?.hp || 0) <= 0 || !isTargetableByStatus(target)) continue;
+    if (!id || seen.has(id) || Number(target?.hp || 0) <= 0 || isDimensionRiftDefeated(target) || !isTargetableByStatus(target)) continue;
     seen.add(id);
     out.push(target);
   }
@@ -201,7 +204,7 @@ function utilityIsWorthUsing(target, def, idx, attacker = target) {
   return canHeal || shield > 0;
 }
 
-function scoreSupportTarget({ target, def, idx, attacker }) {
+function scoreSupportTarget({ target, def, idx, attacker, opts }) {
   const hp = hpSnapshot(target);
   const heal = Array.isArray(def?.heal) ? Math.max(0, Number(def.heal[idx] || 0)) : 0;
   const shield = Array.isArray(def?.shield) ? Math.max(0, Number(def.shield[idx] || 0)) : 0;
@@ -209,6 +212,7 @@ function scoreSupportTarget({ target, def, idx, attacker }) {
   const healValue = Math.min(heal, missingHp);
   const shieldValue = shield > 0 ? shield * (1.1 + Math.max(0, 1 - hp.ratio)) : 0;
   return {
+    ...anticipateAllyHit(attacker, target, def, idx, hp, opts),
     clusterCount: 0,
     expectedDamage: 0,
     killable: false,
@@ -237,9 +241,9 @@ function selectSupportTarget({
     .filter((target) => actorId(target) === actorId(attacker) || areSameTeam(attacker, target))
     .filter((target) => actorId(target) === actorId(attacker) || isTargetInSkillRange(attacker, target, def, settings, opts))
     .filter((target) => targetPassesHpCondition(target, def))
-    .map((target) => scoreSupportTarget({ target, def, idx, attacker }))
-    .sort((a, b) => b.score - a.score);
-  const useful = supportCandidates.filter((entry) => utilityIsWorthUsing(entry.target, def, idx, attacker));
+    .map((target) => scoreSupportTarget({ target, def, idx, attacker, opts }))
+    .sort((a, b) => Number(!!b.rescue) - Number(!!a.rescue) || b.score - a.score);
+  const useful = supportCandidates.filter((entry) => entry.supportThreat || utilityIsWorthUsing(entry.target, def, idx, attacker));
   return {
     scored: supportCandidates,
     best: useful[0] || null,
@@ -249,6 +253,37 @@ function selectSupportTarget({
 function isBasicAttackEnhanceSkill(def) {
   const type = String(def?.type || '');
   return type === 'basic_attack_enhance' || type === 'basic_attack_recast';
+}
+
+// The input is the legal, already scored cast pool. Do not trade a confirmed
+// control combination, extra splash hits or an explicit instruction for a mark.
+function selectFocusedSkill(attacker, def, scored, opts, minDamage, minSplash) {
+  const mark = activeFocusId(attacker, opts.atSec ?? opts.nowSec ?? 0);
+  if (!mark || def.type !== 'attack_skill' || def.targetPriority !== 'auto' || def.useCondition !== 'auto') return null;
+  const marked = scored.find(row => actorId(row.target) === mark);
+  if (!marked || !matchesLocalFight(attacker, marked.target)) return null;
+  const viable = row => row.expectedDamage > 0 && row.expectedDamage >= minDamage && row.clusterCount >= minSplash
+    && !getDamageBlockReason(attacker, row.target);
+  const chosen = (row, focusReason) => ({ ...row, focusReason, previousFocusId: mark });
+  if (getDamageBlockReason(attacker, marked.target)) {
+    const open = scored.find(viable);
+    return open ? chosen(open, 'protected_switch') : null;
+  }
+  if (!viable(marked)) return null;
+  if (!marked.killable) {
+    const finisher = scored.find(row => row.killable && viable(row));
+    if (finisher) return chosen(finisher, 'finish_switch');
+    if (scored[0].clusterCount > marked.clusterCount || (scored[0].followUp && !marked.followUp)) return null;
+  }
+  return chosen(marked, 'focus_fire');
+}
+
+export function skillDecisionEvent(decision) {
+  return {
+    aiReason: decision?.reason || '',
+    ...(decision?.supportThreat && { supportThreat: { ...decision.supportThreat } }),
+    ...(decision?.focusReason && { focusReason: decision.focusReason, previousFocusId: decision.previousFocusId }),
+  };
 }
 
 export function selectCharacterSkillAiDecision({
@@ -293,7 +328,9 @@ export function selectCharacterSkillAiDecision({
 
     return {
       shouldUse: true,
-      reason: useCondition !== 'auto' ? useCondition : def.statusEffects?.length ? 'support_status' : 'support_low_hp',
+      reason: best.supportThreat ? 'preemptive_heal' : useCondition !== 'auto' ? useCondition
+        : def.statusEffects?.length ? 'support_status' : 'support_low_hp',
+      ...(best.supportThreat && { supportThreat: best.supportThreat, rescue: best.rescue }),
       target: best.target,
       targetPriority: 'support_low_hp',
       targetScore: best.score,
@@ -332,9 +369,9 @@ export function selectCharacterSkillAiDecision({
       opts,
     }))
     .sort((a, b) => b.score - a.score);
-  const best = scored[0];
   const minExpectedDamage = useCondition === 'harass' ? 0 : Math.max(0, Number(def?.minExpectedDamage ?? 1));
   const minSplashTargets = Math.max(0, Math.floor(Number(def?.minSplashTargets || 0)));
+  const best = selectFocusedSkill(attacker, def, scored, opts, minExpectedDamage, minSplashTargets) || scored[0];
   const utilityUseful = utilityIsWorthUsing(attacker, def, idx) || best.statusValue > 0 || resourceValue > 0 || best.movementValue > 0;
   const recastPressure = stage === 2 && Number(def?.recastWindowSec || 0) > 0;
   const casterHp = hpSnapshot(attacker);
@@ -360,10 +397,12 @@ export function selectCharacterSkillAiDecision({
         : best.movementValue > 0 && best.expectedDamage <= 0 ? `movement_${best.movementMode}` : priority,
     target: best.target,
     targetPriority: priority,
+    ...(best.focusReason && { focusReason: best.focusReason, previousFocusId: best.previousFocusId }),
     targetScore: best.score,
     expectedDamage: best.expectedDamage,
     clusterCount: best.clusterCount,
     movementValue: best.movementValue,
+    movementMode: best.movementMode,
     lockToAttackTarget,
     timing,
   };

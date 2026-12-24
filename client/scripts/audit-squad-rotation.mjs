@@ -3,6 +3,7 @@
 import './lib/register-simulation-modules.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 const { createRandomIsolationInput, runRandomIsolationMatch } = await import('./lib/run-random-isolation-match.mjs');
 const { getCombatSpaceId } = await import('../src/utils/combatSpaceLogic.js');
 const { assignStrategies, SQUAD_STRATEGIES } = await import('../src/app/simulation/_lib/squadStrategyRuntime.js');
@@ -12,6 +13,19 @@ const seeds = ['1789192220412', '1101', '2202', '3303', '20261010', '1618', '720
 const rosters = ['EVALUATION_SETUP:1789192220412', 'FIXTURE:initial-roster', 'roster-1618', 'roster-7203'];
 const styles = Object.keys(SQUAD_STRATEGIES);
 const teamIds = Array.from({ length: 8 }, (_, i) => 'team:' + (i + 1));
+// Only for a pre-kit checkout. Run this same script against both engines.
+// Normalize the position of characterSkills so identical input hashes can be required.
+const legacyKit = process.env.EH_SQUAD_GUEST_SKILLS
+  ? (await import(pathToFileURL(process.env.EH_SQUAD_GUEST_SKILLS).href)).buildGuestDefaultSkills : null;
+function normalizeKits(fixture) {
+  fixture.survivors = fixture.survivors.map(({ characterSkills, ...actor }) => {
+    assert.ok(actor.guestDefault);
+    if (legacyKit) assert.equal(characterSkills, undefined, 'Only inject into the original empty guest roster');
+    const skills = legacyKit ? legacyKit(actor.erRole) : characterSkills;
+    assert.ok(['q', 'w', 'e', 'r'].every(slot => skills?.[slot]?.enabled), 'Expected an active guest kit');
+    return { ...actor, characterSkills: skills };
+  });
+}
 function select(values, arg) {
   if (arg == null) return values.keys();
   assert.ok(/^\d+$/.test(arg) && Number(arg) < values.length, 'Invalid experiment index');
@@ -29,13 +43,16 @@ async function measure(fixture, index, rotation) {
     id, style: strategies[i + 1], kills: 0, deaths: 0, isolatedDeaths: 0, damage: 0, crafts: 0,
     objectives: 0, join: 0, strikes: 0, focus: 0, chases: 0, escaped: 0, approaches: 0,
     encounters: 0, opens: 0, isolated: 0, member: 0, postGrowthAlone: 0, postGrowth: 0,
+    dayOneAlone: 0, dayOneMember: 0, joint: 0, sameTarget: 0, casts: 0, cancelled: 0,
+    healStarts: 0, healStops: 0, allyHeals: 0, earlyHealStarts: 0, switches: 0,
   }));
   const byTeam = new Map(teams.map(t => [t.id, t]));
   const owner = new Map(survivors.map(a => [a._id, byTeam.get(a.teamId)]));
+  const kits = new Map(survivors.map(a => [a._id, a.characterSkills]));
   assert.equal(owner.size, 24);
   for (const t of teams) assert.equal(survivors.filter(a => a.teamId === t.id).length, 3);
   const alone = new Set(), groups = teams.map(() => []);
-  let prevSec = 0, cursor = 0;
+  let prevSec = 0, cursor = 0, prevDay = 0;
   function onFrame(frame, { events }) {
     const dt = frame.matchSec - prevSec;
     assert.ok(dt >= 0);
@@ -46,6 +63,10 @@ async function measure(fixture, index, rotation) {
         const separated = alone.has(a._id);
         t.member += dt;
         if (separated) t.isolated += dt;
+        if (prevDay === 1) {
+          t.dayOneMember += dt;
+          if (separated) t.dayOneAlone += dt;
+        }
         if (a._growthPlan?.openingComplete === true) {
           t.postGrowth += dt;
           if (separated) t.postGrowthAlone += dt;
@@ -57,6 +78,7 @@ async function measure(fixture, index, rotation) {
       const e = events[cursor];
       if (e.kind === 'elimination' && alone.has(e.victimId)) owner.get(e.victimId).isolatedDeaths++;
     }
+    prevDay = frame.day;
     alone.clear();
     for (const a of frame.survivors) {
       const t = owner.get(a._id);
@@ -68,7 +90,7 @@ async function measure(fixture, index, rotation) {
     }
   }
   const { events, finalFrame, evidence } = await runRandomIsolationMatch(input, { onFrame });
-  const contacts = new Map();
+  const contacts = new Map(), previous = new Map();
   for (const e of events) {
     const team = owner.get(e.who);
     if (e.kind === 'battle') {
@@ -79,9 +101,29 @@ async function measure(fixture, index, rotation) {
         a.encounters++; b.encounters++; a.opens++;
       }
       contacts.set(key, e.at.sec);
+      const direction = a.id + '|' + key;
+      const last = previous.get(direction);
+      if (last && e.at.sec - last.at.sec <= 4 && last.a !== e.a) {
+        a.joint++;
+        if (last.b === e.b) a.sameTarget++;
+      }
+      previous.set(direction, e);
     }
     if (e.kind === 'elimination' && owner.has(e.victimId)) owner.get(e.victimId).deaths++;
     if (!team) continue;
+    const allyHeal = (e.kind === 'skill_cast' || e.kind === 'skill_cancel')
+      && owner.get(e.targetId) === team && e.targetId !== e.who && kits.get(e.who)?.[e.slot]?.type === 'heal_skill';
+    if (e.kind === 'skill_cast') {
+      team.casts++;
+      if (allyHeal) team.healStarts++;
+      if (e.aiReason === 'preemptive_heal') team.earlyHealStarts++;
+    }
+    if (e.kind === 'skill_cancel') {
+      team.cancelled++;
+      if (allyHeal) team.healStops++;
+    }
+    if (e.kind === 'skill' && e.heal > 0 && owner.get(e.targetId) === team && e.targetId !== e.who) team.allyHeals++;
+    if (['team_strike', 'skill_cast'].includes(e.kind) && e.previousFocusId && e.previousFocusId !== e.targetId) team.switches++;
     if (e.kind === 'elimination') team.kills++;
     if (e.kind === 'damage' && owner.has(e.targetId) && owner.get(e.targetId) !== team) team.damage += Number(e.hpDamage || 0);
     if (e.kind === 'craft' && e.tier >= 4) team.crafts++;
@@ -101,7 +143,8 @@ async function measure(fixture, index, rotation) {
   assert.ok(byTeam.has(winner));
   for (const t of teams) {
     assert.ok(t.deaths >= t.isolatedDeaths && t.member >= t.isolated && t.strikes >= t.focus);
-    for (const k of ['isolated', 'member', 'postGrowthAlone', 'postGrowth', 'damage']) t[k] = +t[k].toFixed(3);
+    assert.ok(t.joint >= t.sameTarget && t.dayOneMember >= t.dayOneAlone);
+    for (const k of ['isolated', 'member', 'postGrowthAlone', 'postGrowth', 'dayOneAlone', 'dayOneMember', 'damage']) t[k] = +t[k].toFixed(3);
   }
   return { engine: SIMULATION_ENGINE_VERSION, seed, index, rotation, lineup: digest(fixture.survivors), input: digest(input),
     winner, end: evidence.ending.atSec, count: events.length, events: evidence.eventDigest, frames: evidence.frameDigest,
@@ -111,6 +154,7 @@ async function measure(fixture, index, rotation) {
 for (const index of select(seeds, process.argv[2])) {
   const initialRosterSeed = rosters[Math.floor(index / 2)];
   const fixture = JSON.parse(await createRandomIsolationInput(seeds[index], { initialRosterSeed }));
+  normalizeKits(fixture);
   for (const rotation of select(styles, process.argv[3])) {
     console.log(JSON.stringify(await measure(fixture, index, rotation)));
   }

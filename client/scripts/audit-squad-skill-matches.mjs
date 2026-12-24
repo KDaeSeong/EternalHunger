@@ -1,5 +1,5 @@
-// Skill-enabled complement to audit-squad-rotation.mjs. The unmodified guest
-// roster has no Q/W/E/R definitions. No real account or profile is modified.
+// Fixed skills on every role, independent of the built-in guest kits.
+// Retain the old fixture's key order for exact cross-version input checks.
 import './lib/register-simulation-modules.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -14,6 +14,7 @@ const teamOf = new Map(fixture.survivors.map(a => [a._id, a.teamId]));
 for (const actor of fixture.survivors) {
   const attack = (name, damage, delay, cooldown) => ({ enabled: true, type: 'attack_skill',
     range: 5, name, flatDamage: [damage], cooldownSec: cooldown, castDelaySec: delay, recoveryDelaySec: .25 });
+  delete actor.characterSkills;
   actor.characterSkills = {
     q: attack('일반 공격기', 14, .25, 7),
     w: { enabled: true, type: 'heal_skill', name: '지원', heal: [22], range: 4, supportTargetScope: 'ally',

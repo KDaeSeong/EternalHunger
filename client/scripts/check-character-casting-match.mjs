@@ -43,9 +43,8 @@ assert.equal(ownership.size, 0);
 console.log('PASS ultimate diagnostic tracks handoff ownership and preserves live successor hunts');
 
 const fixture = JSON.parse(await createRandomIsolationInput('casting-integration-1'));
-// The generic guest roster has no character Q/W/E/R definitions. Give this
-// explicit test roster real delayed attacks, support and enhanced basics;
-// default guest matches alone cannot prove the new skill path ran.
+// Override the role-specific guest Q/W/E/R with delayed attacks, support
+// and enhanced basics to exercise each casting path on a fixed schedule.
 fixture.survivors.forEach((actor, index) => {
   actor.characterSkills = {
     q: { enabled: true, type: index % 3 === 0 ? 'basic_attack_enhance' : 'attack_skill', name: `시간축 Q ${index}`,

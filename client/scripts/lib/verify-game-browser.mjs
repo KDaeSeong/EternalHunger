@@ -149,9 +149,11 @@ export async function checkObserverDirector(browser, origin, open) {
   await page.locator('.observer-brief').first().waitFor();
   await page.getByRole('tab', { name: '팀 관전' }).first().click();
   await page.evaluate(() => {
-    const observations = { speeds: [], contact: false, recap: false, loot: false, move: false, banner: false, impact: false };
+    const observations = { speeds: [], decisions: [], contact: false, recap: false, loot: false, move: false, banner: false, impact: false };
     const see = () => {
       const copy = selector => document.querySelector(selector)?.textContent || '';
+      const label = copy('.observer-decision strong');
+      if (label && copy('.observer-decision span') && !observations.decisions.includes(label)) observations.decisions.push(label);
       const speed = Number(copy('.observer-pace').match(/×(\d+)/)?.[1]);
       if (speed && !observations.speeds.includes(speed)) observations.speeds.push(speed);
       observations.contact ||= /위험도 .*추정 전력.*아군.*적군/.test(copy('.observer-contact'));
@@ -200,6 +202,9 @@ export async function checkObserverDirector(browser, origin, open) {
   assert.deepEqual((await inspectObserver(page)).failures, []);
   await control.selectOption('32');
   await replay.waitFor({ timeout: 240000 });
+  observed.decisions = await page.evaluate(() => window.readDirectorCheck().decisions);
+  assert.ok(observed.decisions.length, 'No selected-team decision was rendered in the full replay');
+  assert.equal(await page.locator('.observer-decision').count(), 0);
   const match = await page.getByText(/원본과 사건 .*개·최종 상태·종료 판정이 모두 일치/).first().textContent();
   assert.ok(match);
   check();

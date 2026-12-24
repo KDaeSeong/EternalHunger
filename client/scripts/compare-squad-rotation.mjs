@@ -38,6 +38,11 @@ function summarize(filename) {
       assert.ok(team.member >= team.isolated && team.member >= team.postGrowth && team.postGrowth >= team.postGrowthAlone);
       assert.ok(team.escaped <= team.chases && team.opens <= team.encounters && team.focus <= team.strikes);
       assert.ok(team.isolatedDeaths <= team.deaths);
+      if (Object.hasOwn(team, 'dayOneMember')) {
+        assert.ok(team.dayOneMember >= team.dayOneAlone && team.member >= team.dayOneMember);
+        assert.ok(team.joint >= team.sameTarget);
+        assert.ok(team.casts >= team.cancelled && team.healStarts >= team.healStops);
+      }
       for (const total of [counts[style], counts.all]) {
         total.games++;
         total.wins += Number(id === winner);
@@ -67,6 +72,7 @@ assert.notEqual(before.summary.engine, after.summary.engine);
 for (const [key, row] of before.results) {
   const other = after.results.get(key);
   for (const field of ['seed', 'rotation', 'lineup', 'input']) assert.equal(row[field], other[field], key + ' ' + field);
+  assert.deepEqual(Object.keys(row.teams[0]).sort(), Object.keys(other.teams[0]).sort(), key + ' metric definitions');
   for (const team of row.teams) assert.equal(team.style, other.teams.find(t => t.id === team.id).style);
 }
 console.log(JSON.stringify({ pairs: before.results.size, before: before.summary, after: after.summary }));
