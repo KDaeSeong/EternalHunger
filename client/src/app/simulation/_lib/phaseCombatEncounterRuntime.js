@@ -131,6 +131,7 @@ function resolvePhaseCombatEncounter({
       currentActionSec,
       estimatePower,
       forbiddenIds,
+      isSoloMatch,
       newDeadIds,
       restrictedRatio,
       ruleset,

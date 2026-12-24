@@ -1,4 +1,5 @@
 import { buildErBehaviorModifier } from '../../../utils/erMeta';
+import { retreatThreshold } from './squadStrategyRuntime.js';
 import { normalizeErStats } from '../../../utils/erStats';
 import { getRegenValue, getShieldValue } from '../../../utils/statusLogic';
 import { getPerkAggressionBias } from './perkRuntime';
@@ -102,7 +103,7 @@ function shouldAvoidCombatByMovePower(me, opponent, context = {}) {
   const ratio = myPower / Math.max(1, myPower + opponentPower);
   const aggroBias = Math.max(0, getPerkAggressionBias(me));
   const er = buildErBehaviorModifier(me, battleSettings);
-  const minRatioBase = Number(ruleset?.ai?.fightAvoidMinRatio ?? 0.40);
+  const minRatioBase = retreatThreshold(me, Number(ruleset?.ai?.fightAvoidMinRatio ?? 0.40));
   const absDeltaBase = Number(ruleset?.ai?.fightAvoidAbsDelta ?? 10);
   const minRatio = Math.max(0.18, minRatioBase - aggroBias * 0.08 - Number(er?.aggressionBias || 0) * 0.18 - Number(er?.escapeBonus || 0) * 0.10);
   const absDelta = Math.max(0, absDeltaBase + aggroBias * 12 + Number(er?.chaseBonus || 0) * 18);

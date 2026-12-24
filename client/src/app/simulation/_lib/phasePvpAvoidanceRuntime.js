@@ -3,6 +3,7 @@ import {
   upsertRuntimeSurvivor,
 } from './simulationEngine';
 import { assessTeamCombat, pickTeamSafeZone } from './teamTacticsRuntime';
+import { retreatThreshold } from './squadStrategyRuntime.js';
 import { estimateMovePower } from './movePowerRuntime';
 import { getActorTeamId } from './teamRuntime';
 import { canMoveByStatus } from '../../../utils/statusLogic.js';
@@ -85,7 +86,9 @@ export function resolvePvpAvoidanceMove({
     return { moved: false, withdrawn: true, toZoneId: from, riftId: exit.riftId };
   }
   const depthMax = Math.max(1, Math.floor(Number(ruleset?.ai?.safeSearchDepth ?? 3)));
-  const assessment = assessTeamCombat(actor, roster, { estimatePower });
+  const assessment = assessTeamCombat(actor, roster, {
+    estimatePower, minRatio: retreatThreshold(actor, Number(ruleset?.ai?.fightAvoidMinRatio ?? 0.4)),
+  });
   const avoidZoneId = getRetreatAvoidZoneId(actor);
   const pick = pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds, {
     maxDepth: depthMax,

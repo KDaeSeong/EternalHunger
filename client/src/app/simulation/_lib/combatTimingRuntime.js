@@ -7,6 +7,7 @@ import { findCharacterSkillChoice } from './characterCastRuntime.js';
 import { simulationRandom } from '../../../utils/simulationRandom.js';
 import { getCombatSpaceId, shareCombatSpace, WORLD_COMBAT_SPACE } from '../../../utils/combatSpaceLogic.js';
 import { observeCombatParticipation } from './combatParticipationObservationRuntime.js';
+import { compareTeamTargets } from './squadFocusRuntime.js';
 import { canObserveActor, spatialDistance, getSpatialStats, planSpatialApproach, planSpatialPatrol, rememberSpatialContact,
   getForcedControlMotion, isInBasicAttackRange, SPATIAL_STEP_SEC } from './combatSpatialRuntime.js';
 
@@ -63,9 +64,10 @@ export function engageCombatParticipants(actor, target, roster, nowSec, { teamCo
       if (Number(row?.hp || 0) <= 0 || isDimensionRiftDefeated(row) || !shareCombatSpace(leader, row) || String(row.zoneId) !== String(leader.zoneId)
         || !areSameTeam(leader, row) || (!teamCombat && idOf(row) !== idOf(leader)) || isAiRecoveryLocked(row, nowSec)) continue;
       const zoneId = String(leader.zoneId); const enemyTeamId = getActorTeamId(enemy);
-      if (row._combatIntent?.zoneId !== zoneId || row._combatIntent?.enemyTeamId !== enemyTeamId) row._combatInitiative = simulationRandom();
-      const heldFocus = row._combatIntent?.zoneId === zoneId && row._combatIntent?.enemyTeamId === enemyTeamId
-        ? row._combatIntent.focusTargetId : '';
+      const sameFight = row._combatIntent?.zoneId === zoneId && row._combatIntent?.enemyTeamId === enemyTeamId
+        && String(row._combatIntent.combatSpaceId || WORLD_COMBAT_SPACE) === getCombatSpaceId(leader);
+      if (!sameFight) row._combatInitiative = simulationRandom();
+      const heldFocus = sameFight ? row._combatIntent.focusTargetId : '';
       row._combatIntent = { zoneId, combatSpaceId: getCombatSpaceId(leader), enemyTeamId, targetId: idOf(enemy), focusTargetId: heldFocus || '' };
     }
   }
@@ -166,7 +168,7 @@ export function findNextCombatAction(survivorMap, nowSec, newDeadIds = [], setti
     if (choice) consider({ actorId: idOf(actor), targetId: choice.targetId, atSec: choice.atSec, choice, actionType: 'skill_start' }, actor);
     const actionDelay = Math.max(statusReleaseDelay(actor, 'action_block'), statusReleaseDelay(actor, 'basic_block'));
     const candidates = opponents.map((target) => ({ target, delay: statusReleaseDelay(target, 'untargetable') }))
-      .sort((a, b) => a.delay - b.delay || Number(idOf(b.target) === actor._combatIntent.targetId) - Number(idOf(a.target) === actor._combatIntent.targetId));
+      .sort((a, b) => a.delay - b.delay || compareTeamTargets(a.target, b.target, intent.focusTargetId));
     const reachable = candidates.filter(({ target }) => spatialDistance(actor, target) <= getSpatialStats(actor).attackRange + 1e-6);
     if (!reachable.length) {
       const nearest = [...candidates].sort((a, b) => spatialDistance(actor, a.target) - spatialDistance(actor, b.target))[0].target;

@@ -22,7 +22,8 @@ import {
   upsertRuntimeSurvivor,
 } from './simulationEngine';
 import { collectRuntimeEffectResultTexts } from './runtimeStatus';
-import { pickTeamSafeZone } from './teamTacticsRuntime';
+import { assessTeamCombat, pickTeamSafeZone } from './teamTacticsRuntime';
+import { retreatThreshold } from './squadStrategyRuntime.js';
 import { commitRetreatCover } from './teamCombatRuntime';
 import { shareCombatSpace } from '../../../utils/combatSpaceLogic.js';
 import { getActorDimensionRiftId } from './dimensionRiftSpaceRuntime.js';
@@ -280,15 +281,33 @@ export function createPhaseCombatFleeRuntime({
     pChase += (chaseTacBonus && canUseTac(chaser) && (chaseTacTrig?.applyBonus ?? true)) ? chaseTacBonus : 0;
     pChase = Math.max(0, Math.min(0.95, pChase));
 
-    const willChase = canMoveByStatus(chaser) && simulationRandom() < pChase;
+    // Only the pursuer would cross this edge. Count allies already at the
+    // destination, never the whole group that stayed at the origin.
+    let pursuitHold = '';
+    if (!canMoveByStatus(chaser)) pursuitHold = 'status';
+    else if (chaser._pendingCharacterCast || chaser._wildlifeHunt) pursuitHold = 'committed';
+    else if (getRetreatAvoidZoneId(chaser) === String(flee.zoneId)) {
+      consumeRetreatAvoidDecision(chaser);
+      pursuitHold = 'retreat_cooldown';
+    } else if (ruleset?.pvp?.teamCombatEnabled !== false && !state.isSoloMatch) {
+      const arrival = assessTeamCombat(chaser, [...survivorMap.values()].filter(row => !newDeadIds.includes(row._id)), {
+        zoneId: flee.zoneId, estimatePower,
+        minRatio: retreatThreshold(chaser, Number(ruleset?.ai?.fightAvoidMinRatio ?? 0.4)),
+      });
+      if (arrival.enemyCount > arrival.allyCount && arrival.shouldAvoid) pursuitHold = 'team_outnumbered';
+    }
+    const willChase = !pursuitHold && simulationRandom() < pChase;
     if (willChase && chaseTacBonus && canUseTac(chaser) && (chaseTacTrig?.useOnCommit ?? true)) {
       applyTacUse(chaser, chaseTac);
       addLog(`🧭 [${chaser.name}] 전술 스킬(${chaseTac})로 추격 강화!`, 'combat-detail');
       emitRunEvent('skill', { who: String(chaser?._id || ''), whoName: chaser?.name, skill: String(chaseTac || ''), mode: 'chase_bonus', zoneId: String(chaser?.zoneId || curZone || '') }, atNow());
     }
     if (!willChase) {
-      applyAiRecoveryWindow(chaser, currentActionSec(), { reason: 'lost_track', opponentId: String(flee?._id || ''), recoverSec: 4, retargetZoneId: String(flee.zoneId || curZone), retargetTtl: 1 });
-      emitRunEvent('chase', { who: String(flee?._id || ''), whoName: flee?.name, chaserId: String(chaser?._id || ''), chaserName: chaser?.name, zoneId: String(flee.zoneId || curZone), outcome: 'escape_no_chase', escaped: true, caught: false, pEscape: Number(pEscape.toFixed(3)), pChase: Number(pChase.toFixed(3)), fleeHpRatio: Number(fleeHpRatio.toFixed(3)), chaseHpRatio: Number(chaseHpRatio.toFixed(3)) }, atNow());
+      if (pursuitHold !== 'committed') applyAiRecoveryWindow(chaser, currentActionSec(), {
+        reason: 'lost_track', opponentId: String(flee?._id || ''), recoverSec: 4,
+        retargetZoneId: pursuitHold ? '' : String(flee.zoneId || curZone), retargetTtl: 1,
+      });
+      emitRunEvent('chase', { who: String(flee?._id || ''), whoName: flee?.name, chaserId: String(chaser?._id || ''), chaserName: chaser?.name, zoneId: String(flee.zoneId || curZone), outcome: 'escape_no_chase', ...(pursuitHold ? { pursuitHold } : {}), escaped: true, caught: false, pEscape: Number(pEscape.toFixed(3)), pChase: Number(pChase.toFixed(3)), fleeHpRatio: Number(fleeHpRatio.toFixed(3)), chaseHpRatio: Number(chaseHpRatio.toFixed(3)) }, atNow());
       return { escaped: true, caught: false, dest: String(flee.zoneId || curZone), fleeId: String(flee._id), chaserId: String(chaser._id) };
     }
 

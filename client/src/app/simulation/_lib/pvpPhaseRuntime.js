@@ -1,5 +1,6 @@
 import { simulationRandom } from '../../../utils/simulationRandom.js';
 import { worldPhaseIndex } from './worldTime';
+import { squadTargetPool } from './squadFocusRuntime.js';
 
 function getForbiddenCount(forbiddenIds) {
   if (forbiddenIds instanceof Set) return forbiddenIds.size;
@@ -63,14 +64,16 @@ function buildPvpPhaseRuntime(opts = {}) {
   };
 }
 
-function pickPvpTarget(list, survivorMap, phaseIdxNow, rng = simulationRandom) {
+function pickPvpTarget(list, survivorMap, phaseIdxNow, rng = simulationRandom, actor = null) {
   if (!Array.isArray(list) || list.length === 0) return null;
-  const noisy = list.filter((target) => {
+  const choices = actor ? squadTargetPool(actor, list, survivorMap) : list;
+  if (!choices.length) return null;
+  const noisy = choices.filter((target) => {
     const runtimeTarget = survivorMap?.get?.(target?._id);
     return Number(runtimeTarget?._immediateDanger || 0) > 0
       && Number(runtimeTarget?._immediateDangerUntilPhaseIdx ?? -1) === phaseIdxNow;
   });
-  const pool = noisy.length ? noisy : list;
+  const pool = noisy.length ? noisy : choices;
   const picked = pool[Math.floor(rng() * pool.length)];
   return picked ? survivorMap?.get?.(picked._id) || null : null;
 }

@@ -6,6 +6,7 @@ import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic
 import { captureMovementObjective, isMovementObjectiveAvailable } from './movementObjectiveRuntime.js';
 import { chooseTeamResourceMove } from './teamResourceGoalRuntime.js';
 import { chooseTeamPurchaseMove } from './teamPurchaseGoalRuntime.js';
+import { getRetreatAvoidZoneId } from './retreatDecisionMemoryRuntime.js';
 
 const idOf = (actor) => String(actor?._id || actor?.id || '');
 const alive = (actor) => actor && Number(actor.hp || 0) > 0 && !isDimensionRiftDefeated(actor);
@@ -297,7 +298,8 @@ export function* buildTeamCoordinationSteps({
       // Keep the leader's order, but a rejected first destination must not
       // discard its safe alternatives or restore individual unsafe targets.
       const orderedZones = requiresSource && !teamResource && !teamPurchase
-        ? orderContestZones(leader, candidates, zoneId => assessTeamCombat(leader, roster, { zoneId, estimatePower }))
+        ? orderContestZones(leader, candidates, zoneId => recipeRoute(zoneId)?.assessment
+          ?? { enemyPower: Infinity, allyPower: 1 })
         : candidates;
       for (const candidate of orderedZones) {
         if (forbiddenIds.has(candidate)) { rejectedReason ||= 'forbidden_path'; continue; }
@@ -365,13 +367,20 @@ export function* buildTeamCoordinationSteps({
         continue;
       }
       // Recovery/forbidden-area escape are higher priorities at execution time.
-      const route = sharedRoutes?.get(actor) || pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds, {
+      let route = sharedRoutes?.get(actor) || pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds, {
         // A concrete spawned recipe source, like a rally, is a known destination.
         // Nearby retreat/wandering searches retain their configured depth.
         estimatePower, maxDepth: !grouped || teamResource || teamPurchase ? destinationDepth : maxDepth,
         targetZoneId: target, enemyFree: !grouped, travelParty: grouped ? members : [],
       });
       if (separated) {
+        // If no safe alternative exists, movement enforces the usual one-decision hold.
+        const avoid = getRetreatAvoidZoneId(actor);
+        if (avoid && route?.distance > 0 && route.nextStep === avoid) {
+          route = pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds, {
+            estimatePower, maxDepth: destinationDepth, targetZoneId: target, enemyFree: true, excludedZoneIds: [avoid],
+          }) || route;
+        }
         decision.stage = route ? (String(actor.zoneId) === rallyZone ? 'waiting' : 'joining') : 'path_blocked';
         decision.nextStep = route?.nextStep || '';
         decision.distance = route?.distance ?? null;

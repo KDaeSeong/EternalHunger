@@ -33,6 +33,7 @@ import {
 } from './pvpPhaseRuntime';
 import { resolvePvpAvoidanceMove } from './phasePvpAvoidanceRuntime';
 import { assessTeamCombat } from './teamTacticsRuntime';
+import { retreatThreshold } from './squadStrategyRuntime.js';
 import { findNextCombatAction, roundCombatTime } from './combatTimingRuntime.js';
 import { startCharacterCast, finishCharacterCast, reconcileCharacterCasts, findCharacterSkillChoice } from './characterCastRuntime.js';
 import { resolveRiftKnockbacks } from './riftDisplacementRuntime.js';
@@ -151,10 +152,10 @@ function* pvpActionSteps({
     const individual = shouldAvoidCombatByPvpPower(actor, opponent, pvpMatchupContext);
     if (isSoloMatch || suddenDeath) return individual;
     const info = assessTeamCombat(actor, [...survivorMap.values()], {
-      estimatePower, minRatio: Number(ruleset?.ai?.fightAvoidMinRatio ?? 0.4),
+      estimatePower, minRatio: retreatThreshold(actor, Number(ruleset?.ai?.fightAvoidMinRatio ?? 0.4)),
     });
     if (info.allyCount <= 1 && info.enemyCount <= 1) return individual;
-    return info.shouldAvoid ? { myP: info.allyPower, opP: info.enemyPower, ratio: info.powerRatio, ...info } : null;
+    return info.shouldAvoid ? { ...info, ...info.comparison } : null;
   };
 
   let todaysSurvivors = [];
@@ -512,7 +513,8 @@ function* pvpActionSteps({
         actor._immediateDangerUntilPhaseIdx = null;
       }
 
-      const pvpTarget = canDual ? pickPvpTarget(potentialTargets, survivorMap, phaseIdxNow) : null;
+      const squadActor = !isSoloMatch && ruleset?.pvp?.teamCombatEnabled !== false ? actor : null;
+      const pvpTarget = canDual ? pickPvpTarget(potentialTargets, survivorMap, phaseIdxNow, simulationRandom, squadActor) : null;
       const rand = simulationRandom();
 
       const midgameCombatWindow = !suddenDeath && Number(nextDay || 0) >= 2 && Number(nextDay || 0) <= 4;
@@ -600,7 +602,7 @@ function* pvpActionSteps({
           const delta = Number(avoidInfo.opP || 0) - Number(avoidInfo.myP || 0);
           const avoidChanceBase = Number(ruleset?.ai?.fightAvoidChance ?? 0.75);
           const avoidChance = Math.min(0.95, avoidChanceBase + Math.min(0.25, actorMs * 1.5));
-          const extremeRatio = Number(ruleset?.ai?.fightAvoidExtremeRatio ?? 0.30);
+          const extremeRatio = retreatThreshold(actor, Number(ruleset?.ai?.fightAvoidExtremeRatio ?? 0.30));
           const extremeDelta = Number(ruleset?.ai?.fightAvoidExtremeDelta ?? 25);
           const willAvoid = suddenDeath ? false : ((avoidInfo.ratio < extremeRatio || delta >= extremeDelta) ? true : (simulationRandom() < avoidChance));
 

@@ -2,6 +2,7 @@ import { canSeeActor, getSpatialStats, spatialDistance } from '../_lib/combatSpa
 import { estimateMovePower } from '../_lib/movePowerRuntime.js';
 import { isOpeningFarmPhase } from '../_lib/pvpPhaseRuntime.js';
 import { assessTeamCombat, getLocalTeamCombatants } from '../_lib/teamTacticsRuntime.js';
+import { retreatThreshold } from '../_lib/squadStrategyRuntime.js';
 import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic.js';
 import { getCombatSpaceId, shareCombatSpace, WORLD_COMBAT_SPACE } from '../../../utils/combatSpaceLogic.js';
 
@@ -44,7 +45,6 @@ export function finalContact(finalists, zoneEdges = [], day, phase) {
 // zone, the world outside a rift, or an opponent who is already incapacitated.
 export function observeContact({ living, survivors, day, phase, settings, ruleset, zoneName = String }) {
   if (!day || isOpeningFarmPhase(day, phase)) return null;
-  const minRatio = Number(ruleset?.ai?.fightAvoidMinRatio ?? 0.4);
   const battleSettings = { ...settings, battle: { ...ruleset?.battle, ...settings?.battle } };
   const estimatePower = actor => estimateMovePower(actor, { ruleset, battleSettings });
   const seen = new Set();
@@ -60,6 +60,7 @@ export function observeContact({ living, survivors, day, phase, settings, rulese
     const visible = closing || spotted || enemies.some(enemy => allies.some(ally => canSeeActor(enemy, ally)));
     const priority = imminent ? 3 : closing ? 2 : visible ? 1 : 0;
     if (focus && focus.priority > priority) continue;
+    const minRatio = retreatThreshold(member, Number(ruleset?.ai?.fightAvoidMinRatio ?? 0.4));
     const { allyPower, enemyPower, comparison, shouldAvoid } =
       assessTeamCombat(member, [...allies, ...enemies], { minRatio, estimatePower });
     const ratio = comparison.ratio;
