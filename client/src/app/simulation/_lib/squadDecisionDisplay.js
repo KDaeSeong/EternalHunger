@@ -15,6 +15,11 @@ export function squadDecisionLabel(event) {
 }
 
 export function squadMotionLabel(motion) {
+  if (motion?.reason === 'battle_line') {
+    if (motion.squadReason === 'front_cover') return '후열 앞에서 전열 정비';
+    if (motion.squadReason === 'rear_spacing') return '전열 뒤에서 사격 거리 확보';
+    if (motion.squadReason === 'support_spacing') return '지원 사거리를 유지하며 이동';
+  }
   if (motion?.reason === 'keep_distance') return '공격 후 거리 확보';
   if (motion?.reason === 'assist_position') return '치유 사거리로 접근';
   if (motion?.reason === 'approach') {

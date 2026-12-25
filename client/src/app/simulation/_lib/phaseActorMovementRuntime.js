@@ -24,10 +24,11 @@ import {
   resolveActorNextMoveZone,
 } from './actorMovementDecisionHelpers';
 import { getLumiaWalkEtaSec } from './lumiaMapGeometryRuntime';
-import { assessTeamCombat, pickTeamRetreatRoute, pickTeamSafeZone } from './teamTacticsRuntime';
+import { assessTeamCombat, getLocalTeamCombatants, pickTeamRetreatRoute, pickTeamSafeZone } from './teamTacticsRuntime';
 import { getActorTeamId } from './teamRuntime';
 import { refreshActorGrowthPlan, getActorGrowthCraftGoal } from './growthPlanRuntime';
 import { getGrowthSafeRoute } from './growthSafeRouteRuntime.js';
+import { followOpeningRoute } from './squadFormationRuntime.js';
 import { pickEndgameMove } from './suddenDeathRuntime';
 import { shareCombatSpace } from '../../../utils/combatSpaceLogic.js';
 import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic.js';
@@ -169,6 +170,18 @@ export function runActorMovementDecisionPhase({
   const recoveryPlan = recovering ? buildActorRecoveryPlan(updated, state.publicItems, {
     ...state, excludedZoneIds: retreatAvoidZoneId ? [retreatAvoidZoneId] : [],
   }) : null;
+  // 회복 물자가 없어서 동료와 함께 있으려는 대원에게만 동행 경로를 적용한다.
+  // 이미 떠났거나 새로 적이 들어온 경우에는 원래 회복 판단을 유지한다.
+  if (recoveryPlan?.mode === 'regroup' && recoveryPlan.nextStep === currentZone && teamMovementPlan?.followForRecovery
+    && !sameZoneOpponents.length && !isSoloMatch && ruleset?.pvp?.teamCombatEnabled !== false) {
+    const step = teamMovementPlan.nextStep;
+    const local = getLocalTeamCombatants(updated, phaseSurvivors);
+    if (step !== currentZone && neighbors.includes(step) && !forbiddenIds.has(step) && step !== retreatAvoidZoneId
+      && local.allies.some(row => String(row._id) === teamMovementPlan.leaderId)
+      && !getLocalTeamCombatants(updated, phaseSurvivors, step).enemies.length) {
+      recoveryPlan.nextStep = recoveryPlan.targetZoneId = step;
+    }
+  }
   const attemptedDecisionEvidence = !mustEscape && (fleeInterruptReason || recovering)
     ? captureCombatDecisionEvidence({ actor: updated, opponent: worstSameZoneOpponent, roster: phaseSurvivors,
       reason: fleeInterruptReason || 'recover', at: atNow(),
@@ -252,6 +265,13 @@ export function runActorMovementDecisionPhase({
       const safeRoute = getGrowthSafeRoute({ actor: updated, growthPlan, roster: phaseSurvivors,
         zoneGraph, forbiddenIds, fieldResources: nextSpawn?.fieldResources, estimatePower });
       if (safeRoute) Object.assign(growthPlan, safeRoute);
+    }
+    const openingRoute = state.teamRegroupDecision?.openingRoute;
+    if (growthActive && openingRoute && !isSoloMatch && !mustEscape && !sameZoneOpponents.length
+      && neighbors.includes(openingRoute.nextStep) && !forbiddenIds.has(openingRoute.nextStep)
+      && !forbiddenIds.has(openingRoute.targetZoneId) && openingRoute.nextStep !== retreatAvoidZoneId
+      && !getLocalTeamCombatants(updated, phaseSurvivors, openingRoute.nextStep).enemies.length) {
+      followOpeningRoute(growthPlan, openingRoute, currentZone, nextSpawn?.fieldResources);
     }
     // Send only the safe adjacent step to the ordinary movement resolver; a
     // final destination could otherwise be reached through an unsafe shortcut.

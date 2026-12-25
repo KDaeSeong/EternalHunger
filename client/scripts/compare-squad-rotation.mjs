@@ -1,10 +1,10 @@
-// node scripts/compare-squad-rotation.mjs before.jsonl after.jsonl [--extended]
+// node scripts/compare-squad-rotation.mjs before.jsonl after.jsonl [--extended|--formation]
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SQUAD_STRATEGIES } from '../src/app/simulation/_lib/squadStrategyRuntime.js';
 
 const styles = Object.keys(SQUAD_STRATEGIES);
-const seedCount = process.argv.includes('--extended') ? 16 : 8;
+const seedCount = process.argv.includes('--formation') ? 20 : process.argv.includes('--extended') ? 16 : 8;
 function summarize(filename) {
   const rows = readFileSync(filename, 'utf8').replace(/^\uFEFF/, '').trim().split(/\r?\n/).map(line => JSON.parse(line));
   assert.equal(rows.length, seedCount * styles.length);
@@ -41,6 +41,11 @@ function summarize(filename) {
       assert.ok(team.member >= team.isolated && team.member >= team.postGrowth && team.postGrowth >= team.postGrowthAlone);
       assert.ok(team.escaped <= team.chases && team.opens <= team.encounters && team.focus <= team.strikes);
       assert.ok(team.isolatedDeaths <= team.deaths);
+      if (seedCount === 20) {
+        assert.equal(team.joint, team.sameTarget + team.lostFocus);
+        assert.equal(team.split20, team.splitGrowth + team.splitSafety + team.splitTeam + team.splitOther + team.splitGoal);
+        assert.equal(team.healStops, team.healDeath + team.healVictim + team.healControl + team.healRangeStops + team.healExit + team.healOther);
+      }
       if (Object.hasOwn(team, 'lostAfterExit')) {
         assert.ok(team.lostAfterExit <= team.deaths && team.lostAfterExit <= team.retreatDeaths);
         assert.ok(team.lostAtExit + team.lostAtOrigin <= team.lostAfterExit);

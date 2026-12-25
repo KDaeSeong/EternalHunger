@@ -40,6 +40,23 @@ function chooseUltimateTiming(candidates) {
   }) || top;
 }
 
+// 표식에 닿는 동급의 일반 공격기가 있으면 짧은 기술로 별개의 적을 치지 않는다.
+// 효과·처치·연계·지정 조건을 포기하거나 발동, 행동 시간, 비용을 늘리지는 않는다.
+function keepFocusAcrossSkills(chosen, candidates, actor, settings) {
+  if (!chosen || candidates.length < 2 || chosen.decision.focusReason) return chosen;
+  const ordinary = ({ def, stage, decision }) => stage === 1 && def.slot !== 'r' && def.type === 'attack_skill'
+    && def.targetPriority === 'auto' && def.useCondition === 'auto' && !def.statusEffects?.length && !def.includesMovement
+    && !def.resourceGain && !def.radius && !def.shield?.some(Boolean) && !def.heal?.some(Boolean) && !hasSecondStagePayload(def)
+    && !decision.rescue && decision.reason !== 'killable' && decision.reason !== 'ally_control';
+  if (!ordinary(chosen)) return chosen;
+  return candidates.find(other => other.decision.focusReason === 'focus_fire' && ordinary(other)
+    && other.atSec === chosen.atSec && other.def.castDelaySec <= chosen.def.castDelaySec
+    && other.decision.timing.actionLockSec <= chosen.decision.timing.actionLockSec
+    && other.def.resourceCost <= chosen.def.resourceCost
+    && resolveCharacterSkillCooldownSec(actor, other.def, settings) <= resolveCharacterSkillCooldownSec(actor, chosen.def, settings)
+    && other.decision.expectedDamage >= chosen.decision.expectedDamage) || chosen;
+}
+
 export function findCharacterSkillChoice(actor, opponents, roster, nowSec, settings = {}) {
   if (!actor || actor._pendingCharacterCast || Number(actor.hp || 0) <= 0 || !areCharacterSkillsEnabled(settings)) return null;
   const state = normalizeSkillState(actor);
@@ -69,7 +86,7 @@ export function findCharacterSkillChoice(actor, opponents, roster, nowSec, setti
     }
     const defender = skillOpponents.find(isTargetableByStatus) || skillOpponents[0];
     if (!defender) continue;
-    if (squadControl === undefined && allies.length && def.type === 'attack_skill' && !defender._wildlifeKind) {
+    if (squadControl === undefined && settings.teamCombatEnabled !== false && allies.length && def.type === 'attack_skill' && !defender._wildlifeKind) {
       const local = allies.filter(ally => ally.hp > 0 && !isDimensionRiftDefeated(ally));
       const pending = local.filter(ally => {
         const cast = ally._pendingCharacterCast;
@@ -90,7 +107,8 @@ export function findCharacterSkillChoice(actor, opponents, roster, nowSec, setti
   candidates.sort((a, b) => a.atSec - b.atSec || Number(!!b.decision.rescue) - Number(!!a.decision.rescue)
     || castPriority(actor, b) - castPriority(actor, a)
     || ACTIVE_CHARACTER_SKILL_SLOTS.indexOf(a.def.slot) - ACTIVE_CHARACTER_SKILL_SLOTS.indexOf(b.def.slot));
-  return chooseUltimateTiming(candidates);
+  const chosen = chooseUltimateTiming(candidates);
+  return squadControl ? keepFocusAcrossSkills(chosen, candidates, actor, settings) : chosen;
 }
 
 function castEvent(kind, actor, cast, nowSec, actions, extra = {}) {

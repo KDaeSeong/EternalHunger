@@ -8,6 +8,7 @@ import { chooseTeamResourceMove } from './teamResourceGoalRuntime.js';
 import { chooseTeamPurchaseMove } from './teamPurchaseGoalRuntime.js';
 import { getRetreatAvoidZoneId, getRetreatExit } from './retreatDecisionMemoryRuntime.js';
 import { preferRetreatLanding, reviewRetreatDeparture } from './squadWithdrawalRuntime.js';
+import { alignOpeningRoutes } from './squadFormationRuntime.js';
 
 const idOf = (actor) => String(actor?._id || actor?.id || '');
 const alive = (actor) => actor && Number(actor.hp || 0) > 0 && !isDimensionRiftDefeated(actor);
@@ -230,22 +231,56 @@ function countRallyReachability(members, roster, zoneGraph, forbiddenIds, zones,
 // A ready escort must not leave B for A just as the last farmer goes A → B.
 // Only change an existing safe rally if every escort can reach the new step.
 function openingRendezvous({ members, farmer, roster, zoneGraph, forbiddenIds, getOpeningStep,
-  estimatePower, maxDepth, ruleset }) {
+  estimatePower, maxDepth, ruleset, fieldResources }) {
   const plan = farmer._growthPlan;
-  if (plan.stage !== 'opening' || !plan.targetId || plan.totalSlots !== plan.completedSlots + 1
-    || members.some(row => (row !== farmer && !row._growthPlan?.openingComplete)
-      || Number(row.hp) <= Math.max(0, Number(ruleset?.ai?.recoverHpBelow ?? 38))
-      || forbiddenIds.has(String(row.zoneId)))) return null;
   const from = String(farmer.zoneId);
+  const workers = members.filter(row => !row._growthPlan?.openingComplete);
+  if (plan.stage !== 'opening' || !plan.targetId
+    || members.some(row => Number(row.hp) <= Math.max(0, Number(ruleset?.ai?.recoverHpBelow ?? 38))
+      || forbiddenIds.has(String(row.zoneId)))) return null;
+  // 이미 모인 팀은 마지막 한 부위 이전에도 실제 채집 경로가 같으면 동행한다.
+  // 흩어진 팀의 집결지를 미리 바꾸는 것은 기존의 마지막 제작 단계로 한정한다.
+  const lastSlot = workers.length === 1 && plan.totalSlots === plan.completedSlots + 1;
+  const together = members.every(row => String(row.zoneId) === from);
+  if (!lastSlot && (!together || ruleset?.pvp?.teamCombatEnabled === false
+    || getCombatSpaceId(farmer) !== WORLD_COMBAT_SPACE)) return null;
   const step = getOpeningStep(farmer);
   if (!step?.nextStep || getLocalTeamCombatants(farmer, roster).enemies.length) return null;
-  const zone = String(step.nextStep);
-  if (zone === from || (step.pending && members.every(row => String(row.zoneId) === from))) return { zone: from };
+  let zone = String(step.nextStep);
+  if (!lastSlot && (zone === from || step.pending)) return null;
+  if (zone === from || (step.pending && together)) return { zone: from };
+  let changes;
+  if (workers.length > 1) {
+    const steps = new Set([zone]);
+    for (const actor of workers) {
+      if (actor === farmer) continue;
+      const work = actor._growthPlan;
+      if (work?.stage !== 'opening' || !work.targetId || work.blocked) return null;
+      const other = getOpeningStep(actor);
+      if (!other?.nextStep || other.pending || other.nextStep === from || other.nextStep !== work.nextStep) return null;
+      steps.add(other.nextStep);
+    }
+    if (steps.size > 1) {
+      if (zone !== plan.nextStep) return null;
+      const occupied = liveRoster(farmer, roster).filter(row => shareCombatSpace(farmer, row)
+        && !areSameTeam(farmer, row)).map(row => String(row.zoneId));
+      const joint = alignOpeningRoutes(workers, zoneGraph, forbiddenIds, occupied, fieldResources);
+      if (!joint) return null;
+      zone = joint.zone;
+      changes = joint.changes;
+    } else if (workers.length === members.length) return null;
+  }
   if (forbiddenIds.has(zone) || !(zoneGraph[from] || []).map(String).includes(zone)
     || getRetreatAvoidZoneId(farmer) === zone || getLocalTeamCombatants(farmer, roster, zone).enemies.length) return null;
   const routes = new Map();
+  if (!step.pending) routes.set(farmer, { nextStep: zone });
   for (const actor of members) {
     if (actor === farmer) continue;
+    if (!actor._growthPlan?.openingComplete) {
+      if (getRetreatAvoidZoneId(actor) === zone) return null;
+      routes.set(actor, { nextStep: zone });
+      continue;
+    }
     // Preserve a split escort on both ends of the link during paid travel.
     if (step.pending && String(actor.zoneId) !== zone && String(actor.zoneId) !== from) return null;
     const route = pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds, { estimatePower, maxDepth,
@@ -253,7 +288,7 @@ function openingRendezvous({ members, farmer, roster, zoneGraph, forbiddenIds, g
     if (!route) return null;
     routes.set(actor, route);
   }
-  return { zone, routes, waitingAt: step.pending ? from : '' };
+  return { zone, routes, changes, waitingAt: step.pending ? from : '' };
 }
 
 function hasOpeningStopWork(actor, spawnState) {
@@ -285,7 +320,7 @@ function sharedFieldNeeds(members, routes, recovering, recoverHpBelow) {
 // A leader can run out of destinations before the rest of the party. Keep
 // a live equipment step if one remains. Otherwise draw one ordinary roam
 // decision from legal adjacent edges instead of reviving personal targets.
-function sharedRoamingMove({ leader, members, roster, zoneGraph, forbiddenIds, estimatePower, chooseRoamStep }) {
+function sharedRoamingMove({ leader, members, roster, zoneGraph, forbiddenIds, estimatePower, chooseRoamStep, enemyFree = false }) {
   for (const member of members) {
     const plan = member._growthPlan;
     if (plan?.stage === 'late' && plan.targetId && !plan.blocked && plan.nextStep
@@ -295,7 +330,7 @@ function sharedRoamingMove({ leader, members, roster, zoneGraph, forbiddenIds, e
   }
   const from = String(leader.zoneId);
   const edges = collectTeamSafeRoutes(leader, roster, zoneGraph, forbiddenIds,
-    { estimatePower, travelParty: members, maxDepth: 1, allowStay: false }) || [];
+    { estimatePower, travelParty: members, maxDepth: 1, allowStay: false, enemyFree }) || [];
   const blocked = new Set(members.map(getRetreatAvoidZoneId).filter(Boolean));
   const legal = edges.filter(route => !blocked.has(route.nextStep));
   const quiet = legal.filter(route => !route.assessment.enemyCount);
@@ -394,8 +429,8 @@ export function* buildTeamCoordinationSteps({
     const leader = safeMembers.find((row) => String(row.zoneId) === rallyZone);
     const farmer = getOpeningStep && !rallySelection && !spawnState?.endgame
       && safeMembers.find(row => stillGrowing(row) && String(row.zoneId) === rallyZone);
-    const opening = farmer && openingRendezvous({ members, farmer, roster, zoneGraph, forbiddenIds,
-      getOpeningStep, estimatePower, maxDepth: destinationDepth, ruleset });
+    const opening = farmer && openingRendezvous({ members: ordered, farmer, roster, zoneGraph, forbiddenIds,
+      getOpeningStep, estimatePower, maxDepth: destinationDepth, ruleset, fieldResources: spawnState?.fieldResources });
     if (opening) rallyZone = opening.zone;
     const separated = members.some((row) => String(row.zoneId) !== rallyZone);
     const grouped = !members.some(stillGrowing) && members.every((row) => String(row.zoneId) === rallyZone);
@@ -442,11 +477,27 @@ export function* buildTeamCoordinationSteps({
       ? chooseTeamPurchaseMove({ members: ordered, publicItems, ruleset, mapObj, kiosks, day, phase,
         forbiddenIds, routeForZone: createTeamRecipeRouteQuery(leader, roster, zoneGraph, forbiddenIds,
           { estimatePower, maxDepth: destinationDepth, travelParty: members }) }) : null;
+    // 회복 수단이 없어 동료에게 합류하려는 경우에만 건강한 동료의 다음 한 칸을
+    // 공유한다. 실제 회복 작업과 교전, 각 대원의 이동 가능 시각은 우선한다.
+    const worldSquad = grouped && getRotationHold && ruleset?.pvp?.teamCombatEnabled !== false
+      && getCombatSpaceId(leader) === WORLD_COMBAT_SPACE;
+    const escort = worldSquad && getRecoveryStep && !healthy && !recovering && !spawnState?.endgame
+      && !getLocalTeamCombatants(leader, roster).enemies.length && !ordered.some(row => getRotationHold(row))
+      && ordered.find(row => Number(row.hp) > recoverHpBelow);
+    const guide = escort || leader;
     let proposed = coverContact ? { targets: [rallyZone], reason: '교전 중인 동료와 동행' }
       : recovering ? { targets: [recovering.step.nextStep], reason: '회복 중인 동료와 동행' }
-      : grouped && !rotationWaiting ? teamResource || teamPurchase || chooseLeaderMove(leader) : null;
-    if (canPlanRecipe && !proposed?.targets?.length && chooseRoamStep) {
-      proposed = sharedRoamingMove({ leader, members: ordered, roster, zoneGraph, forbiddenIds, estimatePower, chooseRoamStep });
+      : grouped && !rotationWaiting ? teamResource || teamPurchase || chooseLeaderMove(guide) : null;
+    if ((canPlanRecipe || escort) && !proposed?.targets?.length && chooseRoamStep) {
+      proposed = sharedRoamingMove({ leader: guide, members: ordered, roster, zoneGraph, forbiddenIds,
+        estimatePower, chooseRoamStep, enemyFree: !!escort });
+    }
+    // 최종 구역 예고 중에도 공동 목표가 비었다고 개인 목표를 되살리지 않는다.
+    // 실제 폐쇄에 따른 강제 이동은 각 대원의 이동 단계에서 별도로 처리한다.
+    const finalZone = spawnState?.endgame?.finalZoneId;
+    if (worldSquad && healthy && !proposed?.targets?.length && spawnState?.endgame?.stage === 'approach'
+      && finalZone && !forbiddenIds.has(finalZone) && !getLocalTeamCombatants(leader, roster).enemies.length) {
+      proposed = { targets: [finalZone], reason: '최종 안전구역 동행' };
     }
     let target = grouped && !rotationWaiting ? '' : rallyZone;
     let objective = null, sharedRoutes = null, sharedTargetBlocked = '', heldExit = '', retreatReview = null;
@@ -498,7 +549,7 @@ export function* buildTeamCoordinationSteps({
           if (!queriesByActor.has(actor)) queriesByActor.set(actor, new Map());
           const queries = queriesByActor.get(actor);
           if (!queries.has(depth)) queries.set(depth, createTeamRecipeRouteQuery(actor, roster,
-            zoneGraph, forbiddenIds, { estimatePower, maxDepth: depth, travelParty: members }));
+            zoneGraph, forbiddenIds, { estimatePower, maxDepth: depth, travelParty: members, enemyFree: !!escort }));
           const route = queries.get(depth)(candidate);
           if (!route) break;
           routes.set(actor, route);
@@ -513,7 +564,7 @@ export function* buildTeamCoordinationSteps({
         if (blocked) {
           for (const actor of members) {
             const detour = pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds, {
-              estimatePower, maxDepth: depth, targetZoneId: candidate, travelParty: members, blockedFirstSteps,
+              estimatePower, maxDepth: depth, targetZoneId: candidate, travelParty: members, blockedFirstSteps, enemyFree: !!escort,
             });
             if (!detour) { routes.clear(); break; }
             routes.set(actor, detour);
@@ -528,8 +579,10 @@ export function* buildTeamCoordinationSteps({
       }
     }
     if (!target) continue;
-    const fieldNeeds = sharedRoutes && checkReadiness && !coverContact
-      ? sharedFieldNeeds(ordered, sharedRoutes, recovering, recoverHpBelow) : null;
+    const fieldNeeds = opening?.routes && !opening.waitingAt
+      ? sharedFieldNeeds(ordered, opening.routes, null, recoverHpBelow)
+      : sharedRoutes && checkReadiness && !coverContact
+        ? sharedFieldNeeds(ordered, sharedRoutes, recovering, recoverHpBelow) : null;
     // Sharing a region does not mean the squad has selected a common goal.
     // Keep the active farmer and its ready companions' real wait distinct.
     const growthWaitingFor = (!separated || opening?.waitingAt) && !grouped ? ordered.filter(stillGrowing).map(row => ({
@@ -552,6 +605,7 @@ export function* buildTeamCoordinationSteps({
       // the observer must be told why this actor is not following a rally yet.
       if (stillGrowing(actor)) {
         decision.stage = 'growing';
+        if (opening?.changes?.has(actor)) decision.openingRoute = opening.changes.get(actor);
         regroupDecisions.set(idOf(actor), decision);
         continue;
       }
@@ -599,7 +653,8 @@ export function* buildTeamCoordinationSteps({
       if (!route) continue;
       const demand = fieldNeeds?.get(route.nextStep);
       plans.set(idOf(actor), {
-        mode: grouped ? 'team_rotate' : 'team_regroup', leaderId: idOf(leader),
+        mode: grouped ? 'team_rotate' : 'team_regroup', leaderId: idOf(opening?.routes ? farmer : guide),
+        ...(escort && Number(actor.hp) <= recoverHpBelow ? { followForRecovery: true } : {}),
         targetZoneId: String(target), nextStep: route.nextStep, memberCount: members.length,
         ...(demand?.size && !actor._growthPlan?.targetId && Number(actor.hp) > recoverHpBelow
           ? { deferredFieldItemIds: [...demand] } : {}),

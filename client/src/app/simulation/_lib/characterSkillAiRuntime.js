@@ -6,7 +6,7 @@ import { alliedControlAtImpact, getCharacterStatusSkillValue } from './character
 import { getUniqueResourceSnapshot, normalizeSkillResourceAmount } from './uniqueResourceRuntime.js';
 import { isStatusSupportSkill } from '../../../utils/characterStatusSkillDefinition.js';
 import { areSameTeam } from './teamRuntime.js';
-import { activeFocusId, matchesLocalFight, pendingSkillFocus, shareFinishingBlows } from './squadFocusRuntime.js';
+import { activeFocusId, matchesLocalFight, pendingSkillFocus, sharedTargetId, shareFinishingBlows } from './squadFocusRuntime.js';
 import { anticipateAllyHit, pendingSupportAid, selectAllyInterception, supportUtilityAmounts } from './squadSupportRuntime.js';
 import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic.js';
 
@@ -263,7 +263,7 @@ function selectSupportTarget({
     || utilityIsWorthUsing(entry.target, def, idx, attacker, entry.healValue)));
   return {
     scored: supportCandidates,
-    best: useful[0] || null,
+    best: useful.find(entry => !entry.lateAid) || useful[0] || null,
   };
 }
 
@@ -276,14 +276,17 @@ function isBasicAttackEnhanceSkill(def) {
 // control combination, extra splash hits or an explicit instruction for a mark.
 function selectFocusedSkill(attacker, def, scored, opts, minDamage, minSplash) {
   if (def.type !== 'attack_skill' || def.targetPriority !== 'auto' || def.useCondition !== 'auto') return null;
+  const viable = row => row.expectedDamage > 0 && row.expectedDamage >= minDamage && row.clusterCount >= minSplash
+    && !getDamageBlockReason(attacker, row.target);
   const active = activeFocusId(attacker, opts.atSec ?? opts.nowSec ?? 0);
-  const mark = active || pendingSkillFocus(attacker, scored, def, opts.squadControl);
+  const held = active && scored.some(row => actorId(row.target) === active);
+  const mark = held ? active : pendingSkillFocus(attacker, scored, def, opts.squadControl)
+    || (opts.squadControl && scored.length > 1 && !def.includesMovement && !scored[0].killable
+      && sharedTargetId(attacker, scored.filter(viable).map(row => row.target), opts.visionRoster, opts.nowSec, opts.atSec));
   if (!mark) return null;
   const marked = scored.find(row => actorId(row.target) === mark);
   if (!marked || !matchesLocalFight(attacker, marked.target)) return null;
-  const viable = row => row.expectedDamage > 0 && row.expectedDamage >= minDamage && row.clusterCount >= minSplash
-    && !getDamageBlockReason(attacker, row.target);
-  const chosen = (row, focusReason) => active ? { ...row, focusReason, previousFocusId: mark } : row;
+  const chosen = (row, focusReason) => held ? { ...row, focusReason, previousFocusId: mark } : row;
   if (getDamageBlockReason(attacker, marked.target)) {
     const open = scored.find(viable);
     return open ? chosen(open, 'protected_switch') : null;

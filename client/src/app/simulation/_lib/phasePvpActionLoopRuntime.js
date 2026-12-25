@@ -153,6 +153,8 @@ function* pvpActionSteps({
   const newDeadIds = [];
   const estimatePower = (actor) => estimatePvpPower(actor, pvpMatchupContext);
   const useSquadDecisions = !isSoloMatch && !suddenDeath && ruleset?.pvp?.teamCombatEnabled !== false;
+  const combatSettings = isSoloMatch || ruleset?.pvp?.teamCombatEnabled === false
+    ? { ...battleSettings, teamCombatEnabled: false } : battleSettings;
   const usesAssaultEntry = actor => useSquadDecisions && squadStrategy(actor) === 'attack';
   const shouldAvoidCombatByPower = (actor, opponent, contact = null) => {
     if (!contact && usesAssaultEntry(actor)) contact = getAssaultContact(actor, [...survivorMap.values()], newDeadIds);
@@ -395,7 +397,7 @@ function* pvpActionSteps({
           consCfg, newDeadIds, forbiddenIds, assistOwners, tryUseConsumable,
         });
       }
-      const nextPvpCombat = findNextCombatAction(survivorMap, currentActionSec(), newDeadIds, battleSettings, assistOwners, observeCombatRuntime);
+      const nextPvpCombat = findNextCombatAction(survivorMap, currentActionSec(), newDeadIds, combatSettings, assistOwners, observeCombatRuntime);
       if (typeof observeCombatRuntime === 'function') observeCombatParticipation(observeCombatRuntime, {
         stage: 'schedule', nowSec: currentActionSec(), roster: [...survivorMap.values()],
         newDeadIds, wildlifeAssistIds: assistOwners, scheduled: nextPvpCombat });
@@ -474,7 +476,7 @@ function* pvpActionSteps({
           if (prepared && target) runEncounter(actor, target, 'skill_release', prepared);
         } else if (actor && nextCombat.actionType === 'skill_start') {
           const roster = [...survivorMap.values()];
-          const choice = findCharacterSkillChoice(actor, getCombatIntentOpponents(actor, roster, currentActionSec()), roster, currentActionSec(), battleSettings);
+          const choice = findCharacterSkillChoice(actor, getCombatIntentOpponents(actor, roster, currentActionSec()), roster, currentActionSec(), combatSettings);
           startCharacterCast(actor, choice, currentActionSec(), battleSettings, castActions);
         } else if (actor && target) runEncounter(actor, target, 'basic');
         else observeSelectedBasicGate('pair_missing', nextCombat);

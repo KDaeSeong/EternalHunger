@@ -21,6 +21,8 @@ function pickFromAllCrates(mapObj, publicItems) {
       if (!it?._id) continue;
       if (isItemExcludedFromFieldFarming(it)) continue;
       if (String(it?.type || '') !== '재료') continue;
+      // An authored recipe alone must not register its result as a wildlife drop.
+      if (it.localItemProfile === true && it.recipe?.ingredients?.length) continue;
       const tier = Number(it?.tier || 1);
       if (tier > 2) continue;
       if (classifySpecialByName(it?.name)) continue;

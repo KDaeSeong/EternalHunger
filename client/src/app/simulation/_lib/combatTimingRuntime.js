@@ -7,7 +7,7 @@ import { findCharacterSkillChoice, getCharacterCastInvalidReason } from './chara
 import { simulationRandom } from '../../../utils/simulationRandom.js';
 import { getCombatSpaceId, shareCombatSpace, WORLD_COMBAT_SPACE } from '../../../utils/combatSpaceLogic.js';
 import { observeCombatParticipation } from './combatParticipationObservationRuntime.js';
-import { activeFocusId, chooseBasicFocus, compareTeamTargets, FOCUS_DURATION_SEC, imminentBasicFocus, setTeamFocus } from './squadFocusRuntime.js';
+import { activeFocusId, chooseBasicFocus, compareTeamTargets, FOCUS_DURATION_SEC, imminentBasicFocus, setTeamFocus, sharedTargetId } from './squadFocusRuntime.js';
 import { chooseSquadApproach, keepPendingHealInRange, planSquadAssist, planSquadSpacing, steerSquadPursuit } from './squadPositioningRuntime.js';
 import { canObserveActor, spatialDistance, getSpatialStats, planSpatialApproach, planSpatialPatrol, rememberSpatialContact,
   getForcedControlMotion, isInBasicAttackRange, SPATIAL_STEP_SEC } from './combatSpatialRuntime.js';
@@ -200,8 +200,10 @@ export function findNextCombatAction(survivorMap, nowSec, newDeadIds = [], setti
     let target = reachable[0].target;
     if (reachable.length > 1) {
       const available = reachable.filter(row => row.delay === delay).map(row => row.target);
-      const preferred = mark ? '' : imminentBasicFocus(actor, available, roster, atSec,
-        (source, cast) => !getCharacterCastInvalidReason(source, cast, roster, settings));
+      const held = mark && available.some(row => idOf(row) === mark);
+      const preferred = held || settings.teamCombatEnabled === false ? '' : imminentBasicFocus(actor, available, roster, atSec,
+        (source, cast) => !getCharacterCastInvalidReason(source, cast, roster, settings))
+        || sharedTargetId(actor, available, roster, nowSec, atSec);
       target = chooseBasicFocus(actor, available, mark, intent.targetId, preferred).target;
     }
     rememberSpatialContact(actor, target, nowSec, roster);
@@ -211,7 +213,7 @@ export function findNextCombatAction(survivorMap, nowSec, newDeadIds = [], setti
     if (assist) consider(assist, actor);
     else {
       actor._spatialMotion = null;
-      if (atSec > nowSec && (!choice || choice.atSec > atSec)) consider(planSquadSpacing(actor, target, roster, stats, nowSec), actor);
+      if (atSec > nowSec && (!choice || choice.atSec > atSec)) consider(planSquadSpacing(actor, target, roster, stats, nowSec, settings), actor);
     }
     record?.('basic_in_range', opponents);
   }

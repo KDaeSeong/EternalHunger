@@ -3,11 +3,14 @@ import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic
 import { canBasicAttackByStatus, getDamageBlockReason, getForcedControlEffect, getShieldValue, isTargetableByStatus } from '../../../utils/statusLogic.js';
 import { areSameTeam, getActorTeamId } from './teamRuntime.js';
 import { squadStrategy } from './squadStrategyRuntime.js';
+import { isAiRecoveryLocked } from './survivorLifecycleRuntime.js';
 import { calculateCombatDamage } from './combatDamageRuntime.js';
 import { canObserveActor, isInBasicAttackRange, SPATIAL_STEP_SEC } from './combatSpatialRuntime.js';
 
 const idOf = row => String(row?._id || row?.id || '');
 export const FOCUS_DURATION_SEC = 3;
+// 동료가 이미 비용을 낸 공격이 두 번의 이동 판단 안에 적중할 때만 선행 공격을 맞춘다.
+const PENDING_HIT_WINDOW_SEC = 2 * SPATIAL_STEP_SEC;
 
 export function activeFocusId(member, nowSec) {
   const intent = member?._combatIntent;
@@ -38,6 +41,43 @@ export function matchesLocalFight(member, target) {
     && getActorTeamId(target) === intent.enemyTeamId;
 }
 
+// 표식이 없거나 개인 사거리 밖에 있을 때 후보 중 누가 다음 이동 판단 전까지 협공을 받을 수 있는지 비교한다.
+// 이미 합법적인 공격 후보만 받아 같은 적 팀 안에서 고른다. 동료의 행동이나 표식을 예약하지 않는다.
+export function sharedTargetId(actor, targets, roster, nowSec, atSec, discovery = false) {
+  if (targets.length < 2 || atSec > nowSec + SPATIAL_STEP_SEC || !Number.isFinite(nowSec)
+    || getForcedControlEffect(actor) || isAiRecoveryLocked(actor, nowSec)) return '';
+  const first = targets[0];
+  if (!targets.every(row => areSameTeam(first, row)) || (!discovery && !matchesLocalFight(actor, first))) return '';
+  const deadline = nowSec + SPATIAL_STEP_SEC;
+  const allies = roster.filter(member => idOf(member) !== idOf(actor) && areSameTeam(actor, member)
+    && member.hp > 0 && !member._wildlifeHunt && !member._pendingCharacterCast && !isDimensionRiftDefeated(member)
+    && shareCombatSpace(actor, member) && String(actor.zoneId) === String(member.zoneId)
+    && (discovery && !member._combatIntent || matchesLocalFight(member, first))
+    && !isAiRecoveryLocked(member, nowSec) && !getForcedControlEffect(member) && canBasicAttackByStatus(member)
+    && Math.max(Number(member._actionReadyAtSec || 0), Number(member._basicAttackReadyAtSec || 0)) <= deadline);
+  if (!allies.length) return '';
+  let most = 0, least = Infinity, best;
+  for (const target of targets) {
+    let count = 0;
+    for (const member of allies) {
+      if (!isInBasicAttackRange(member, target, roster) || getDamageBlockReason(member, target, { type: 'basic' })) continue;
+      const held = activeFocusId(member, nowSec);
+      if (held && held !== idOf(target)) {
+        const other = roster.find(row => idOf(row) === held);
+        if (matchesLocalFight(member, other) && isInBasicAttackRange(member, other, roster)
+          && !getDamageBlockReason(member, other, { type: 'basic' })) continue;
+      }
+      if (calculateCombatDamage(member, target, { critical: false }).damage > 0) count++;
+    }
+    least = Math.min(least, count);
+    if (count > most || (count === most && best && compareTeamTargets(target, best) < 0)) {
+      most = count;
+      best = target;
+    }
+  }
+  return most > least ? idOf(best) : '';
+}
+
 // 주 대상에게 실제 피해가 들어간 공격 기술만 공유한다. 다른 교전이나 광역 피해로 표식을 덮지 않는다.
 export function shareSkillFocus(actor, target, cast, survivorMap, newDeadIds, nowSec) {
   if (!actor || !target || cast?.def?.type !== 'attack_skill' || cast.decision?.supportTarget || getForcedControlEffect(actor)
@@ -65,12 +105,12 @@ function sharesLiveAttack(actor, ally, target) {
     && !getDamageBlockReason(ally, target, { type: cast.def.damageType || 'skill' });
 }
 
-// 평타가 먼저 나갈 때 다음 이동 판단 전 발동할 동료의 공격을 참고한다. 실제 표식은 적중 후에만 쓴다.
+// 평타가 먼저 나갈 때 이미 시전 중인 동료의 공격을 참고한다. 실제 표식은 적중 후에만 쓴다.
 export function imminentBasicFocus(actor, targets, roster, atSec, validCast) {
   let first;
   for (const ally of roster) {
     const cast = ally._pendingCharacterCast;
-    if (cast?.def?.type !== 'attack_skill' || !(cast.releaseAtSec > atSec && cast.releaseAtSec <= atSec + SPATIAL_STEP_SEC)
+    if (cast?.def?.type !== 'attack_skill' || !(cast.releaseAtSec > atSec && cast.releaseAtSec <= atSec + PENDING_HIT_WINDOW_SEC)
       || !areSameTeam(actor, ally) || !validCast(ally, cast)) continue;
     const target = targets.find(row => idOf(row) === cast.targetId);
     if (!sharesLiveAttack(actor, ally, target) || cast.decision.expectedDamage >= Number(target.hp) + getShieldValue(target)) continue;
@@ -87,7 +127,7 @@ export function pendingSkillFocus(attacker, scored, def, context) {
   let first;
   for (const ally of context.pending) {
     const cast = ally._pendingCharacterCast;
-    if (cast.releaseAtSec > impact || !(cast.decision?.expectedDamage > 0)) continue;
+    if (cast.releaseAtSec > impact + PENDING_HIT_WINDOW_SEC || !(cast.decision?.expectedDamage > 0)) continue;
     const target = scored.find(row => idOf(row.target) === cast.targetId)?.target;
     if (!sharesLiveAttack(attacker, ally, target) || cast.decision.expectedDamage >= Number(target.hp) + getShieldValue(target)) continue;
     if (!first || cast.releaseAtSec < first.releaseAtSec
@@ -173,6 +213,15 @@ export function squadTargetPool(actor, candidates, survivorMap, nowSec = 0) {
     if (intent.focusTargetId && intent.focusTargetId === intent.targetId && !mark) continue;
     const contact = visible.get(String(intent.targetId || ''));
     if (!support && matchesLocalFight(member, contact)) support = contact;
+  }
+  if (pool.every(row => areSameTeam(pool[0], row)) && canBasicAttackByStatus(actor)
+    && !pool.some(row => Number(row._immediateDanger || 0) > 0)) {
+    const roster = [...survivorMap.values()];
+    const reachable = pool.filter(row => isInBasicAttackRange(actor, row, roster)
+      && !getDamageBlockReason(actor, row, { type: 'basic' }));
+    const preferred = sharedTargetId(actor, reachable, roster, nowSec,
+      Math.max(nowSec, Number(actor._actionReadyAtSec || 0), Number(actor._basicAttackReadyAtSec || 0)), true);
+    if (preferred) return [chooseBasicFocus(actor, reachable, '', '', preferred).target];
   }
   if (support) return supportTarget(support);
   const style = squadStrategy(actor);

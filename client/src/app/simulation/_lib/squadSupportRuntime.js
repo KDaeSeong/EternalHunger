@@ -6,7 +6,7 @@ import { areSameTeam } from './teamRuntime.js';
 import { canObserveActor, isInBasicAttackRange } from './combatSpatialRuntime.js';
 import { calculateCombatDamage, getCombatStats } from './combatDamageRuntime.js';
 import { levelValue } from './characterSkillDefinitionRuntime.js';
-import { activeFocusId, chooseBasicFocus, imminentBasicFocus, matchesLocalFight } from './squadFocusRuntime.js';
+import { activeFocusId, chooseBasicFocus, imminentBasicFocus, matchesLocalFight, sharedTargetId } from './squadFocusRuntime.js';
 import { isAiRecoveryLocked } from './survivorLifecycleRuntime.js';
 import { alliedControlAtImpact, getCharacterStatusSkillValue } from './characterStatusSkillRuntime.js';
 
@@ -64,8 +64,13 @@ function observedHit(observer, source, target, opts) {
   if (!forced) {
     const candidates = roster.filter(row => matchesLocalFight(source, row) && isInBasicAttackRange(source, row, roster));
     const mark = activeFocusId(source, atSec);
-    const preferred = mark || candidates.length < 2 ? '' : imminentBasicFocus(source, candidates, roster, atSec,
-      (ally, allyCast) => canObserveActor(observer, ally, roster) && opts.validCast(ally, allyCast));
+    const held = mark && candidates.some(row => idOf(row) === mark);
+    // 구조자가 보지 못한 적의 대기 상태나 준비 중인 공격을 추측에 사용하지 않는다.
+    const preferred = held || candidates.length < 2 || opts.settings?.teamCombatEnabled === false ? ''
+      : imminentBasicFocus(source, candidates, roster, atSec,
+        (ally, allyCast) => canObserveActor(observer, ally, roster) && opts.validCast(ally, allyCast))
+        || sharedTargetId(source, candidates, roster.filter(row => areSameTeam(observer, row)
+          || canObserveActor(observer, row, roster)), nowSec, atSec);
     const chosen = chooseBasicFocus(source, candidates, mark, source._combatIntent.targetId, preferred);
     if (chosen?.target !== target) return null;
   }
@@ -121,8 +126,12 @@ function predictDamage(target, hp, hits, aid, nowSec, until = Infinity) {
 
 export function anticipateAllyHit(actor, target, def, idx, hp, opts) {
   const heal = def.type === 'heal_skill';
+  const self = idOf(actor) === idOf(target);
   if (!opts.validCast || (!heal && def.type !== 'shield_skill') || def.useCondition !== 'auto' || def.targetPriority !== 'auto'
-    || idOf(actor) === idOf(target) || (heal && hp.hp >= hp.maxHp) || !shareCombatSpace(actor, target)) return null;
+    || (self && (!heal || def.supportTargetScope !== 'team' || opts.settings?.teamCombatEnabled === false
+      || !opts.visionRoster.some(row => idOf(row) !== idOf(actor) && row.hp > 0 && !isDimensionRiftDefeated(row)
+        && row.zoneId === actor.zoneId && shareCombatSpace(actor, row) && areSameTeam(actor, row))))
+    || (heal && hp.hp >= hp.maxHp) || !shareCombatSpace(actor, target)) return null;
   const atSec = Math.round((opts.atSec + def.castDelaySec) * 1e6) / 1e6;
   const { healAmount, shieldValue } = expectedSupport(actor, target, def, idx);
   const shieldOnly = !heal && !healAmount && !def.statusEffects?.length && !def.resourceGain;
@@ -137,14 +146,19 @@ export function anticipateAllyHit(actor, target, def, idx, hp, opts) {
       return { skipShield: true };
     }
   }
-  if (!hits.some(hit => hit.atSec > atSec)) return null;
+  if (!hits.length) return null;
   const { fatal, first } = predictDamage(target, hp, hits, aid, opts.nowSec);
+  // 치유가 도착하기 전에 쓰러질 동료는 다른 유효한 부상자가 있을 때만 후순위로 보낸다.
+  // 동시 발동이나 단독 후보인 경우에는 원래의 시전 기회를 보존한다.
+  if (heal && !self && fatal && fatal.atSec < atSec && opts.atSec === opts.nowSec
+    && opts.settings?.teamCombatEnabled !== false) return { lateAid: true };
+  if (!hits.some(hit => hit.atSec > atSec)) return null;
   if (fatal) {
     const withSupport = [...aid, { atSec, healAmount, shieldValue, duration: def.durationSec || 2 }];
     if (fatal.atSec <= atSec || predictDamage(target, hp, hits, withSupport, opts.nowSec).fatal) return null;
   } else {
     const useful = Math.min(healAmount, hp.maxHp - first.before);
-    if (!heal || hits[0].atSec <= atSec || hp.ratio <= .75 || first.after > hp.maxHp * .75 || useful * 2 < healAmount) return null;
+    if (self || !heal || hits[0].atSec <= atSec || hp.ratio <= .75 || first.after > hp.maxHp * .75 || useful * 2 < healAmount) return null;
   }
   return { rescue: !!fatal, supportThreat: { ...(fatal || hits[0]), ...(heal ? { healAtSec: atSec } : { shieldAtSec: atSec }),
     hpBefore: hp.hp, shieldBefore: getShieldValue(target) } };

@@ -1,4 +1,4 @@
-// From client: node scripts/run-squad-comparison.mjs <old-client> <output-dir> [parallelism] [--extended] [--baseline-only]
+// From client: node scripts/run-squad-comparison.mjs <old-client> <output-dir> [parallelism] [--extended|--formation] [--baseline-only]
 // The baseline may be measured during development. Resume without --baseline-only after rebuilding the engine ID.
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 
 const [old, folder, workers = '2', ...options] = process.argv.slice(2);
-assert.ok(options.every(option => ['--extended', '--baseline-only'].includes(option)));
-const extended = options.includes('--extended');
+assert.ok(options.every(option => ['--extended', '--formation', '--baseline-only'].includes(option)));
+const formation = options.includes('--formation');
+const extended = formation || options.includes('--extended');
 const baselineOnly = options.includes('--baseline-only');
 assert.ok(old && folder && /^[1-8]$/.test(workers), 'Expected old-client, output-dir, and optional worker count (1-8)');
 const current = fileURLToPath(new URL('../', import.meta.url));
@@ -17,7 +18,7 @@ const kit = resolve(current, 'src/app/simulation/_lib/guestDefaultSkills.js');
 const scripts = ['rotation', 'tactics', 'skill-matches'];
 const sources = scripts.map(name => readFileSync(resolve(current, 'scripts/audit-squad-' + name + '.mjs'), 'utf8'));
 const tasks = [];
-for (let i = 0; i < (extended ? 80 : 40); i++) {
+for (let i = 0; i < (formation ? 100 : extended ? 80 : 40); i++) {
   const args = [Math.floor(i / 5), i % 5].map(String);
   tasks.push([0, args, 'base'], [0, args, 'next']);
 }
@@ -43,13 +44,14 @@ if (!baselineOnly) {
 }
 const scheduled = baselineOnly ? tasks.filter(task => task[2] === 'base') : tasks;
 mkdirSync(out, { recursive: true });
-const filename = (index, version) => resolve(out, (extended ? 'squad-cohesion-' : 'squad-play-') + scripts[index] + '-' + version + '.jsonl');
+const filename = (index, version) => resolve(out, (formation ? 'squad-formation-' : extended ? 'squad-cohesion-' : 'squad-play-') + scripts[index] + '-' + version + '.jsonl');
 const key = (index, args, version) => [index, version, ...args.slice(0, index === 1 ? 3 : 2)].join('/');
 const done = new Map();
 function remember(index, version, row) {
   const args = [[row.index, row.rotation], [row.team, row.style, row.seed], [row.style]][index];
   const id = key(index, args, version);
   if (index === 0) assert.ok(row.teams.every(t => Number.isInteger(t.lostAfterExit) && Number.isInteger(t.afterBattleUses)), 'Outdated measurements ' + id);
+  if (index === 0 && formation) assert.ok(row.teams.every(t => Number.isInteger(t.splitGrowth) && Number.isInteger(t.lostFocus)), 'Missing formation measurements ' + id);
   assert.equal(row.engine, versions[version], id);
   assert.ok(!done.has(id), 'Duplicate result ' + id);
   assert.ok(/^team:[1-8]$/.test(row.winner) && (row.end ?? row.seconds) > 0 && (row.count ?? row.eventCount) > 0, id);
@@ -86,6 +88,8 @@ function run(index, args, version) {
     const env = { ...process.env, NODE_NO_WARNINGS: '1' };
     delete env.EH_SQUAD_GUEST_SKILLS;
     env.EH_SQUAD_EXTENDED = extended ? '1' : '0';
+    env.EH_SQUAD_FORMATION = formation ? '1' : '0';
+    env.EH_SQUAD_FORMATION_URL = new URL('./lib/squad-formation-metrics.mjs', import.meta.url).href;
     env.EH_SQUAD_METRICS_URL = new URL('./lib/squad-disengagement-metrics.mjs', import.meta.url).href;
     if (version === 'base' && injectKit) env.EH_SQUAD_GUEST_SKILLS = kit;
     const child = spawn(process.execPath, ['--input-type=module', '-', ...args], {

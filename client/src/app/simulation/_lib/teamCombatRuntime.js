@@ -7,7 +7,7 @@ import { isBasicAttackReady } from './combatTimingRuntime.js';
 import { canObserveActor, isInBasicAttackRange } from './combatSpatialRuntime.js';
 import { shareCombatSpace, getCombatSpaceId } from '../../../utils/combatSpaceLogic.js';
 import { observeCombatParticipation } from './combatParticipationObservationRuntime.js';
-import { activeFocusId, chooseBasicFocus, matchesLocalFight, setTeamFocus } from './squadFocusRuntime.js';
+import { activeFocusId, chooseBasicFocus, matchesLocalFight, setTeamFocus, sharedTargetId } from './squadFocusRuntime.js';
 
 const idOf = (actor) => String(actor?._id || actor?.id || '');
 
@@ -21,11 +21,12 @@ export function canJoinTeamCombat(actor, { nowSec = 0, zoneId = '', newDeadIds =
     && Number(actor._actionReadyAtSec || 0) <= nowSec && isBasicAttackReady(actor, nowSec);
 }
 
-function chooseTeamStrike(actor, targets, mark, preferredId, roster) {
+function chooseTeamStrike(actor, targets, mark, preferredId, roster, nowSec) {
   const candidates = targets.filter((target) => Number(target?.hp || 0) > 0 && !areSameTeam(actor, target)
     && String(target.zoneId) === String(actor.zoneId) && canBasicAttackByStatus(actor, target)
     && isTargetableByStatus(target) && isInBasicAttackRange(actor, target, roster));
-  return chooseBasicFocus(actor, candidates, mark, actor._combatIntent?.targetId, preferredId);
+  const preferred = preferredId || sharedTargetId(actor, candidates, roster, nowSec, nowSec);
+  return chooseBasicFocus(actor, candidates, mark, actor._combatIntent?.targetId, preferred);
 }
 
 export function pickTeamFocusTarget(actor, targets, preferredId = '', roster = [actor]) {
@@ -123,7 +124,7 @@ export function runTeamCombatRound({ actor, target, survivorMap, newDeadIds = []
     const previous = !forced && focus[turn.side] && opponents.find(row => idOf(row) === focus[turn.side]);
     const mark = previous && Number(previous.hp) > 0 && String(previous.zoneId) === zoneId
       && isTargetableByStatus(previous) && canObserveActor(striker, previous, roster) ? idOf(previous) : '';
-    const selection = chooseTeamStrike(striker, opponents, mark, preferred, roster);
+    const selection = chooseTeamStrike(striker, opponents, mark, preferred, roster, nowSec);
     const victim = selection?.target;
     if (!victim) {
       observeResolution(turn.id, '', 'no_valid_target');

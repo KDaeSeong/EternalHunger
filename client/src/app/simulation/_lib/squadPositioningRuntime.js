@@ -5,6 +5,7 @@ import { canApproachForHeal } from './characterSkillAiRuntime.js';
 import { getCharacterCastInvalidReason } from './characterCastRuntime.js';
 import { supportUtilityAmounts } from './squadSupportRuntime.js';
 import { canPaySkillResource } from './uniqueResourceRuntime.js';
+import { planSquadBattleLine, visibleThreats } from './squadBattleLinesRuntime.js';
 import { getCombatSpaceId, WORLD_COMBAT_SPACE } from '../../../utils/combatSpaceLogic.js';
 import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic.js';
 import { canObserveActor, getSpatialMoveDelay, getSpatialPosition, getSpatialSkillRange, getSpatialStats,
@@ -49,18 +50,6 @@ const distanceAt = (point, row) => {
   const to = getSpatialPosition(row);
   return Math.hypot(point.x - to.x, point.y - to.y);
 };
-
-function visibleThreats(actor, roster) {
-  const threats = [];
-  for (const row of roster) {
-    if (row.hp <= 0 || areSameTeam(actor, row) || isDimensionRiftDefeated(row)) continue;
-    const distance = spatialDistance(actor, row);
-    if (!Number.isFinite(distance) || !canObserveActor(actor, row, roster)) continue;
-    const reach = getSpatialStats(row).attackRange;
-    threats.push({ row, reach, distance, gap: distance - reach });
-  }
-  return threats;
-}
 
 // 시야에 있는 다른 팀의 공격 범위를 가로지르는 추격만 한 걸음 우회한다.
 // 표적과 마지막 목격 위치를 보존하고 정상 이동 시간 안에 가까워지는 경로만 쓴다.
@@ -176,7 +165,7 @@ export function keepPendingHealInRange(medic, roster, nowSec, settings) {
 // Only the first two movement ticks of an actual basic cooldown are usable.
 // Stop before the next shot, retain sight and reach, and let the normal
 // movement integrator enforce speed, crowd control and elapsed time.
-export function planSquadSpacing(actor, target, roster, stats, nowSec) {
+export function planSquadSpacing(actor, target, roster, stats, nowSec, settings) {
   const fired = actor._lastBasicAttackAtSec;
   if (!Number.isFinite(fired) || fired > nowSec || actor._basicAttackReadyAtSec <= nowSec
     || nowSec - fired >= 2 * SPATIAL_STEP_SEC || !canMoveByStatus(actor)
@@ -184,12 +173,12 @@ export function planSquadSpacing(actor, target, roster, stats, nowSec) {
   const span = Math.min(SPATIAL_STEP_SEC, actor._basicAttackReadyAtSec - nowSec, fired + 2 * SPATIAL_STEP_SEC - nowSec);
   if (!(span > 1e-6)) return null;
   const stride = stats.moveSpeed * span;
-  if (stats.attackRange <= 2) return null;
+  if (stats.attackRange <= 2) return planSquadBattleLine(actor, target, roster, stats, nowSec, span, settings);
   const from = getSpatialPosition(actor);
   const threats = visibleThreats(actor, roster);
   const danger = threats.filter(t => t.gap < stride && t.reach + .5 < stats.attackRange)
     .sort((a, b) => a.gap - b.gap || idOf(a.row).localeCompare(idOf(b.row)))[0];
-  if (!danger) return null;
+  if (!danger) return planSquadBattleLine(actor, target, roster, stats, nowSec, span, settings, threats);
   const away = Math.atan2(from.y - getSpatialPosition(danger.row).y, from.x - getSpatialPosition(danger.row).x);
   for (const angle of [away, away + Math.PI / 2, away - Math.PI / 2]) {
     const point = { x: from.x + stride * Math.cos(angle), y: from.y + stride * Math.sin(angle), reason: 'keep_distance' };

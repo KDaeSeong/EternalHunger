@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 const { createFieldResources, ensureFieldResources, getFieldResourceQty, collectFieldResourceLoot, summarizeFieldResources } = await import('../src/app/simulation/_lib/fieldResourceRuntime.js');
 const { cloneSpawnState, createInitialSpawnState } = await import('../src/app/simulation/_lib/spawnStateRuntime.js');
 const { rollFieldLoot } = await import('../src/app/simulation/_lib/fieldLootRuntime.js');
+const { pickFromAllCrates } = await import('../src/app/simulation/_lib/lootRuntime.js');
 const { runRouteFarmAction } = await import('../src/app/simulation/_lib/phaseRouteFarmRuntime.js');
 const { runFieldLootPhase } = await import('../src/app/simulation/_lib/phaseFieldLootRuntime.js');
 const { runFacilityGatherPhase } = await import('../src/app/simulation/_lib/phaseFacilityGatherRuntime.js');
@@ -32,6 +33,15 @@ const receive = (row) => (qty) => {
 const fixedRandom = Math.random;
 Math.random = () => 0;
 try {
+  check('wildlife fallback skips local recipe results but respects explicit drops and ordinary materials', () => {
+    const crafted = { ...raw, _id: 'crafted', localItemProfile: true, recipe: target.recipe };
+    assert.equal(pickFromAllCrates(mapObj, [crafted]), null);
+    assert.equal(pickFromAllCrates(mapObj, [crafted, raw]).itemId, 'raw');
+    assert.equal(pickFromAllCrates(mapObj, [{ ...crafted, localItemProfile: false }]).itemId, 'crafted');
+    assert.equal(pickFromAllCrates(mapObj, [{ ...raw, localItemProfile: true }]).itemId, 'raw');
+    const row = { itemId: 'crafted', weight: 2, minQty: 1, maxQty: 3 };
+    assert.deepEqual(pickFromAllCrates({ itemCrates: [{ lootTable: [row] }] }, [crafted, raw]), row);
+  });
   check('only actual local uncrafted basic supplies enter finite stock', () => {
     const resources = createFieldResources(mapObj, [...items, { ...raw, _id: 'crafted', recipe: target.recipe }, { ...raw, _id: 'special', name: '운석' }], ruleset);
     assert.equal(getFieldResourceQty(resources, 'a', 'raw'), 1);

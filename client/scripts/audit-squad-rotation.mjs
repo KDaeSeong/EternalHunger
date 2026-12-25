@@ -1,5 +1,5 @@
 // Rotate each of the eight teams through all five stances on each fixed input.
-// node scripts/audit-squad-rotation.mjs [case-index] [rotation-index]
+// node scripts/audit-squad-rotation.mjs [case-index] [rotation-index] [trace-team]
 import './lib/register-simulation-modules.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -10,12 +10,19 @@ const { assignStrategies, SQUAD_STRATEGIES } = await import('../src/app/simulati
 const { SIMULATION_ENGINE_VERSION } = await import('../src/app/simulation/_generated/simulationEngineVersion.js');
 // Both versions must use the same observer, even if the baseline predates these counters.
 const { auditDisengagement } = await import(process.env.EH_SQUAD_METRICS_URL || './lib/squad-disengagement-metrics.mjs');
+const formation = process.env.EH_SQUAD_FORMATION === '1';
+const { createFormationAudit } = formation ? await import(process.env.EH_SQUAD_FORMATION_URL || './lib/squad-formation-metrics.mjs') : {};
+const { isInBasicAttackRange, isInSpatialSkillRange } = await import('../src/app/simulation/_lib/combatSpatialRuntime.js');
 const digest = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 const seeds = ['1789192220412', '1101', '2202', '3303', '20261010', '1618', '7203', '20261224'];
 const rosters = ['EVALUATION_SETUP:1789192220412', 'FIXTURE:initial-roster', 'roster-1618', 'roster-7203'];
-if (process.env.EH_SQUAD_EXTENDED === '1') {
+if (process.env.EH_SQUAD_EXTENDED === '1' || formation) {
   seeds.push('9019', '2083', '2917', '5077', '9533', '6827', '10709', '8893');
   rosters.push('cohesion-9019', 'cohesion-2917', 'cohesion-9533', 'cohesion-10709');
+}
+if (formation) {
+  seeds.push('2741', '1579', '8461', '6481');
+  rosters.push('formation-2741', 'formation-8461');
 }
 const styles = Object.keys(SQUAD_STRATEGIES);
 const teamIds = Array.from({ length: 8 }, (_, i) => 'team:' + (i + 1));
@@ -57,12 +64,14 @@ async function measure(fixture, index, rotation) {
   const byTeam = new Map(teams.map(t => [t.id, t]));
   const owner = new Map(survivors.map(a => [a._id, byTeam.get(a.teamId)]));
   const kits = new Map(survivors.map(a => [a._id, a.characterSkills]));
+  const audit = createFormationAudit?.(owner, kits, { isInBasicAttackRange, isInSpatialSkillRange, settings: fixture.settings });
   assert.equal(owner.size, 24);
   for (const t of teams) assert.equal(survivors.filter(a => a.teamId === t.id).length, 3);
   const alone = new Set(), groups = teams.map(() => []);
   const contacts = new Map(), formations = new Map(), retreats = [];
   let prevSec = 0, cursor = 0, prevDay = 0;
   function onFrame(frame, { events }) {
+    audit?.frame(frame, events);
     const dt = frame.matchSec - prevSec;
     assert.ok(dt >= 0);
     prevSec = frame.matchSec;
@@ -127,7 +136,10 @@ async function measure(fixture, index, rotation) {
           t.reunions++;
           until = frame.matchSec + 20;
         } else if (until != null && (!joined || frame.matchSec >= until)) {
-          if (!joined && frame.matchSec <= until) t.split20++;
+          if (!joined && frame.matchSec <= until) {
+            t.split20++;
+            audit?.split(t);
+          }
           else t.held20++;
           until = null;
         }
@@ -149,6 +161,7 @@ async function measure(fixture, index, rotation) {
     }
   }
   const { events, finalFrame, evidence } = await runRandomIsolationMatch(input, { onFrame });
+  audit?.finish(events);
   const previous = new Map();
   for (const e of events) {
     const team = owner.get(e.who);
@@ -198,6 +211,7 @@ async function measure(fixture, index, rotation) {
   const traceTeam = process.argv[4];
   if (traceTeam) assert.ok(byTeam.has(traceTeam), 'Expected team:1 through team:8');
   const losses = auditDisengagement(events, owner, traceTeam);
+  audit?.verify();
   const winner = evidence.ending.winnerTeamId;
   assert.ok(byTeam.has(winner));
   for (const t of teams) {
