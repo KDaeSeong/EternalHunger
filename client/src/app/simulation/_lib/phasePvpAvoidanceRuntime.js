@@ -2,7 +2,7 @@ import {
   applyAiRecoveryWindow,
   upsertRuntimeSurvivor,
 } from './simulationEngine';
-import { assessTeamCombat, pickTeamSafeZone } from './teamTacticsRuntime';
+import { assessTeamCombat, pickTeamRetreatRoute } from './teamTacticsRuntime';
 import { retreatThreshold } from './squadStrategyRuntime.js';
 import { estimateMovePower } from './movePowerRuntime';
 import { getActorTeamId } from './teamRuntime';
@@ -90,7 +90,8 @@ export function resolvePvpAvoidanceMove({
     estimatePower, minRatio: retreatThreshold(actor, Number(ruleset?.ai?.fightAvoidMinRatio ?? 0.4)),
   });
   const avoidZoneId = getRetreatAvoidZoneId(actor);
-  const pick = pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds, {
+  const pick = pickTeamRetreatRoute(actor, roster, zoneGraph, forbiddenIds, {
+    isSoloMatch: state.isSoloMatch, ruleset,
     maxDepth: depthMax,
     estimatePower,
     excludedZoneIds: avoidZoneId ? [avoidZoneId] : [],

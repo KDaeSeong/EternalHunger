@@ -73,7 +73,7 @@ export function findCharacterSkillChoice(actor, opponents, roster, nowSec, setti
       const local = allies.filter(ally => ally.hp > 0 && !isDimensionRiftDefeated(ally));
       const pending = local.filter(ally => {
         const cast = ally._pendingCharacterCast;
-        return cast?.def?.type === 'attack_skill' && cast.def.statusEffects?.length
+        return cast?.def?.type === 'attack_skill' && (cast.def.statusEffects?.length || cast.decision?.expectedDamage > 0)
           && cast.releaseAtSec >= nowSec && !getCharacterCastInvalidReason(ally, cast, roster, settings);
       });
       squadControl = local.length ? { sources: new Set(local.map(idOf)), pending, nowSec } : null;

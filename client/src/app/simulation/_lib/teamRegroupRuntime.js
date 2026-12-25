@@ -41,6 +41,9 @@ export function describeTeamRegroupDecision(evidence, zoneName = String) {
     const choice = evidence.rallySelection;
     parts.push(`합류 지점 재선정: 적·금지구역을 피한 경로 ${choice.reachableCount}/${evidence.memberCount}명 · 이전 ${zoneName(choice.previousZoneId)}에서는 ${choice.previousReachableCount}/${evidence.memberCount}명`);
   }
+  if (evidence.rallySelection?.reason === 'retreat_rendezvous') {
+    parts.push(`${zoneName(evidence.rallySelection.from)}에서 먼저 후퇴한 동료에게 합류`);
+  }
   return parts.filter(Boolean).join(' · ');
 }
 

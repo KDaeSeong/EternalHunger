@@ -63,6 +63,7 @@ export function runActorLootStep({
       actor: updated,
       craftables,
       didMove: movementResult.didMove,
+      deferredFieldItemIds: movementResult.moveReason === 'team_rotate' ? state.teamMovementPlan?.deferredFieldItemIds : null,
       nextSpawn,
       itemMetaById,
       itemNameById,

@@ -8,7 +8,7 @@ import { simulationRandom } from '../../../utils/simulationRandom.js';
 import { getCombatSpaceId, shareCombatSpace, WORLD_COMBAT_SPACE } from '../../../utils/combatSpaceLogic.js';
 import { observeCombatParticipation } from './combatParticipationObservationRuntime.js';
 import { activeFocusId, chooseBasicFocus, compareTeamTargets, FOCUS_DURATION_SEC, setTeamFocus } from './squadFocusRuntime.js';
-import { chooseSquadApproach, planSquadSpacing } from './squadPositioningRuntime.js';
+import { chooseSquadApproach, keepPendingHealInRange, planSquadAssist, planSquadSpacing } from './squadPositioningRuntime.js';
 import { canObserveActor, spatialDistance, getSpatialStats, planSpatialApproach, planSpatialPatrol, rememberSpatialContact,
   getForcedControlMotion, isInBasicAttackRange, SPATIAL_STEP_SEC } from './combatSpatialRuntime.js';
 
@@ -82,6 +82,7 @@ export function findNextCombatAction(survivorMap, nowSec, newDeadIds = [], setti
   let next = null;
   const observing = typeof observeCombatRuntime === 'function';
   const actorCandidates = observing ? [] : null;
+  const healing = [];
   let actorCandidate = null;
   const priority = { status_boundary: -1, skill_release: 0, skill_expire: 0, skill_start: 1, basic: 2, approach: 3 };
   const precedes = (candidate, current) => !current || candidate.atSec < current.atSec || candidate.atSec === current.atSec && (
@@ -138,6 +139,7 @@ export function findNextCombatAction(survivorMap, nowSec, newDeadIds = [], setti
       continue;
     }
     if (actor._pendingCharacterCast) {
+      if (actor._pendingCharacterCast.def?.type === 'heal_skill') healing.push(actor);
       consider({ actorId: idOf(actor), targetId: actor._pendingCharacterCast.targetId,
         atSec: Math.max(nowSec, actor._pendingCharacterCast.releaseAtSec), actionType: 'skill_release' }, actor);
       record?.('pending_cast');
@@ -181,7 +183,9 @@ export function findNextCombatAction(survivorMap, nowSec, newDeadIds = [], setti
     if (!reachable.length) {
       const evidence = {};
       const approach = chooseSquadApproach(actor, candidates, roster, stats, evidence);
-      const movement = planSpatialApproach(actor, approach, nowSec, roster);
+      const assist = !evidence.guardId && planSquadAssist(actor, approach, roster, stats, nowSec, settings, choice?.atSec);
+      if (assist) rememberSpatialContact(actor, approach, nowSec, roster);
+      const movement = assist || planSpatialApproach(actor, approach, nowSec, roster);
       if (movement && evidence.squadReason && actor._spatialMotion?.reason === 'approach') {
         Object.assign(actor._spatialMotion, evidence);
       }
@@ -189,7 +193,6 @@ export function findNextCombatAction(survivorMap, nowSec, newDeadIds = [], setti
       record?.('observed_out_of_range', opponents);
       continue;
     }
-    actor._spatialMotion = null;
     const { delay } = reachable[0];
     const atSec = roundCombatTime(Math.max(Number(nowSec) + Math.max(actionDelay, delay), Number(actor._basicAttackReadyAtSec || 0), Number(actor._actionReadyAtSec || 0)));
     const mark = activeFocusId(actor, atSec);
@@ -198,11 +201,16 @@ export function findNextCombatAction(survivorMap, nowSec, newDeadIds = [], setti
       : reachable[0].target;
     rememberSpatialContact(actor, target, nowSec, roster);
     consider({ actorId: idOf(actor), targetId: idOf(target), atSec, actionType: 'basic' }, actor);
-    if (atSec > nowSec && (!choice || choice.atSec > atSec)) {
-      consider(planSquadSpacing(actor, target, roster, stats, nowSec, settings), actor);
+    const freeUntil = Math.min(atSec, choice?.atSec ?? Infinity);
+    const assist = freeUntil > nowSec && planSquadAssist(actor, target, roster, stats, nowSec, settings, freeUntil);
+    if (assist) consider(assist, actor);
+    else {
+      actor._spatialMotion = null;
+      if (atSec > nowSec && (!choice || choice.atSec > atSec)) consider(planSquadSpacing(actor, target, roster, stats, nowSec), actor);
     }
     record?.('basic_in_range', opponents);
   }
+  for (const medic of healing) keepPendingHealInRange(medic, roster, nowSec, settings);
   if (observing) observeCombatParticipation(observeCombatRuntime, { stage: 'actor_schedule', nowSec,
     roster: [...survivorMap.values()], newDeadIds, wildlifeAssistIds, scheduled: next, actorCandidates });
   return next;

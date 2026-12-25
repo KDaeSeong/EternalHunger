@@ -33,7 +33,8 @@ import {
 } from './pvpPhaseRuntime';
 import { resolvePvpAvoidanceMove } from './phasePvpAvoidanceRuntime';
 import { assessTeamCombat } from './teamTacticsRuntime';
-import { retreatThreshold } from './squadStrategyRuntime.js';
+import { retreatThreshold, squadStrategy } from './squadStrategyRuntime.js';
+import { getAssaultContact, shouldHoldAssaultEntry } from './squadEngagementRuntime.js';
 import { findNextCombatAction, roundCombatTime } from './combatTimingRuntime.js';
 import { startCharacterCast, finishCharacterCast, reconcileCharacterCasts, findCharacterSkillChoice } from './characterCastRuntime.js';
 import { resolveRiftKnockbacks } from './riftDisplacementRuntime.js';
@@ -147,11 +148,16 @@ function* pvpActionSteps({
   battleSettings.battle.isNight = (nextPhase === 'night');
   const pvpMatchupContext = { ruleset, battleSettings, nextDay };
   const survivorMap = buildRuntimeSurvivorMap(normalizeRuntimeSurvivorList(updatedSurvivors));
+  const newDeadIds = [];
   const estimatePower = (actor) => estimatePvpPower(actor, pvpMatchupContext);
-  const shouldAvoidCombatByPower = (actor, opponent) => {
+  const usesAssaultEntry = actor => !isSoloMatch && !suddenDeath && ruleset?.pvp?.teamCombatEnabled !== false
+    && squadStrategy(actor) === 'attack';
+  const shouldAvoidCombatByPower = (actor, opponent, contact = null) => {
+    if (!contact && usesAssaultEntry(actor)) contact = getAssaultContact(actor, [...survivorMap.values()], newDeadIds);
+    if (contact && !contact.enemies.some(row => row._id === opponent._id)) return null;
     const individual = shouldAvoidCombatByPvpPower(actor, opponent, pvpMatchupContext);
     if (isSoloMatch || suddenDeath) return individual;
-    const info = assessTeamCombat(actor, [...survivorMap.values()], {
+    const info = assessTeamCombat(actor, contact ? [...contact.allies, ...contact.enemies] : [...survivorMap.values()], {
       estimatePower, minRatio: retreatThreshold(actor, Number(ruleset?.ai?.fightAvoidMinRatio ?? 0.4)),
     });
     if (info.allyCount <= 1 && info.enemyCount <= 1) return individual;
@@ -159,7 +165,6 @@ function* pvpActionSteps({
   };
 
   let todaysSurvivors = [];
-  const newDeadIds = [];
   const refillActionWave = () => {
     // The queue only schedules identities and supplies team membership for assists.
     // Normalize the latest actor from survivorMap when the turn actually starts.
@@ -573,6 +578,7 @@ function* pvpActionSteps({
               actor,
               currentActionSec,
               forbiddenIds,
+              isSoloMatch,
               newDeadIds,
               opponent: pvpTarget,
               reason: 'early_route_avoid',
@@ -596,7 +602,11 @@ function* pvpActionSteps({
 
       if (canDual && rand < battleProb2) {
         const targetEval = pvpTarget;
-        const avoidInfo = targetEval ? shouldAvoidCombatByPower(actor, targetEval) : null;
+        const contact = targetEval && usesAssaultEntry(actor) ? getAssaultContact(actor, targetRoster, newDeadIds) : null;
+        const avoidInfo = targetEval ? shouldAvoidCombatByPower(actor, targetEval, contact) : null;
+        const holdEntry = contact && shouldHoldAssaultEntry(actor, targetEval, targetRoster, contact, {
+          nowSec: currentActionSec(), ruleset, estimatePower, forbiddenIds, newDeadIds,
+        });
         if (avoidInfo && canMoveByStatus(actor)) {
           const opponentName = String(targetEval?.name || '상대');
           const delta = Number(avoidInfo.opP || 0) - Number(avoidInfo.myP || 0);
@@ -606,12 +616,7 @@ function* pvpActionSteps({
           const extremeDelta = Number(ruleset?.ai?.fightAvoidExtremeDelta ?? 25);
           const willAvoid = suddenDeath ? false : ((avoidInfo.ratio < extremeRatio || delta >= extremeDelta) ? true : (simulationRandom() < avoidChance));
 
-          if (!willAvoid) {
-            retreatDecisions.set(actor._id, { atSec: currentActionSec(), acceptedTargetId: targetEval._id });
-            if (Number(actor.hp) > Number(ruleset?.ai?.escapeHpBelow ?? 42)) {
-              addLog(`🔥 [${actor.name}] 불리하지만 [${opponentName}]과 교전합니다!`, 'highlight');
-            }
-          } else {
+          if (willAvoid) {
             actor = upsertRuntimeSurvivor(survivorMap, actor);
             resolvePvpAvoidanceMove({
               actions: { addLog, atNow, emitRunEvent, getZoneName },
@@ -619,6 +624,7 @@ function* pvpActionSteps({
                 actor,
                 currentActionSec,
                 forbiddenIds,
+                isSoloMatch,
                 newDeadIds,
                 opponent: targetEval,
                 reason: 'avoid_power',
@@ -641,6 +647,16 @@ function* pvpActionSteps({
             });
             continue;
           }
+          if (!holdEntry) {
+            retreatDecisions.set(actor._id, { atSec: currentActionSec(), acceptedTargetId: targetEval._id });
+            if (Number(actor.hp) > Number(ruleset?.ai?.escapeHpBelow ?? 42)) {
+              addLog(`🔥 [${actor.name}] 불리하지만 [${opponentName}]과 교전합니다!`, 'highlight');
+            }
+          }
+        }
+        if (holdEntry) {
+          upsertRuntimeSurvivor(survivorMap, actor);
+          continue;
         }
       }
 

@@ -5,6 +5,7 @@ import { createPhaseCombatSkillSplashRuntime } from './phaseCombatSkillSplashRun
 import { createPhaseCombatTacticalRuntime } from './phaseCombatTacticalRuntime';
 import { canJoinTeamCombat, runTeamCombatRound } from './teamCombatRuntime';
 import { engageCombatParticipants } from './combatTimingRuntime.js';
+import { shareSkillFocus } from './squadFocusRuntime.js';
 import { isAiRecoveryLocked } from './survivorLifecycleRuntime.js';
 import { shareCombatSpace } from '../../../utils/combatSpaceLogic.js';
 import { canMoveByStatus, isTargetableByStatus, getForcedControlEffect } from '../../../utils/statusLogic.js';
@@ -318,7 +319,14 @@ function resolvePhaseCombatEncounter({
     tactical: { applyCombatTacAttack, shieldBlock },
   });
 
-  if (actionType === 'skill_release') return resolvePair(actor, target, true);
+  if (actionType === 'skill_release') {
+    const result = resolvePair(actor, target, true);
+    if (result.performed && result.damageDealt > 0 && !isSoloMatch && ruleset?.pvp?.teamCombatEnabled !== false) {
+      shareSkillFocus(survivorMap.get(String(actor._id)), survivorMap.get(String(target._id)),
+        preparedSkill, survivorMap, newDeadIds, currentActionSec());
+    }
+    return result;
+  }
 
   if (!isSoloMatch && ruleset?.pvp?.teamCombatEnabled !== false) {
     const round = runTeamCombatRound({ actor, target, survivorMap, newDeadIds, nowSec: currentActionSec(), observeCombatRuntime,

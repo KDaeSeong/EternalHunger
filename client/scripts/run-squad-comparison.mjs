@@ -1,12 +1,15 @@
-// From client: node scripts/run-squad-comparison.mjs <old-client> <output-dir> [parallelism]
-// Use a pre-kit checkout for <old-client>. Neither checkout is modified.
+// From client: node scripts/run-squad-comparison.mjs <old-client> <output-dir> [parallelism] [--extended] [--baseline-only]
+// The baseline may be measured during development. Resume without --baseline-only after rebuilding the engine ID.
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 
-const [old, folder, workers = '2'] = process.argv.slice(2);
+const [old, folder, workers = '2', ...options] = process.argv.slice(2);
+assert.ok(options.every(option => ['--extended', '--baseline-only'].includes(option)));
+const extended = options.includes('--extended');
+const baselineOnly = options.includes('--baseline-only');
 assert.ok(old && folder && /^[1-8]$/.test(workers), 'Expected old-client, output-dir, and optional worker count (1-8)');
 const current = fileURLToPath(new URL('../', import.meta.url));
 const out = resolve(folder);
@@ -14,7 +17,7 @@ const kit = resolve(current, 'src/app/simulation/_lib/guestDefaultSkills.js');
 const scripts = ['rotation', 'tactics', 'skill-matches'];
 const sources = scripts.map(name => readFileSync(resolve(current, 'scripts/audit-squad-' + name + '.mjs'), 'utf8'));
 const tasks = [];
-for (let i = 0; i < 40; i++) {
+for (let i = 0; i < (extended ? 80 : 40); i++) {
   const args = [Math.floor(i / 5), i % 5].map(String);
   tasks.push([0, args, 'base'], [0, args, 'next']);
 }
@@ -32,15 +35,21 @@ for (const style of ['balanced', 'attack', 'growth', 'ambush', 'avoid']) {
 const roots = { base: resolve(old), next: resolve(current) };
 const engine = dir => readFileSync(resolve(dir, 'src/app/simulation/_generated/simulationEngineVersion.js'), 'utf8')
   .match(/'([a-f0-9]{64})'/)[1];
-const versions = { base: engine(roots.base), next: engine(roots.next) };
-assert.notEqual(versions.base, versions.next);
+const versions = { base: engine(roots.base) };
+const injectKit = !existsSync(resolve(roots.base, 'src/app/simulation/_lib/guestDefaultSkills.js'));
+if (!baselineOnly) {
+  versions.next = engine(roots.next);
+  assert.notEqual(versions.base, versions.next);
+}
+const scheduled = baselineOnly ? tasks.filter(task => task[2] === 'base') : tasks;
 mkdirSync(out, { recursive: true });
-const filename = (index, version) => resolve(out, 'squad-play-' + scripts[index] + '-' + version + '.jsonl');
+const filename = (index, version) => resolve(out, (extended ? 'squad-cohesion-' : 'squad-play-') + scripts[index] + '-' + version + '.jsonl');
 const key = (index, args, version) => [index, version, ...args.slice(0, index === 1 ? 3 : 2)].join('/');
 const done = new Map();
 function remember(index, version, row) {
   const args = [[row.index, row.rotation], [row.team, row.style, row.seed], [row.style]][index];
   const id = key(index, args, version);
+  if (index === 0 && extended) assert.ok(row.teams.every(t => Number.isInteger(t.reunions)), 'Outdated measurements ' + id);
   assert.equal(row.engine, versions[version], id);
   assert.ok(!done.has(id), 'Duplicate result ' + id);
   assert.ok(/^team:[1-8]$/.test(row.winner) && (row.end ?? row.seconds) > 0 && (row.count ?? row.eventCount) > 0, id);
@@ -63,20 +72,21 @@ function remember(index, version, row) {
   done.set(id, row);
   return id;
 }
-for (const index of sources.keys()) for (const version of Object.keys(roots)) {
+for (const index of sources.keys()) for (const version of Object.keys(versions)) {
   const file = filename(index, version);
   if (!existsSync(file)) continue;
   for (const line of readFileSync(file, 'utf8').trim().split(/\r?\n/).filter(Boolean)) {
     remember(index, version, JSON.parse(line));
   }
 }
-const remaining = tasks.filter(task => !done.has(key(...task)));
-assert.equal(done.size + remaining.length, tasks.length);
+const remaining = scheduled.filter(task => !done.has(key(...task)));
+assert.equal(done.size + remaining.length, scheduled.length);
 function run(index, args, version) {
   return new Promise((accept, reject) => {
     const env = { ...process.env, NODE_NO_WARNINGS: '1' };
     delete env.EH_SQUAD_GUEST_SKILLS;
-    if (version === 'base') env.EH_SQUAD_GUEST_SKILLS = kit;
+    env.EH_SQUAD_EXTENDED = extended ? '1' : '0';
+    if (version === 'base' && injectKit) env.EH_SQUAD_GUEST_SKILLS = kit;
     const child = spawn(process.execPath, ['--input-type=module', '-', ...args], {
       cwd: resolve(roots[version], 'scripts'), env, windowsHide: true,
     });
@@ -91,7 +101,7 @@ function run(index, args, version) {
         const row = JSON.parse(output.trim());
         assert.equal(remember(index, version, row), key(index, args, version));
         appendFileSync(filename(index, version), JSON.stringify(row) + '\n');
-        if (done.size === 1 || done.size % 5 === 0) console.log('Completed', done.size, 'of', tasks.length);
+        if (done.size === 1 || done.size % 5 === 0) console.log('Completed', done.size, 'of', scheduled.length);
         accept();
       } catch (error) { reject(error); }
     });
@@ -101,7 +111,7 @@ function run(index, args, version) {
 async function worker() {
   while (remaining.length) await run(...remaining.shift());
 }
-console.log('Resuming with', done.size, 'of', tasks.length);
+console.log('Resuming with', done.size, 'of', scheduled.length);
 await Promise.all(Array.from({ length: Number(workers) }, worker));
-assert.equal(done.size, tasks.length);
-console.log('Complete', done.size, 'matched pairs', done.size / 2);
+assert.equal(done.size, scheduled.length);
+console.log('Complete', done.size, 'matched pairs', baselineOnly ? 0 : done.size / 2);

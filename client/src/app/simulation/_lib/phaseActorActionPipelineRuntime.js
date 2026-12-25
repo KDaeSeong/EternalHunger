@@ -14,6 +14,8 @@ import { getCombatSpaceId } from '../../../utils/combatSpaceLogic.js';
 import { measureObserverWork } from './observerWorkMeasurementRuntime.js';
 import { getRetreatAvoidZoneId } from './retreatDecisionMemoryRuntime.js';
 import { getBossAssistOwner } from './bossAssistRuntime.js';
+import { resolveActorNextMoveZone } from './actorMovementDecisionHelpers.js';
+import { buildActorRecoveryPlan } from './recoveryPlanRuntime.js';
 
 function buildBaseZonePopulations(roster) {
   const bySpace = new Map();
@@ -150,8 +152,21 @@ export function* runPhaseActorActionPipelineSteps({
         return reason ? { reason, readyAtSec: reason === 'action_wait'
           ? Math.max(Number(actor._growthReadyAtSec || 0), Number(actor._actionReadyAtSec || 0)) : null } : null;
       } : null,
+      getRecoveryStep: scheduled ? (actor) => {
+        const hold = growthHoldStatus(actor);
+        if (hold || !canMoveByStatus(actor) || getKnockbackDistance(actor) >= 1) {
+          return { nextStep: String(actor.zoneId), pending: hold === 'action_wait' };
+        }
+        const plan = buildActorRecoveryPlan(actor, publicItems, { ...state, movementRoster });
+        return ['farm', 'craft', 'wait'].includes(plan?.mode) || getRetreatAvoidZoneId(actor)
+          ? { nextStep: plan?.nextStep || String(actor.zoneId), missing: plan?.missing } : null;
+      } : null,
       maxDepth: Math.max(1, Number(ruleset?.ai?.safeSearchDepth ?? 3)),
       estimatePower: estimatePlanningPower,
+      chooseRoamStep: scheduled ? (actor, neighbors) => resolveActorNextMoveZone({ state: {
+        actor, neighbors, currentZone: String(actor.zoneId), day: nextDay, phase: nextPhase,
+        preserveGrowthPosition: !!actor._growthPlan, forbiddenIds: state.forbiddenIds, ruleset,
+      } }).nextZoneId : null,
       chooseLeaderMove: (actor) => chooseAiMoveTargets({
         actor, zoneGraph: state.zoneGraph,
         craftGoal: getActorGrowthCraftGoal(actor, publicItems) || buildCraftGoal(actor.inventory, state.craftables, itemNameById, {
@@ -204,8 +219,9 @@ export function* runPhaseActorActionPipelineSteps({
       // waiting: staggered 20-second clocks would otherwise never align.
       return hold('rotation_wait');
     }
-    if (regroupDecision?.waitForOpening && canMoveByStatus(sourceActor) && getKnockbackDistance(sourceActor) < 1) {
-      // Staying for the last recipe is not a new hunt or a paid travel action.
+    if ((regroupDecision?.waitForOpening || regroupDecision?.waitForRecovery)
+      && canMoveByStatus(sourceActor) && getKnockbackDistance(sourceActor) < 1) {
+      // Waiting for an escort departure is not a new hunt or paid travel.
       // Existing movement, cast and combat clocks were checked above.
       return hold(regroupDecision.stage);
     }

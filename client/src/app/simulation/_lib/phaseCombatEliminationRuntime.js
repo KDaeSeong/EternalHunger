@@ -238,7 +238,7 @@ export function createPhaseCombatEliminationRuntime({
       }
     } else if (simulationRandom() < postMoveChance) {
       const curZone = String(combatWinner.zoneId || '');
-      const nextZone = pickSparseSafeNeighbor(curZone, combatWinner);
+      const nextZone = pickSparseSafeNeighbor(curZone, combatWinner, { postCombat: true });
       if (nextZone && nextZone !== curZone) {
         combatWinner.zoneId = nextZone;
         addLog(`🚶 [${combatWinner.name}] 전투 후 이동: ${getZoneName(nextZone)}`, 'combat-detail');

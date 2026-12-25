@@ -20,6 +20,21 @@ export function supportUtilityAmounts(actor, target, def, idx) {
   return { healAmount: rawHeal > 0 ? applyHealingModifier(target, rawHeal) : 0, shieldValue };
 }
 
+// 같은 대상에게 이미 시전한 기술만 예약으로 센다. 취소되거나 사거리를 벗어나면 즉시 다시 판단한다.
+export function pendingSupportAid(actor, target, opts) {
+  const aid = [];
+  if (!opts.validCast) return aid;
+  for (const source of opts.visionRoster) {
+    const cast = source._pendingCharacterCast;
+    if (!cast?.decision?.supportTarget || cast.targetId !== idOf(target) || !(cast.releaseAtSec >= opts.nowSec)
+      || idOf(source) === idOf(actor) || source.hp <= 0 || isDimensionRiftDefeated(source)
+      || !areSameTeam(source, actor) || !shareCombatSpace(source, actor) || String(source.zoneId) !== String(actor.zoneId)
+      || !opts.validCast(source, cast)) continue;
+    aid.push({ atSec: cast.releaseAtSec, ...supportUtilityAmounts(source, target, cast.def, cast.level - 1) });
+  }
+  return aid;
+}
+
 function observedHit(source, target, opts) {
   const { nowSec, visionRoster: roster } = opts;
   const cast = source._pendingCharacterCast;
@@ -52,17 +67,10 @@ export function anticipateAllyHit(actor, target, def, idx, hp, opts) {
   const { healAmount, shieldValue } = supportUtilityAmounts(actor, target, def, idx);
   if (!healAmount) return null;
   let incoming;
-  const aid = [];
   for (const source of opts.visionRoster) {
     if (source === actor || source.hp <= 0 || source._wildlifeKind || isDimensionRiftDefeated(source)
-      || String(source.zoneId) !== String(actor.zoneId) || !shareCombatSpace(source, actor)) continue;
-    if (areSameTeam(source, actor)) {
-      const cast = source._pendingCharacterCast;
-      if (cast?.decision?.supportTarget && cast.targetId === idOf(target) && cast.releaseAtSec >= opts.nowSec
-        && opts.validCast(source, cast)) aid.push({ atSec: cast.releaseAtSec,
-          ...supportUtilityAmounts(source, target, cast.def, cast.level - 1) });
-      continue;
-    }
+      || String(source.zoneId) !== String(actor.zoneId) || !shareCombatSpace(source, actor)
+      || areSameTeam(source, actor)) continue;
     if (!source._pendingCharacterCast && healAtSec >= opts.nowSec + 1) continue;
     if (!canObserveActor(actor, source, opts.visionRoster)) continue;
     const hit = observedHit(source, target, opts);
@@ -75,7 +83,7 @@ export function anticipateAllyHit(actor, target, def, idx, hp, opts) {
   let projected = hp.hp;
   const shieldBefore = getShieldValue(target);
   let shield = shieldBefore;
-  for (const pending of aid) if (pending.atSec < incoming.atSec) {
+  for (const pending of opts.aid ?? pendingSupportAid(actor, target, opts)) if (pending.atSec < incoming.atSec) {
     projected = Math.min(hp.maxHp, projected + pending.healAmount);
     shield += pending.shieldValue;
   }

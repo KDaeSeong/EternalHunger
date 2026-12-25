@@ -11,6 +11,10 @@ const { SIMULATION_ENGINE_VERSION } = await import('../src/app/simulation/_gener
 const digest = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 const seeds = ['1789192220412', '1101', '2202', '3303', '20261010', '1618', '7203', '20261224'];
 const rosters = ['EVALUATION_SETUP:1789192220412', 'FIXTURE:initial-roster', 'roster-1618', 'roster-7203'];
+if (process.env.EH_SQUAD_EXTENDED === '1') {
+  seeds.push('9019', '2083', '2917', '5077', '9533', '6827', '10709', '8893');
+  rosters.push('cohesion-9019', 'cohesion-2917', 'cohesion-9533', 'cohesion-10709');
+}
 const styles = Object.keys(SQUAD_STRATEGIES);
 const teamIds = Array.from({ length: 8 }, (_, i) => 'team:' + (i + 1));
 // Only for a pre-kit checkout. Run this same script against both engines.
@@ -45,6 +49,8 @@ async function measure(fixture, index, rotation) {
     encounters: 0, opens: 0, isolated: 0, member: 0, postGrowthAlone: 0, postGrowth: 0,
     dayOneAlone: 0, dayOneMember: 0, joint: 0, sameTarget: 0, casts: 0, cancelled: 0,
     healStarts: 0, healStops: 0, allyHeals: 0, earlyHealStarts: 0, switches: 0,
+    reunions: 0, held20: 0, split20: 0, retreatMoves: 0, retreatJoined: 0, retreatAlone: 0, retreatDeaths: 0,
+    healRangeStops: 0, isolatedOpens: 0,
   }));
   const byTeam = new Map(teams.map(t => [t.id, t]));
   const owner = new Map(survivors.map(a => [a._id, byTeam.get(a.teamId)]));
@@ -52,6 +58,7 @@ async function measure(fixture, index, rotation) {
   assert.equal(owner.size, 24);
   for (const t of teams) assert.equal(survivors.filter(a => a.teamId === t.id).length, 3);
   const alone = new Set(), groups = teams.map(() => []);
+  const contacts = new Map(), formations = new Map(), retreats = [];
   let prevSec = 0, cursor = 0, prevDay = 0;
   function onFrame(frame, { events }) {
     const dt = frame.matchSec - prevSec;
@@ -77,6 +84,23 @@ async function measure(fixture, index, rotation) {
     for (; cursor < events.length; cursor++) {
       const e = events[cursor];
       if (e.kind === 'elimination' && alone.has(e.victimId)) owner.get(e.victimId).isolatedDeaths++;
+      if (e.kind === 'elimination') {
+        for (const r of retreats) if (r.id === e.victimId && e.at.sec <= r.until) r.dead = true;
+      }
+      if ((e.kind === 'move' || e.kind === 'retreat') && e.retreatOutcome === 'moved' && owner.has(e.who)) {
+        owner.get(e.who).retreatMoves++;
+        retreats.push({ id: e.who, until: e.at.sec + 20 });
+      }
+      if (e.kind === 'battle') {
+        const a = owner.get(e.a), b = owner.get(e.b);
+        if (!a || !b || a === b) continue;
+        const key = [e.zoneId, ...[a.id, b.id].sort()].join('|');
+        if (!contacts.has(key) || e.at.sec - contacts.get(key) > 8) {
+          a.encounters++; b.encounters++; a.opens++;
+          if (alone.has(e.a)) a.isolatedOpens++;
+        }
+        contacts.set(key, e.at.sec);
+      }
     }
     prevDay = frame.day;
     alone.clear();
@@ -85,22 +109,51 @@ async function measure(fixture, index, rotation) {
       assert.equal(a.squadStrategy || 'balanced', t.style);
       if (a.hp > 0 && getCombatSpaceId(a) === 'world') groups[Number(t.id.slice(5)) - 1].push(a);
     }
-    for (const rows of groups) if (rows.length > 1) {
+    // Only follow an actual split -> together transition of the same living world roster.
+    // A death, a revival, entering the rift or the end of a match censors an open window.
+    for (const [i, rows] of groups.entries()) {
+      const t = teams[i];
+      if (rows.length < 2) { formations.delete(t); continue; }
       for (const a of rows) if (!rows.some(b => a !== b && b.zoneId === a.zoneId)) alone.add(a._id);
+      const members = rows.map(a => a._id).sort().join('|');
+      const joined = rows.every(a => a.zoneId === rows[0].zoneId);
+      const prev = formations.get(t);
+      let until;
+      if (prev?.members === members) {
+        until = prev.until;
+        if (!prev.joined && joined) {
+          t.reunions++;
+          until = frame.matchSec + 20;
+        } else if (until != null && (!joined || frame.matchSec >= until)) {
+          if (!joined && frame.matchSec <= until) t.split20++;
+          else t.held20++;
+          until = null;
+        }
+      }
+      formations.set(t, { members, joined, until });
+    }
+    for (let i = retreats.length - 1; i >= 0; i--) {
+      const r = retreats[i], t = owner.get(r.id);
+      if (r.dead) t.retreatDeaths++;
+      else if (frame.matchSec < r.until) continue;
+      else {
+        const rows = groups[Number(t.id.slice(5)) - 1];
+        if (rows.length > 1 && rows.some(a => a._id === r.id)) {
+          if (alone.has(r.id)) t.retreatAlone++;
+          else t.retreatJoined++;
+        }
+      }
+      retreats.splice(i, 1);
     }
   }
   const { events, finalFrame, evidence } = await runRandomIsolationMatch(input, { onFrame });
-  const contacts = new Map(), previous = new Map();
+  const previous = new Map();
   for (const e of events) {
     const team = owner.get(e.who);
     if (e.kind === 'battle') {
       const a = owner.get(e.a), b = owner.get(e.b);
       if (!a || !b || a === b) continue;
       const key = [e.zoneId, ...[a.id, b.id].sort()].join('|');
-      if (!contacts.has(key) || e.at.sec - contacts.get(key) > 8) {
-        a.encounters++; b.encounters++; a.opens++;
-      }
-      contacts.set(key, e.at.sec);
       const direction = a.id + '|' + key;
       const last = previous.get(direction);
       if (last && e.at.sec - last.at.sec <= 4 && last.a !== e.a) {
@@ -121,6 +174,7 @@ async function measure(fixture, index, rotation) {
     if (e.kind === 'skill_cancel') {
       team.cancelled++;
       if (allyHeal) team.healStops++;
+      if (allyHeal && e.reason === 'out_of_range') team.healRangeStops++;
     }
     if (e.kind === 'skill' && e.heal > 0 && owner.get(e.targetId) === team && e.targetId !== e.who) team.allyHeals++;
     if (['team_strike', 'skill_cast'].includes(e.kind) && e.previousFocusId && e.previousFocusId !== e.targetId) team.switches++;
@@ -144,6 +198,8 @@ async function measure(fixture, index, rotation) {
   for (const t of teams) {
     assert.ok(t.deaths >= t.isolatedDeaths && t.member >= t.isolated && t.strikes >= t.focus);
     assert.ok(t.joint >= t.sameTarget && t.dayOneMember >= t.dayOneAlone);
+    assert.ok(t.reunions >= t.split20 + t.held20 && t.opens >= t.isolatedOpens);
+    assert.ok(t.retreatMoves >= t.retreatJoined + t.retreatAlone + t.retreatDeaths);
     for (const k of ['isolated', 'member', 'postGrowthAlone', 'postGrowth', 'dayOneAlone', 'dayOneMember', 'damage']) t[k] = +t[k].toFixed(3);
   }
   return { engine: SIMULATION_ENGINE_VERSION, seed, index, rotation, lineup: digest(fixture.survivors), input: digest(input),

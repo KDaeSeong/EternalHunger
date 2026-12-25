@@ -22,8 +22,8 @@ import {
   upsertRuntimeSurvivor,
 } from './simulationEngine';
 import { collectRuntimeEffectResultTexts } from './runtimeStatus';
-import { assessTeamCombat, pickTeamSafeZone } from './teamTacticsRuntime';
-import { retreatThreshold } from './squadStrategyRuntime.js';
+import { assessTeamCombat, getLocalTeamCombatants, pickTeamRetreatRoute, pickTeamSafeZone } from './teamTacticsRuntime';
+import { retreatThreshold, squadStrategy } from './squadStrategyRuntime.js';
 import { commitRetreatCover } from './teamCombatRuntime';
 import { isAiRecoveryLocked } from './survivorLifecycleRuntime.js';
 import { shareCombatSpace } from '../../../utils/combatSpaceLogic.js';
@@ -67,7 +67,7 @@ export function createPhaseCombatFleeRuntime({
     tacModuleLevel = () => 0,
   } = tactical;
 
-  const pickSparseSafeNeighbor = (fromZoneId, actor = null) => {
+  const pickSparseSafeNeighbor = (fromZoneId, actor = null, { postCombat = false } = {}) => {
     const from = String(fromZoneId || '');
     if (getActorDimensionRiftId(actor)) return from;
     if (actor && !canMoveByStatus(actor)) return from;
@@ -77,8 +77,17 @@ export function createPhaseCombatFleeRuntime({
     if (!safeNeighbors.length) return from;
     if (actor) {
       const roster = [...survivorMap.values()].filter((row) => !newDeadIds.includes(row?._id));
+      if (postCombat && !state.isSoloMatch && ruleset?.pvp?.teamCombatEnabled !== false && !forbiddenIds.has(from)) {
+        // A voluntary post-kill walk has no rendezvous. Keep a winner with
+        // the surviving party unless the local fight still calls for escape.
+        const here = assessTeamCombat(actor, roster, { estimatePower,
+          minRatio: retreatThreshold(actor, Number(ruleset?.ai?.fightAvoidMinRatio ?? 0.4)) });
+        if (here.allyCount > 1 && !here.shouldAvoid) return from;
+      }
       const avoidZoneId = getRetreatAvoidZoneId(actor);
-      return pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds, {
+      const pick = postCombat ? pickTeamSafeZone : pickTeamRetreatRoute;
+      return pick(actor, roster, zoneGraph, forbiddenIds, {
+        isSoloMatch: state.isSoloMatch, ruleset,
         estimatePower,
         maxDepth: 1,
         allowStay: false,
@@ -288,11 +297,14 @@ export function createPhaseCombatFleeRuntime({
       consumeRetreatAvoidDecision(chaser);
       pursuitHold = 'retreat_cooldown';
     } else if (ruleset?.pvp?.teamCombatEnabled !== false && !state.isSoloMatch) {
-      const arrival = assessTeamCombat(chaser, [...survivorMap.values()].filter(row => !newDeadIds.includes(row._id)), {
+      const roster = [...survivorMap.values()].filter(row => !newDeadIds.includes(row._id));
+      const arrival = assessTeamCombat(chaser, roster, {
         zoneId: flee.zoneId, estimatePower,
         minRatio: retreatThreshold(chaser, Number(ruleset?.ai?.fightAvoidMinRatio ?? 0.4)),
       });
       if (arrival.enemyCount > arrival.allyCount && arrival.shouldAvoid) pursuitHold = 'team_outnumbered';
+      else if (squadStrategy(chaser) === 'avoid' && arrival.allyCount === 1
+        && getLocalTeamCombatants(chaser, roster).allies.length > 1) pursuitHold = 'stay_with_team';
     }
     const willChase = !pursuitHold && simulationRandom() < pChase;
     if (willChase && chaseTacBonus && (chaseTacTrig?.useOnCommit ?? true)) {

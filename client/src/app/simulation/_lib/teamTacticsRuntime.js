@@ -1,7 +1,7 @@
 import { areSameTeam, getActorTeamId } from './teamRuntime';
-import { orderContestZones, retreatThreshold } from './squadStrategyRuntime.js';
+import { orderContestZones, retreatThreshold, squadStrategy } from './squadStrategyRuntime.js';
 import { estimateMovePower, isPlanningMovePowerSnapshot } from './movePowerRuntime';
-import { getCombatMapId, getCombatSpaceId, shareCombatSpace } from '../../../utils/combatSpaceLogic.js';
+import { getCombatMapId, getCombatSpaceId, shareCombatSpace, WORLD_COMBAT_SPACE } from '../../../utils/combatSpaceLogic.js';
 import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic.js';
 import { captureMovementObjective, isMovementObjectiveAvailable } from './movementObjectiveRuntime.js';
 import { chooseTeamResourceMove } from './teamResourceGoalRuntime.js';
@@ -127,6 +127,31 @@ export function pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds = new Se
     { estimatePower, maxDepth, enemyFree, travelParty, allowStay, excludedZoneIds, blockedFirstSteps }), targetZoneId);
 }
 
+// A withdrawal is still one actor's decision. Prefer a clear first edge that
+// the rest of a survival squad can use on its own turns. No prospective helper
+// contributes power, grants escape, or moves before actually taking a turn.
+export function pickTeamRetreatRoute(actor, roster, zoneGraph, forbiddenIds = new Set(), {
+  isSoloMatch = false, ruleset, ...options
+} = {}) {
+  const fallback = () => pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds, options);
+  if (isSoloMatch || ruleset?.pvp?.teamCombatEnabled === false || squadStrategy(actor) !== 'avoid'
+    || getCombatSpaceId(actor) !== WORLD_COMBAT_SPACE || forbiddenIds.has(String(actor.zoneId))) return fallback();
+  const from = String(actor.zoneId);
+  const allies = liveRoster(actor, roster).filter(row => idOf(row) !== idOf(actor) && shareCombatSpace(actor, row)
+    && areSameTeam(actor, row) && squadStrategy(row) === 'avoid');
+  if (!allies.length) return fallback();
+  const local = allies.filter(row => String(row.zoneId) === from);
+  const taken = new Set(allies.filter(row => getRetreatAvoidZoneId(row) === from).map(row => String(row.zoneId)));
+  const blocked = new Set(local.map(getRetreatAvoidZoneId).filter(Boolean));
+  // Only evaluate enemy-free routes. A clear endpoint behind an occupied
+  // street is not cover. With no common exit keep the actor's own escape.
+  const clear = collectTeamSafeRoutes(actor, roster, zoneGraph, forbiddenIds,
+    { ...options, enemyFree: true, allowStay: false }) || [];
+  const common = clear.filter(row => !blocked.has(row.nextStep));
+  const usable = common.length ? common : clear;
+  return usable.find(row => row.distance === 1 && taken.has(row.nextStep)) || pickSafeRouteCandidate(usable) || fallback();
+}
+
 // Recipe selection changes only the requested destination. Its internal
 // callbacks read this fixed squad; target-independent BFS results may be
 // shared here, but never passed to leader callbacks or the next squad/action.
@@ -225,6 +250,48 @@ function hasOpeningStopWork(actor, spawnState) {
     || Object.values(spawnState?.bosses || {}).some(row => here(row) && row.alive);
 }
 
+// Record only actual recipe needs on this batch's committed first edge.
+// Escorts yield incidental searches, never other recipes or another team.
+function sharedFieldNeeds(members, routes, recovering, recoverHpBelow) {
+  const needs = new Map();
+  for (const member of members) {
+    const step = routes.get(member)?.nextStep;
+    const growth = member._growthPlan;
+    const work = member === recovering?.member ? recovering.step
+      : Number(member.hp) > recoverHpBelow && growth?.targetId && !growth.blocked ? growth : null;
+    for (const row of work?.missing || []) {
+      if (!(Number(row.need) > 0) || !row.zones?.includes(step)) continue;
+      if (!needs.has(step)) needs.set(step, new Set());
+      needs.get(step).add(String(row.itemId));
+    }
+  }
+  return needs;
+}
+
+// A leader can run out of destinations before the rest of the party. Keep
+// a live equipment step if one remains. Otherwise draw one ordinary roam
+// decision from legal adjacent edges instead of reviving personal targets.
+function sharedRoamingMove({ leader, members, roster, zoneGraph, forbiddenIds, estimatePower, chooseRoamStep }) {
+  for (const member of members) {
+    const plan = member._growthPlan;
+    if (plan?.stage === 'late' && plan.targetId && !plan.blocked && plan.nextStep
+      && !forbiddenIds.has(String(plan.nextStep))) {
+      return { targets: [plan.nextStep], reason: plan.readyCraftId ? 'growth_craft' : 'growth_farm' };
+    }
+  }
+  const from = String(leader.zoneId);
+  const edges = collectTeamSafeRoutes(leader, roster, zoneGraph, forbiddenIds,
+    { estimatePower, travelParty: members, maxDepth: 1, allowStay: false }) || [];
+  const blocked = new Set(members.map(getRetreatAvoidZoneId).filter(Boolean));
+  const legal = edges.filter(route => !blocked.has(route.nextStep));
+  const quiet = legal.filter(route => !route.assessment.enemyCount);
+  const neighbors = (quiet.length ? quiet : legal).map(route => route.nextStep);
+  // An unavoidable return uses the existing one-decision guard, including
+  // its consumption on execution. No new destination is invented.
+  const step = neighbors.length ? chooseRoamStep(leader, neighbors) : edges[0]?.nextStep;
+  return { targets: [step || from], reason: '팀 탐색' };
+}
+
 export function buildTeamCoordination(options = {}) {
   const steps = buildTeamCoordinationSteps(options);
   let step = steps.next();
@@ -238,7 +305,8 @@ export function buildTeamCoordination(options = {}) {
 export function* buildTeamCoordinationSteps({
   roster = [], zoneGraph = {}, forbiddenIds = new Set(), day = 1, phase = 'morning',
   estimatePower = estimateMovePower, chooseLeaderMove = () => null, maxDepth = 3, isSoloMatch = false,
-  spawnState, ruleset, publicItems = [], getRotationHold = null, getOpeningStep = null,
+  spawnState, ruleset, publicItems = [], getRotationHold = null, getOpeningStep = null, chooseRoamStep = null,
+  getRecoveryStep = null,
   mapObj, kiosks = [],
 } = {}) {
   const plans = new Map();
@@ -292,8 +360,21 @@ export function* buildTeamCoordinationSteps({
       && ((reachable.get(zone) || 0) > 1 || !zones.some(candidate =>
         metrics.get(candidate).threat <= metrics.get(zone).threat && (reachable.get(candidate) || 0) > 1)) ? 1 : 0])) : null;
     zones.sort((a, b) => compare(a, b, reachable, farmingRanks));
-    let rallyZone = zones[0];
-    const rallySelection = rallyZone !== previousRally ? { reason: 'reachable_rendezvous',
+    // The survivor already across a safe edge should not be called back into
+    // the group's former fight by a majority at the origin. Use only fresh
+    // one-decision retreat memory and an actual occupied, reachable exit.
+    const escape = zones.length > 1 && !spawnState?.endgame && ruleset?.pvp?.teamCombatEnabled !== false
+      && !members.some(stillGrowing) && getCombatSpaceId(ordered[0]) === WORLD_COMBAT_SPACE
+      && safeMembers.find(row => {
+        const from = getRetreatAvoidZoneId(row), zone = String(row.zoneId);
+        return from && squadStrategy(row) === 'avoid' && metrics.get(zone).threat === 0
+          && reachable.get(zone) === members.length
+          && safeMembers.some(other => String(other.zoneId) === from && squadStrategy(other) === 'avoid')
+          && (zoneGraph[from] || []).map(String).includes(zone);
+      });
+    let rallyZone = escape ? String(escape.zoneId) : zones[0];
+    const rallySelection = escape ? { reason: 'retreat_rendezvous', who: idOf(escape), from: getRetreatAvoidZoneId(escape) }
+      : rallyZone !== previousRally ? { reason: 'reachable_rendezvous',
       previousZoneId: previousRally, previousReachableCount: reachable.get(previousRally),
       reachableCount: reachable.get(rallyZone) } : null;
     const leader = safeMembers.find((row) => String(row.zoneId) === rallyZone);
@@ -307,18 +388,36 @@ export function* buildTeamCoordinationSteps({
     // Synchronize only an already gathered, healthy squad in a safe region.
     // Opening farming, regrouping, danger/recovery and final-zone escape keep
     // their existing priorities; nobody is teleported or given a free action.
-    const canWaitForRotation = grouped && getRotationHold && !spawnState?.endgame
-      && members.every((row) => Number(row.hp) > Math.max(0, Number(ruleset?.ai?.recoverHpBelow ?? 38)))
-      // Waiting needs presence, not power. Keep the full assessment after the
-      // hold callbacks so recipe planning reads their latest roster state.
-      && getLocalTeamCombatants(leader, roster).enemies.length === 0;
+    const recoverHpBelow = Math.max(0, Number(ruleset?.ai?.recoverHpBelow ?? 38));
+    const healthy = members.every((row) => Number(row.hp) > recoverHpBelow);
+    const checkReadiness = grouped && getRotationHold && !spawnState?.endgame;
+    // Waiting needs presence, not power. Keep the full assessment after the
+    // hold callbacks so recipe planning reads their latest roster state.
+    const atContact = checkReadiness && !(Number(day) === 1 && phase === 'morning')
+      && getLocalTeamCombatants(leader, roster).enemies.length > 0;
+    const canWaitForRotation = checkReadiness && healthy && !atContact;
     const waitingFor = canWaitForRotation ? ordered.flatMap((row) => {
       const hold = getRotationHold(row);
       return hold ? [{ who: idOf(row), name: String(row.name || idOf(row)), ...hold }] : [];
     }) : [];
     const rotationWaiting = waitingFor.length > 0;
-    const canPlanRecipe = grouped && !rotationWaiting && !spawnState?.endgame
-      && members.every((row) => Number(row.hp) > Math.max(0, Number(ruleset?.ai?.recoverHpBelow ?? 38)))
+    // During contact never suppress the actor's turn. A partial squad may
+    // fight, flee or recover, but cannot start an optional rotation alone.
+    const coverContact = atContact && (!healthy || ordered.some(row => getRotationHold(row)));
+    // Follow a real recovery action. No-source regrouping alone must not pin
+    // the whole party indefinitely in a region without healing supplies.
+    let recovering = null;
+    if (checkReadiness && !healthy && !atContact && getRecoveryStep) {
+      const injured = ordered.filter(row => Number(row.hp) <= recoverHpBelow).sort((a, b) => Number(a.hp) - Number(b.hp));
+      for (const member of injured) {
+        const step = getRecoveryStep(member);
+        if (step) {
+          recovering = { member, step };
+          break;
+        }
+      }
+    }
+    const canPlanRecipe = grouped && !rotationWaiting && !coverContact && !spawnState?.endgame && healthy
       && !assessTeamCombat(leader, roster, { estimatePower, minRatio: retreatThreshold(leader, Number(ruleset?.ai?.fightAvoidMinRatio ?? 0.4)) }).shouldAvoid;
     const recipeRoute = createTeamRecipeRouteQuery(leader, roster, zoneGraph, forbiddenIds,
       { estimatePower, maxDepth: destinationDepth, travelParty: members });
@@ -329,7 +428,12 @@ export function* buildTeamCoordinationSteps({
       ? chooseTeamPurchaseMove({ members: ordered, publicItems, ruleset, mapObj, kiosks, day, phase,
         forbiddenIds, routeForZone: createTeamRecipeRouteQuery(leader, roster, zoneGraph, forbiddenIds,
           { estimatePower, maxDepth: destinationDepth, travelParty: members }) }) : null;
-    const proposed = grouped && !rotationWaiting ? teamResource || teamPurchase || chooseLeaderMove(leader) : null;
+    let proposed = coverContact ? { targets: [rallyZone], reason: '교전 중인 동료와 동행' }
+      : recovering ? { targets: [recovering.step.nextStep], reason: '회복 중인 동료와 동행' }
+      : grouped && !rotationWaiting ? teamResource || teamPurchase || chooseLeaderMove(leader) : null;
+    if (canPlanRecipe && !proposed?.targets?.length && chooseRoamStep) {
+      proposed = sharedRoamingMove({ leader, members: ordered, roster, zoneGraph, forbiddenIds, estimatePower, chooseRoamStep });
+    }
     let target = grouped && !rotationWaiting ? '' : rallyZone;
     let objective = null, sharedRoutes = null, sharedTargetBlocked = '', heldExit = '';
     if (grouped && !rotationWaiting) {
@@ -390,6 +494,8 @@ export function* buildTeamCoordinationSteps({
       }
     }
     if (!target) continue;
+    const fieldNeeds = sharedRoutes && checkReadiness && !coverContact
+      ? sharedFieldNeeds(ordered, sharedRoutes, recovering, recoverHpBelow) : null;
     // Sharing a region does not mean the squad has selected a common goal.
     // Keep the active farmer and its ready companions' real wait distinct.
     const growthWaitingFor = (!separated || opening?.waitingAt) && !grouped ? ordered.filter(stillGrowing).map(row => ({
@@ -452,11 +558,16 @@ export function* buildTeamCoordinationSteps({
         decision.nextStep = route.nextStep;
       }
       if (opening && route?.distance === 0 && !hasOpeningStopWork(actor, spawnState)) decision.waitForOpening = true;
+      if (recovering?.step.pending && route?.distance === 0 && Number(actor.hp) > recoverHpBelow
+        && !hasOpeningStopWork(actor, spawnState)) decision.waitForRecovery = true;
       regroupDecisions.set(idOf(actor), decision);
       if (!route) continue;
+      const demand = fieldNeeds?.get(route.nextStep);
       plans.set(idOf(actor), {
         mode: grouped ? 'team_rotate' : 'team_regroup', leaderId: idOf(leader),
         targetZoneId: String(target), nextStep: route.nextStep, memberCount: members.length,
+        ...(demand?.size && !actor._growthPlan?.targetId && Number(actor.hp) > recoverHpBelow
+          ? { deferredFieldItemIds: [...demand] } : {}),
         objectiveType: String(proposed?.objectiveType || ''),
         objectiveSubkind: String(proposed?.objectiveSubkind || ''),
         // Keep the leader's actual choice separate from the coordination mode.

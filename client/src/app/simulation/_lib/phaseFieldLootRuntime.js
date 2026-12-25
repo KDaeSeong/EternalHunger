@@ -70,7 +70,11 @@ export function runFieldLootPhase({
   }
   const searchPlan = recoverySearch ? recovery : growth;
   let nextPendingPickAssigned = !!pendingPickAssigned;
-  const loot = rollFieldLoot(mapObj, updated.zoneId, publicItems, ruleset, {
+  // An escort without a recipe must not take the beneficiary's ingredients
+  // as random loot. Keep the full catalog for crafting and actual demand.
+  const lootPool = fieldResources && !growing && !recoverySearch && state.deferredFieldItemIds?.length
+    ? publicItems.filter(item => !state.deferredFieldItemIds.includes(String(item?._id))) : publicItems;
+  const loot = rollFieldLoot(mapObj, updated.zoneId, lootPool, ruleset, {
     fieldResources,
     neededQtyById: searchPlan?.targetId ? Object.fromEntries(searchPlan.missing.map((row) => [row.itemId, row.need])) : undefined,
     moved: didMove,

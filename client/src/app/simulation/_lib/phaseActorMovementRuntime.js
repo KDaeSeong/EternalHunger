@@ -24,7 +24,7 @@ import {
   resolveActorNextMoveZone,
 } from './actorMovementDecisionHelpers';
 import { getLumiaWalkEtaSec } from './lumiaMapGeometryRuntime';
-import { assessTeamCombat, pickTeamSafeZone } from './teamTacticsRuntime';
+import { assessTeamCombat, pickTeamRetreatRoute, pickTeamSafeZone } from './teamTacticsRuntime';
 import { getActorTeamId } from './teamRuntime';
 import { refreshActorGrowthPlan, getActorGrowthCraftGoal } from './growthPlanRuntime';
 import { getGrowthSafeRoute } from './growthSafeRouteRuntime.js';
@@ -270,7 +270,8 @@ export function runActorMovementDecisionPhase({
     moveObjectiveSubkind = '';
     moveContestPressure = 0;
     const depthMax = Math.max(1, Math.floor(Number(aiCfg?.safeSearchDepth ?? 3)));
-    const pick = pickTeamSafeZone(updated, phaseSurvivors, zoneGraph, forbiddenIds, {
+    const pick = pickTeamRetreatRoute(updated, phaseSurvivors, zoneGraph, forbiddenIds, {
+      isSoloMatch, ruleset,
       maxDepth: depthMax,
       estimatePower,
       enemyFree: lowHpFleeInterrupt,

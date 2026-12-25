@@ -6,8 +6,8 @@ import { alliedControlAtImpact, getCharacterStatusSkillValue } from './character
 import { getUniqueResourceSnapshot, normalizeSkillResourceAmount } from './uniqueResourceRuntime.js';
 import { isStatusSupportSkill } from '../../../utils/characterStatusSkillDefinition.js';
 import { areSameTeam } from './teamRuntime.js';
-import { activeFocusId, matchesLocalFight } from './squadFocusRuntime.js';
-import { anticipateAllyHit } from './squadSupportRuntime.js';
+import { activeFocusId, matchesLocalFight, pendingSkillFocus } from './squadFocusRuntime.js';
+import { anticipateAllyHit, pendingSupportAid, supportUtilityAmounts } from './squadSupportRuntime.js';
 import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic.js';
 
 function actorId(actor) {
@@ -190,12 +190,12 @@ function hasUtilityPayload(def, idx) {
   return heal > 0 || shield > 0;
 }
 
-function utilityIsWorthUsing(target, def, idx, attacker = target) {
+function utilityIsWorthUsing(target, def, idx, attacker = target, healValue = null) {
   if (getCharacterStatusSkillValue(attacker, target, def) > 0) return true;
   if (getNetResourceGain(attacker, def) > 0) return true;
   if (!hasUtilityPayload(def, idx)) return false;
   const targetHp = hpSnapshot(target);
-  const heal = Array.isArray(def?.heal) ? Number(def.heal[idx] || 0) : 0;
+  const heal = healValue ?? (Array.isArray(def?.heal) ? Number(def.heal[idx] || 0) : 0);
   const shield = Array.isArray(def?.shield) ? Number(def.shield[idx] || 0) : 0;
   const maxTargetHpPct = readPct(def?.maxTargetHpPct, 0);
   const maxCasterHpPct = readPct(def?.maxCasterHpPct, 0);
@@ -204,15 +204,31 @@ function utilityIsWorthUsing(target, def, idx, attacker = target) {
   return canHeal || shield > 0;
 }
 
+function usefulHealing(attacker, target, def, idx, hp, opts, aid) {
+  if (def.type !== 'heal_skill') return Math.min(Math.max(0, Number(def.heal?.[idx] || 0)), Math.max(0, hp.maxHp - hp.hp));
+  const at = Math.round(((opts.atSec ?? opts.nowSec ?? 0) + Number(def.castDelaySec || 0)) * 1e6) / 1e6;
+  const reserved = aid.reduce((sum, pending) => pending.atSec <= at ? sum + pending.healAmount : sum, 0);
+  const missing = Math.max(0, hp.maxHp - hp.hp - reserved);
+  return missing ? Math.min(supportUtilityAmounts(attacker, target, def, idx).healAmount, missing) : 0;
+}
+
+// 접근만으로 시전을 예약하지 않는다. 사거리 외의 체력 조건과 유효 회복량은 시전 판단과 공유한다.
+export function canApproachForHeal(attacker, target, def, idx, opts) {
+  if (def.type !== 'heal_skill' || def.supportTargetScope === 'self'
+    || !casterPassesHpCondition(attacker, def) || !targetPassesHpCondition(target, def)) return false;
+  const amount = usefulHealing(attacker, target, def, idx, hpSnapshot(target), opts, pendingSupportAid(attacker, target, opts));
+  return amount > 0 && utilityIsWorthUsing(target, def, idx, attacker, amount);
+}
+
 function scoreSupportTarget({ target, def, idx, attacker, opts }) {
   const hp = hpSnapshot(target);
-  const heal = Array.isArray(def?.heal) ? Math.max(0, Number(def.heal[idx] || 0)) : 0;
+  const aid = def.type === 'heal_skill' ? pendingSupportAid(attacker, target, opts) : [];
   const shield = Array.isArray(def?.shield) ? Math.max(0, Number(def.shield[idx] || 0)) : 0;
-  const missingHp = Math.max(0, hp.maxHp - hp.hp);
-  const healValue = Math.min(heal, missingHp);
+  const healValue = usefulHealing(attacker, target, def, idx, hp, opts, aid);
   const shieldValue = shield > 0 ? shield * (1.1 + Math.max(0, 1 - hp.ratio)) : 0;
   return {
-    ...anticipateAllyHit(attacker, target, def, idx, hp, opts),
+    ...anticipateAllyHit(attacker, target, def, idx, hp, { ...opts, aid }),
+    healValue,
     clusterCount: 0,
     expectedDamage: 0,
     killable: false,
@@ -243,7 +259,8 @@ function selectSupportTarget({
     .filter((target) => targetPassesHpCondition(target, def))
     .map((target) => scoreSupportTarget({ target, def, idx, attacker, opts }))
     .sort((a, b) => Number(!!b.rescue) - Number(!!a.rescue) || b.score - a.score);
-  const useful = supportCandidates.filter((entry) => entry.supportThreat || utilityIsWorthUsing(entry.target, def, idx, attacker));
+  const useful = supportCandidates.filter((entry) => entry.supportThreat
+    || utilityIsWorthUsing(entry.target, def, idx, attacker, entry.healValue));
   return {
     scored: supportCandidates,
     best: useful[0] || null,
@@ -258,13 +275,15 @@ function isBasicAttackEnhanceSkill(def) {
 // The input is the legal, already scored cast pool. Do not trade a confirmed
 // control combination, extra splash hits or an explicit instruction for a mark.
 function selectFocusedSkill(attacker, def, scored, opts, minDamage, minSplash) {
-  const mark = activeFocusId(attacker, opts.atSec ?? opts.nowSec ?? 0);
-  if (!mark || def.type !== 'attack_skill' || def.targetPriority !== 'auto' || def.useCondition !== 'auto') return null;
+  if (def.type !== 'attack_skill' || def.targetPriority !== 'auto' || def.useCondition !== 'auto') return null;
+  const active = activeFocusId(attacker, opts.atSec ?? opts.nowSec ?? 0);
+  const mark = active || pendingSkillFocus(attacker, scored, def, opts.squadControl);
+  if (!mark) return null;
   const marked = scored.find(row => actorId(row.target) === mark);
   if (!marked || !matchesLocalFight(attacker, marked.target)) return null;
   const viable = row => row.expectedDamage > 0 && row.expectedDamage >= minDamage && row.clusterCount >= minSplash
     && !getDamageBlockReason(attacker, row.target);
-  const chosen = (row, focusReason) => ({ ...row, focusReason, previousFocusId: mark });
+  const chosen = (row, focusReason) => active ? { ...row, focusReason, previousFocusId: mark } : row;
   if (getDamageBlockReason(attacker, marked.target)) {
     const open = scored.find(viable);
     return open ? chosen(open, 'protected_switch') : null;
