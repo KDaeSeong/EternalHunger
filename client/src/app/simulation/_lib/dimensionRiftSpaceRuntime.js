@@ -19,6 +19,7 @@ export function getDimensionRiftEntryIssue(actor, rift, nowSec = null) {
 }
 
 function changeSpace(actor, nextSpaceId) {
+  delete actor._retreatExit;
   actor._combatSpaceId = nextSpaceId;
   if (actor._spatial) actor._spatial = { ...actor._spatial, combatSpaceId: nextSpaceId };
   actor._combatIntent = null;
@@ -26,6 +27,7 @@ function changeSpace(actor, nextSpaceId) {
   actor._spatialLastSeen = null;
   actor._forcedControlState = null;
   actor._combatContributions = {};
+  delete actor._lastPvpHit;
   actor.lastDamagedBy = '';
   actor.lastDamagedPhaseIdx = -9999;
   // Do not heal, cleanse, refund attacks/skills, or erase an in-flight cast.

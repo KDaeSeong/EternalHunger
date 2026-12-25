@@ -49,7 +49,7 @@ const done = new Map();
 function remember(index, version, row) {
   const args = [[row.index, row.rotation], [row.team, row.style, row.seed], [row.style]][index];
   const id = key(index, args, version);
-  if (index === 0 && extended) assert.ok(row.teams.every(t => Number.isInteger(t.reunions)), 'Outdated measurements ' + id);
+  if (index === 0) assert.ok(row.teams.every(t => Number.isInteger(t.lostAfterExit) && Number.isInteger(t.afterBattleUses)), 'Outdated measurements ' + id);
   assert.equal(row.engine, versions[version], id);
   assert.ok(!done.has(id), 'Duplicate result ' + id);
   assert.ok(/^team:[1-8]$/.test(row.winner) && (row.end ?? row.seconds) > 0 && (row.count ?? row.eventCount) > 0, id);
@@ -86,6 +86,7 @@ function run(index, args, version) {
     const env = { ...process.env, NODE_NO_WARNINGS: '1' };
     delete env.EH_SQUAD_GUEST_SKILLS;
     env.EH_SQUAD_EXTENDED = extended ? '1' : '0';
+    env.EH_SQUAD_METRICS_URL = new URL('./lib/squad-disengagement-metrics.mjs', import.meta.url).href;
     if (version === 'base' && injectKit) env.EH_SQUAD_GUEST_SKILLS = kit;
     const child = spawn(process.execPath, ['--input-type=module', '-', ...args], {
       cwd: resolve(roots[version], 'scripts'), env, windowsHide: true,

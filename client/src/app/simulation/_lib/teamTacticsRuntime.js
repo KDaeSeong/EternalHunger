@@ -6,7 +6,8 @@ import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic
 import { captureMovementObjective, isMovementObjectiveAvailable } from './movementObjectiveRuntime.js';
 import { chooseTeamResourceMove } from './teamResourceGoalRuntime.js';
 import { chooseTeamPurchaseMove } from './teamPurchaseGoalRuntime.js';
-import { getRetreatAvoidZoneId } from './retreatDecisionMemoryRuntime.js';
+import { getRetreatAvoidZoneId, getRetreatExit } from './retreatDecisionMemoryRuntime.js';
+import { preferRetreatLanding, reviewRetreatDeparture } from './squadWithdrawalRuntime.js';
 
 const idOf = (actor) => String(actor?._id || actor?.id || '');
 const alive = (actor) => actor && Number(actor.hp || 0) > 0 && !isDimensionRiftDefeated(actor);
@@ -134,12 +135,12 @@ export function pickTeamRetreatRoute(actor, roster, zoneGraph, forbiddenIds = ne
   isSoloMatch = false, ruleset, ...options
 } = {}) {
   const fallback = () => pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds, options);
-  if (isSoloMatch || ruleset?.pvp?.teamCombatEnabled === false || squadStrategy(actor) !== 'avoid'
+  const style = squadStrategy(actor);
+  if (isSoloMatch || ruleset?.pvp?.teamCombatEnabled === false
     || getCombatSpaceId(actor) !== WORLD_COMBAT_SPACE || forbiddenIds.has(String(actor.zoneId))) return fallback();
   const from = String(actor.zoneId);
-  const allies = liveRoster(actor, roster).filter(row => idOf(row) !== idOf(actor) && shareCombatSpace(actor, row)
-    && areSameTeam(actor, row) && squadStrategy(row) === 'avoid');
-  if (!allies.length) return fallback();
+  const allies = style === 'avoid' ? liveRoster(actor, roster).filter(row => idOf(row) !== idOf(actor)
+    && shareCombatSpace(actor, row) && areSameTeam(actor, row) && squadStrategy(row) === 'avoid') : [];
   const local = allies.filter(row => String(row.zoneId) === from);
   const taken = new Set(allies.filter(row => getRetreatAvoidZoneId(row) === from).map(row => String(row.zoneId)));
   const blocked = new Set(local.map(getRetreatAvoidZoneId).filter(Boolean));
@@ -147,9 +148,22 @@ export function pickTeamRetreatRoute(actor, roster, zoneGraph, forbiddenIds = ne
   // street is not cover. With no common exit keep the actor's own escape.
   const clear = collectTeamSafeRoutes(actor, roster, zoneGraph, forbiddenIds,
     { ...options, enemyFree: true, allowStay: false }) || [];
+  // 추격자가 따라왔고 유일하게 비어 있는 출구가 원래 지역이면
+  // 자발적 복귀 보류보다 실제 위협에서 벗어나는 행동이 우선한다.
+  const previous = getRetreatExit(actor)?.from;
+  if (!clear.length && previous && previous === getRetreatAvoidZoneId(actor)
+    && getLocalTeamCombatants(actor, roster).enemies.length) {
+    const emergency = pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds, {
+      ...options, maxDepth: 1, targetZoneId: previous, enemyFree: true, allowStay: false,
+      excludedZoneIds: [...(options.excludedZoneIds || [])].filter(zone => zone !== previous),
+    });
+    if (emergency) return emergency;
+  }
   const common = clear.filter(row => !blocked.has(row.nextStep));
   const usable = common.length ? common : clear;
-  return usable.find(row => row.distance === 1 && taken.has(row.nextStep)) || pickSafeRouteCandidate(usable) || fallback();
+  return usable.find(row => row.distance === 1 && taken.has(row.nextStep))
+    || pickSafeRouteCandidate(preferRetreatLanding(actor, roster, usable, zoneGraph, forbiddenIds, options.excludedZoneIds))
+    || fallback();
 }
 
 // Recipe selection changes only the requested destination. Its internal
@@ -435,13 +449,32 @@ export function* buildTeamCoordinationSteps({
       proposed = sharedRoamingMove({ leader, members: ordered, roster, zoneGraph, forbiddenIds, estimatePower, chooseRoamStep });
     }
     let target = grouped && !rotationWaiting ? '' : rallyZone;
-    let objective = null, sharedRoutes = null, sharedTargetBlocked = '', heldExit = '';
+    let objective = null, sharedRoutes = null, sharedTargetBlocked = '', heldExit = '', retreatReview = null;
     if (grouped && !rotationWaiting) {
       const candidates = [...new Set((proposed?.targets || []).map(zone => String(zone || '')).filter(Boolean))];
       const requiresSource = !!spawnState && ['natural_core', 'boss', 'legendary_crate', 'transcend_crate', 'dimension_rift']
         .includes(String(proposed?.objectiveType || ''));
       const queriesByActor = new Map();
       const blockedFirstSteps = new Set(members.map(getRetreatAvoidZoneId).filter(Boolean));
+      // 먼저 떠난 한 대원의 위험 판단으로 팀 전체가 갈라지지 않도록
+      // 함께 도착할 전력을 반영하고, 기존의 공동 우회로 탐색을 재사용한다.
+      const exits = !spawnState?.endgame && healthy && !coverContact ? ordered.filter(row => getRetreatExit(row)) : [];
+      const reviews = new Map();
+      if (exits.length) {
+        const arrival = createRouteCombatAssessment(leader, roster, members, estimatePower);
+        for (const step of (zoneGraph[rallyZone] || []).map(String)) {
+          if (blockedFirstSteps.has(step) || forbiddenIds.has(step)) continue;
+          const assessment = arrival(step);
+          if (!assessment.enemyCount) continue;
+          for (const member of exits) {
+            const review = reviewRetreatDeparture(member, step, assessment, ruleset);
+            if (!review) continue;
+            reviews.set(step, review);
+            blockedFirstSteps.add(step);
+            break;
+          }
+        }
+      }
       let rejectedReason = '';
       // Keep the leader's order, but a rejected first destination must not
       // discard its safe alternatives or restore individual unsafe targets.
@@ -491,6 +524,7 @@ export function* buildTeamCoordinationSteps({
       }
       if (!target && candidates.length) {
         target = candidates[0]; sharedTargetBlocked = heldExit ? 'reentry' : rejectedReason || 'replanned';
+        retreatReview = reviews.get(heldExit);
       }
     }
     if (!target) continue;
@@ -527,6 +561,7 @@ export function* buildTeamCoordinationSteps({
       }
       if (sharedTargetBlocked) {
         if (heldExit) decision.heldExit = heldExit;
+        if (retreatReview) decision.retreatReview = retreatReview;
         // The movement phase already implements an explicit path-blocked hold.
         // Publish that contract instead of allowing an individual fallback.
         regroupDecisions.set(idOf(actor), decision);

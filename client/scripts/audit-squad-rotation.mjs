@@ -8,6 +8,8 @@ const { createRandomIsolationInput, runRandomIsolationMatch } = await import('./
 const { getCombatSpaceId } = await import('../src/utils/combatSpaceLogic.js');
 const { assignStrategies, SQUAD_STRATEGIES } = await import('../src/app/simulation/_lib/squadStrategyRuntime.js');
 const { SIMULATION_ENGINE_VERSION } = await import('../src/app/simulation/_generated/simulationEngineVersion.js');
+// Both versions must use the same observer, even if the baseline predates these counters.
+const { auditDisengagement } = await import(process.env.EH_SQUAD_METRICS_URL || './lib/squad-disengagement-metrics.mjs');
 const digest = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 const seeds = ['1789192220412', '1101', '2202', '3303', '20261010', '1618', '7203', '20261224'];
 const rosters = ['EVALUATION_SETUP:1789192220412', 'FIXTURE:initial-roster', 'roster-1618', 'roster-7203'];
@@ -193,6 +195,9 @@ async function measure(fixture, index, rotation) {
       if (e.escaped && !e.caught) team.escaped++;
     }
   }
+  const traceTeam = process.argv[4];
+  if (traceTeam) assert.ok(byTeam.has(traceTeam), 'Expected team:1 through team:8');
+  const losses = auditDisengagement(events, owner, traceTeam);
   const winner = evidence.ending.winnerTeamId;
   assert.ok(byTeam.has(winner));
   for (const t of teams) {
@@ -200,11 +205,13 @@ async function measure(fixture, index, rotation) {
     assert.ok(t.joint >= t.sameTarget && t.dayOneMember >= t.dayOneAlone);
     assert.ok(t.reunions >= t.split20 + t.held20 && t.opens >= t.isolatedOpens);
     assert.ok(t.retreatMoves >= t.retreatJoined + t.retreatAlone + t.retreatDeaths);
+    assert.ok(t.lostAfterExit <= t.retreatDeaths && t.lostAfterExit <= t.deaths);
+    assert.ok(t.pursuits >= t.caught && t.pursuits >= t.pursuitDeaths && t.pursuits >= t.pursuitKills);
     for (const k of ['isolated', 'member', 'postGrowthAlone', 'postGrowth', 'dayOneAlone', 'dayOneMember', 'damage']) t[k] = +t[k].toFixed(3);
   }
   return { engine: SIMULATION_ENGINE_VERSION, seed, index, rotation, lineup: digest(fixture.survivors), input: digest(input),
     winner, end: evidence.ending.atSec, count: events.length, events: evidence.eventDigest, frames: evidence.frameDigest,
-    final: digest(finalFrame), rng: digest(evidence.random), teams };
+    final: digest(finalFrame), rng: digest(evidence.random), teams, ...(traceTeam ? { losses } : {}) };
 }
 
 for (const index of select(seeds, process.argv[2])) {

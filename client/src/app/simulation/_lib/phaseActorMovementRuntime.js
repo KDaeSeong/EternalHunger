@@ -37,9 +37,11 @@ import { getActorDimensionRiftId } from './dimensionRiftSpaceRuntime.js';
 import { getAvailableMovementObjective, isMovementObjectiveAvailable, publishMovementObjective } from './movementObjectiveRuntime.js';
 import { isOpeningFarmPhase } from './pvpPhaseRuntime.js';
 import { buildActorRecoveryPlan } from './recoveryPlanRuntime.js';
+import { reviewRetreatDeparture } from './squadWithdrawalRuntime.js';
 import {
   consumeRetreatAvoidDecision,
   getRetreatAvoidZoneId,
+  getRetreatExit,
   rememberRetreatOrigin,
 } from './retreatDecisionMemoryRuntime.js';
 
@@ -329,11 +331,25 @@ export function runActorMovementDecisionPhase({
   // one graph edge and charge its ordinary travel time below.
   if (endgameMove) nextMove.nextZoneId = endgameMove.nextStep;
   let retreatCooldownHeld = false;
+  let retreatReview = null;
   if (!mustEscape && !endgameMove) {
     const heldForReentry = activeTeamPlan?.mode === 'team_regroup_wait'
       && state.teamRegroupDecision?.heldExit === retreatAvoidZoneId;
-    if (retreatAvoidZoneId && (heldForReentry || String(nextMove.nextZoneId || '') === retreatAvoidZoneId)) {
-      consumeRetreatAvoidDecision(updated);
+    // 긴급 후퇴 경로는 이미 직전 구역을 제외하고 탐색한 뒤, 유일하게
+    // 비어 있는 출구인 경우에만 그 구역을 다시 허용했다.
+    const immediateReturn = !fleeInterruptReason && retreatAvoidZoneId
+      && (heldForReentry || String(nextMove.nextZoneId || '') === retreatAvoidZoneId);
+    if (!immediateReturn && !isSoloMatch && pvpEnabled && !fleeInterruptReason && !recovering
+      && ruleset?.pvp?.teamCombatEnabled !== false) {
+      if (activeTeamPlan?.mode === 'team_regroup_wait') retreatReview = state.teamRegroupDecision?.retreatReview;
+      else if (getRetreatExit(updated) && nextMove.nextZoneId !== currentZone
+        && !(activeTeamPlan?.mode === 'team_rotate' && state.teamRegroupDecision?.stage === 'together')) {
+        const arrival = assessTeamCombat(updated, phaseSurvivors, { estimatePower, zoneId: nextMove.nextZoneId });
+        retreatReview = reviewRetreatDeparture(updated, nextMove.nextZoneId, arrival, ruleset);
+      }
+    }
+    if (immediateReturn || retreatReview) {
+      if (immediateReturn) consumeRetreatAvoidDecision(updated);
       nextMove.nextZoneId = currentZone;
       retreatCooldownHeld = true;
       activeTeamPlan = null;
@@ -344,7 +360,9 @@ export function runActorMovementDecisionPhase({
       moveObjectiveType = '';
       moveObjectiveSubkind = '';
       moveContestPressure = 0;
-      addLog(`🧭 [${updated.name}] 직전 위험 지역(${getZoneName(retreatAvoidZoneId)}) 즉시 복귀를 한 차례 보류합니다.`, 'normal');
+      addLog(retreatReview
+        ? `🧭 [${updated.name}] 후퇴 후 ${getZoneName(retreatReview.zoneId)} 진입 보류 · 아군 ${retreatReview.allies}명 / 적 ${retreatReview.enemies}명`
+        : `🧭 [${updated.name}] 직전 위험 지역(${getZoneName(retreatAvoidZoneId)}) 즉시 복귀를 한 차례 보류합니다.`, 'normal');
     }
   }
   const movementBlocked = !canMoveByStatus(updated);
@@ -369,8 +387,8 @@ export function runActorMovementDecisionPhase({
     consumeRetreatAvoidDecision(updated);
   }
   if (didChangeZone && !mustEscape && (String(moveReason || '').startsWith('flee:') || moveReason === 'recover')) {
-    rememberRetreatOrigin(updated, currentZone);
-  }
+    rememberRetreatOrigin(updated, currentZone, { to: nextZoneId, isSoloMatch, ruleset });
+  } else if (updated._retreatExit && (didChangeZone || currentZone !== updated._retreatExit.zoneId)) delete updated._retreatExit;
   const moveEtaSec = usedHyperloopMove
     ? hyperloopDelaySec
     : (didChangeZone ? getLumiaWalkEtaSec(currentZone, nextZoneId) : 1);
@@ -446,7 +464,7 @@ export function runActorMovementDecisionPhase({
     const reason = String(moveReason || '').replace(/^flee:/, '');
     updated._teamDecision = { ...teamAssessment, reason, leaderId: activeTeamPlan?.leaderId || '', targetZoneId: movementTargetZoneId || nextZoneId,
       objectiveType: moveObjectiveType, objectiveSubkind: moveObjectiveSubkind, movementObjective, sharedGoalReason,
-      decisionEvidence, retreatOutcome };
+      decisionEvidence, retreatOutcome, ...(retreatReview ? { retreatReview } : {}) };
     emitRunEvent('team_decision', {
       who: String(updated._id || ''), teamId: getActorTeamId(updated),
       from: currentZone, to: nextZoneId, moved: didChangeZone, ...updated._teamDecision,

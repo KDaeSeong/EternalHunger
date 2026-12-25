@@ -6,8 +6,8 @@ import { alliedControlAtImpact, getCharacterStatusSkillValue } from './character
 import { getUniqueResourceSnapshot, normalizeSkillResourceAmount } from './uniqueResourceRuntime.js';
 import { isStatusSupportSkill } from '../../../utils/characterStatusSkillDefinition.js';
 import { areSameTeam } from './teamRuntime.js';
-import { activeFocusId, matchesLocalFight, pendingSkillFocus } from './squadFocusRuntime.js';
-import { anticipateAllyHit, pendingSupportAid, supportUtilityAmounts } from './squadSupportRuntime.js';
+import { activeFocusId, matchesLocalFight, pendingSkillFocus, shareFinishingBlows } from './squadFocusRuntime.js';
+import { anticipateAllyHit, pendingSupportAid, selectAllyInterception, supportUtilityAmounts } from './squadSupportRuntime.js';
 import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic.js';
 
 function actorId(actor) {
@@ -222,7 +222,7 @@ export function canApproachForHeal(attacker, target, def, idx, opts) {
 
 function scoreSupportTarget({ target, def, idx, attacker, opts }) {
   const hp = hpSnapshot(target);
-  const aid = def.type === 'heal_skill' ? pendingSupportAid(attacker, target, opts) : [];
+  const aid = def.type === 'heal_skill' || def.type === 'shield_skill' ? pendingSupportAid(attacker, target, opts) : [];
   const shield = Array.isArray(def?.shield) ? Math.max(0, Number(def.shield[idx] || 0)) : 0;
   const healValue = usefulHealing(attacker, target, def, idx, hp, opts, aid);
   const shieldValue = shield > 0 ? shield * (1.1 + Math.max(0, 1 - hp.ratio)) : 0;
@@ -259,8 +259,8 @@ function selectSupportTarget({
     .filter((target) => targetPassesHpCondition(target, def))
     .map((target) => scoreSupportTarget({ target, def, idx, attacker, opts }))
     .sort((a, b) => Number(!!b.rescue) - Number(!!a.rescue) || b.score - a.score);
-  const useful = supportCandidates.filter((entry) => entry.supportThreat
-    || utilityIsWorthUsing(entry.target, def, idx, attacker, entry.healValue));
+  const useful = supportCandidates.filter((entry) => !entry.skipShield && (entry.supportThreat
+    || utilityIsWorthUsing(entry.target, def, idx, attacker, entry.healValue)));
   return {
     scored: supportCandidates,
     best: useful[0] || null,
@@ -347,7 +347,7 @@ export function selectCharacterSkillAiDecision({
 
     return {
       shouldUse: true,
-      reason: best.supportThreat ? 'preemptive_heal' : useCondition !== 'auto' ? useCondition
+      reason: best.supportThreat ? (def.type === 'shield_skill' ? 'ally_shield' : 'preemptive_heal') : useCondition !== 'auto' ? useCondition
         : def.statusEffects?.length ? 'support_status' : 'support_low_hp',
       ...(best.supportThreat && { supportThreat: best.supportThreat, rescue: best.rescue }),
       target: best.target,
@@ -390,7 +390,9 @@ export function selectCharacterSkillAiDecision({
     .sort((a, b) => b.score - a.score);
   const minExpectedDamage = useCondition === 'harass' ? 0 : Math.max(0, Number(def?.minExpectedDamage ?? 1));
   const minSplashTargets = Math.max(0, Math.floor(Number(def?.minSplashTargets || 0)));
-  const best = selectFocusedSkill(attacker, def, scored, opts, minExpectedDamage, minSplashTargets) || scored[0];
+  const selected = selectAllyInterception(attacker, supportTargets, scored, def, minSplashTargets, opts)
+    || selectFocusedSkill(attacker, def, scored, opts, minExpectedDamage, minSplashTargets) || scored[0];
+  const best = shareFinishingBlows(attacker, selected, scored, def, opts, minExpectedDamage, minSplashTargets);
   const utilityUseful = utilityIsWorthUsing(attacker, def, idx) || best.statusValue > 0 || resourceValue > 0 || best.movementValue > 0;
   const recastPressure = stage === 2 && Number(def?.recastWindowSec || 0) > 0;
   const casterHp = hpSnapshot(attacker);
@@ -410,12 +412,13 @@ export function selectCharacterSkillAiDecision({
 
   return {
     shouldUse: true,
-    reason: best.killable ? 'killable' : useCondition !== 'auto' ? useCondition
+    reason: best.rescue ? 'ally_intercept' : best.killable ? 'killable' : useCondition !== 'auto' ? useCondition
       : best.followUp ? 'ally_control'
       : resourceValue > 0 && best.expectedDamage <= 0 ? 'resource_gain'
         : best.movementValue > 0 && best.expectedDamage <= 0 ? `movement_${best.movementMode}` : priority,
     target: best.target,
     targetPriority: priority,
+    ...(best.rescue && { supportThreat: best.supportThreat, rescue: true }),
     ...(best.focusReason && { focusReason: best.focusReason, previousFocusId: best.previousFocusId }),
     targetScore: best.score,
     expectedDamage: best.expectedDamage,

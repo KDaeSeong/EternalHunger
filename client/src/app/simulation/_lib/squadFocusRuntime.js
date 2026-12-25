@@ -4,7 +4,7 @@ import { canBasicAttackByStatus, getDamageBlockReason, getForcedControlEffect, g
 import { areSameTeam, getActorTeamId } from './teamRuntime.js';
 import { squadStrategy } from './squadStrategyRuntime.js';
 import { calculateCombatDamage } from './combatDamageRuntime.js';
-import { canObserveActor, isInBasicAttackRange } from './combatSpatialRuntime.js';
+import { canObserveActor, isInBasicAttackRange, SPATIAL_STEP_SEC } from './combatSpatialRuntime.js';
 
 const idOf = row => String(row?._id || row?.id || '');
 export const FOCUS_DURATION_SEC = 3;
@@ -58,7 +58,28 @@ export function shareSkillFocus(actor, target, cast, survivorMap, newDeadIds, no
   for (const member of members) setTeamFocus(member, nextId, nowSec);
 }
 
-// 아직 피해가 확정되지 않은 동료의 공격은 같은 시점의 자동 기술 선택에만 참고한다.
+function sharesLiveAttack(actor, ally, target) {
+  const cast = ally._pendingCharacterCast;
+  return cast?.def?.type === 'attack_skill' && cast.decision?.expectedDamage > 0 && !ally._wildlifeHunt
+    && areSameTeam(actor, ally) && matchesLocalFight(actor, target) && matchesLocalFight(ally, target)
+    && !getDamageBlockReason(ally, target, { type: cast.def.damageType || 'skill' });
+}
+
+// 평타가 먼저 나갈 때 다음 이동 판단 전 발동할 동료의 공격을 참고한다. 실제 표식은 적중 후에만 쓴다.
+export function imminentBasicFocus(actor, targets, roster, atSec, validCast) {
+  let first;
+  for (const ally of roster) {
+    const cast = ally._pendingCharacterCast;
+    if (cast?.def?.type !== 'attack_skill' || !(cast.releaseAtSec > atSec && cast.releaseAtSec <= atSec + SPATIAL_STEP_SEC)
+      || !areSameTeam(actor, ally) || !validCast(ally, cast)) continue;
+    const target = targets.find(row => idOf(row) === cast.targetId);
+    if (!sharesLiveAttack(actor, ally, target) || cast.decision.expectedDamage >= Number(target.hp) + getShieldValue(target)) continue;
+    if (!first || cast.releaseAtSec < first.releaseAtSec
+      || (cast.releaseAtSec === first.releaseAtSec && cast.targetId < first.targetId)) first = cast;
+  }
+  return first?.targetId || '';
+}
+
 // 예약 취소, 면역, 사망 예상이면 따르지 않고, 실제 표식과 만료 시간도 쓰지 않는다.
 export function pendingSkillFocus(attacker, scored, def, context) {
   if (!context?.pending?.length) return '';
@@ -68,12 +89,32 @@ export function pendingSkillFocus(attacker, scored, def, context) {
     const cast = ally._pendingCharacterCast;
     if (cast.releaseAtSec > impact || !(cast.decision?.expectedDamage > 0)) continue;
     const target = scored.find(row => idOf(row.target) === cast.targetId)?.target;
-    if (!matchesLocalFight(attacker, target) || !matchesLocalFight(ally, target)
-      || getDamageBlockReason(ally, target) || cast.decision.expectedDamage >= Number(target.hp) + getShieldValue(target)) continue;
+    if (!sharesLiveAttack(attacker, ally, target) || cast.decision.expectedDamage >= Number(target.hp) + getShieldValue(target)) continue;
     if (!first || cast.releaseAtSec < first.releaseAtSec
       || (cast.releaseAtSec === first.releaseAtSec && cast.targetId < first.targetId)) first = cast;
   }
   return first?.targetId || '';
+}
+
+// 먼저 발동하는 동료의 직접 공격이 이미 처치할 것으로 보이고 다른 확실한 마무리도 있을 때만 분담한다.
+// 대안이 없거나 동시 발동, 광역·제어 연계 손실, 명시된 우선순위가 있으면 원래 선택을 유지한다.
+export function shareFinishingBlows(actor, best, scored, def, opts, minDamage, minSplash) {
+  if (!best.killable || scored.length < 2 || !opts.squadControl?.pending?.length || !opts.pendingDamage
+    || def.type !== 'attack_skill' || def.targetPriority !== 'auto' || def.useCondition !== 'auto') return best;
+  const impact = Math.round((opts.atSec + def.castDelaySec) * 1e6) / 1e6;
+  const covered = target => opts.squadControl.pending.some(ally => {
+    const cast = ally._pendingCharacterCast;
+    return cast.targetId === idOf(target) && cast.releaseAtSec < impact && sharesLiveAttack(actor, ally, target)
+      && opts.pendingDamage(ally, target, cast) >= Number(target.hp) + getShieldValue(target);
+  });
+  if (!covered(best.target)) return best;
+  const other = scored.find(row => row.killable && row.target !== best.target && row.expectedDamage >= minDamage
+    && row.clusterCount >= Math.max(best.clusterCount, minSplash) && (!best.followUp || row.followUp)
+    && matchesLocalFight(actor, row.target) && !covered(row.target));
+  if (!other) return best;
+  const mark = activeFocusId(actor, opts.atSec);
+  if (!mark) return other;
+  return { ...other, focusReason: mark === idOf(other.target) ? 'focus_fire' : 'finish_switch', previousFocusId: mark };
 }
 
 // Targets have already passed the caller's range, sight, team and status gates.
@@ -81,19 +122,22 @@ export function pendingSkillFocus(attacker, scored, def, context) {
 export function chooseBasicFocus(actor, targets, mark = '', current = '', preferred = '') {
   if (!targets.length) return null;
   const marked = mark && targets.find(row => idOf(row) === mark);
+  const blocked = row => getDamageBlockReason(actor, row, { type: 'basic' });
+  const finish = row => calculateCombatDamage(actor, row, { critical: false }).damage >= Number(row.hp) + getShieldValue(row);
   if (!marked) {
-    return { target: targets.slice().sort((a, b) => compareTeamTargets(a, b, preferred, current))[0] };
+    if (targets.length === 1) return { target: targets[0] };
+    const ordered = targets.slice().sort((a, b) => compareTeamTargets(a, b, preferred, current));
+    const open = ordered.filter(row => !blocked(row));
+    return { target: open.find(finish) || open[0] || ordered[0] };
   }
   if (targets.length > 1) {
-    const blocked = row => getDamageBlockReason(actor, row, { type: 'basic' });
-    const finish = row => calculateCombatDamage(actor, row, { critical: false }).damage >= Number(row.hp) + getShieldValue(row);
     const protectedMark = !!blocked(marked);
     const alternatives = targets.filter(row => row !== marked && !blocked(row))
       .sort((a, b) => compareTeamTargets(a, b, '', current));
-    if (protectedMark && alternatives.length) {
-      return { target: alternatives[0], focusReason: 'protected_switch', previousFocusId: mark };
-    }
     const finisher = alternatives.find(finish);
+    if (protectedMark && alternatives.length) {
+      return { target: finisher || alternatives[0], focusReason: 'protected_switch', previousFocusId: mark };
+    }
     if (finisher && !finish(marked)) return { target: finisher, focusReason: 'finish_switch', previousFocusId: mark };
   }
   return { target: marked, focusReason: 'focus_fire', previousFocusId: mark };

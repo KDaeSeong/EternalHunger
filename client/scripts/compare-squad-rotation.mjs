@@ -41,6 +41,13 @@ function summarize(filename) {
       assert.ok(team.member >= team.isolated && team.member >= team.postGrowth && team.postGrowth >= team.postGrowthAlone);
       assert.ok(team.escaped <= team.chases && team.opens <= team.encounters && team.focus <= team.strikes);
       assert.ok(team.isolatedDeaths <= team.deaths);
+      if (Object.hasOwn(team, 'lostAfterExit')) {
+        assert.ok(team.lostAfterExit <= team.deaths && team.lostAfterExit <= team.retreatDeaths);
+        assert.ok(team.lostAtExit + team.lostAtOrigin <= team.lostAfterExit);
+        assert.ok(team.returnMoves <= team.retreatMoves && team.hitAfterExit <= team.retreatMoves);
+        assert.ok(team.pursuits >= Math.max(team.pursuitDeaths, team.caught, team.pursuitKills));
+        assert.ok(team.afterBattleHeals <= team.afterBattleUses);
+      }
       if (seedCount === 16 || Object.hasOwn(team, 'reunions')) {
         assert.ok(team.reunions >= team.held20 + team.split20);
         assert.ok(team.retreatMoves >= team.retreatJoined + team.retreatAlone + team.retreatDeaths);

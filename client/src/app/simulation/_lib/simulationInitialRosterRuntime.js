@@ -276,6 +276,8 @@ export function buildInitialSimulationRoster({
     delete seededBase._spatial;
     delete seededBase._spatialMotion;
     delete seededBase._spatialLastSeen;
+    delete seededBase._lastPvpHit;
+    delete seededBase._retreatExit;
     delete seededBase._forcedControlState;
     delete seededBase._spatialPatrolIndex;
     delete seededBase._equipmentEffectState;

@@ -13,13 +13,13 @@ import { getLocalTeamCombatants } from './teamTacticsRuntime.js';
 // 같은 지역의 적이라도 아군 누구의 시야에도 없으면 진입·후퇴 판단에 쓰지 않는다.
 export function getAssaultContact(actor, roster, newDeadIds = []) {
   const local = getLocalTeamCombatants(actor, roster.filter(row => !newDeadIds.includes(row._id)));
-  const enemies = filterObservableActors(actor, local.enemies.filter(isTargetableByStatus), local.allies);
-  return { allies: local.allies, enemies };
+  const visible = filterObservableActors(actor, local.enemies, local.allies);
+  return { allies: local.allies, enemies: visible.filter(isTargetableByStatus), visible };
 }
 
 // 이미 각자의 행동과 기본 공격을 쓸 수 있는 대원끼리만 첫 타격 시점을 비교한다.
 // 실제 이동·공격 예약은 기존 전투 일정에서 처리한다.
-function approachTime(member, target, nowSec, minHp) {
+export function getBasicApproachTime(member, target, nowSec, minHp) {
   if (member.hp <= minHp || member._wildlifeHunt || !canActVoluntarilyByStatus(member)
     || !canJoinTeamCombat(member, { nowSec }) || getDamageBlockReason(member, target, { type: 'basic' })) return Infinity;
   const { attackRange, moveSpeed } = getSpatialStats(member);
@@ -41,12 +41,12 @@ export function shouldHoldAssaultEntry(actor, target, roster, { allies, enemies 
   if (enemies.some(row => !areSameTeam(row, target) && allies.some(ally => matchesLocalFight(ally, row)))) return true;
 
   const minHp = Math.max(escapeHp, Number(ruleset.ai?.recoverHpBelow ?? 38));
-  const leadTime = approachTime(actor, target, nowSec, minHp);
+  const leadTime = getBasicApproachTime(actor, target, nowSec, minHp);
   if (!Number.isFinite(leadTime)) return true;
   // 먼저 도달한 동료도 함께 센다. 다만 여러 적 앞에서 그 대원이 두 번째 공격까지
   // 홀로 받게 될 거리라면 뒤처진 대원을 전력에 넣지 않는다.
   const arrivals = allies.map(member => ({ member, delay: member._id === actor._id ? leadTime
-    : approachTime(member, target, nowSec, minHp) }));
+    : getBasicApproachTime(member, target, nowSec, minHp) }));
   let deadline = leadTime + SPATIAL_STEP_SEC;
   if (enemies.length > 1) {
     const first = Math.min(...arrivals.map(row => row.delay));

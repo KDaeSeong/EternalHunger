@@ -2,7 +2,7 @@ import { ACTIVE_CHARACTER_SKILL_SLOTS, PASSIVE_STAT_TYPE, areCharacterSkillsEnab
   normalizeSkillState } from './characterSkillDefinitionRuntime.js';
 import { previewCharacterSkill, applyPreparedCharacterSkill, hasSecondStagePayload } from './characterSkillRuntime.js';
 import { skillDecisionEvent } from './characterSkillAiRuntime.js';
-import { canUseSkillByStatus, getActiveStatusEffects, isTargetableByStatus } from '../../../utils/statusLogic.js';
+import { canUseSkillByStatus, EFFECT_STUN, getActiveStatusEffects, isTargetableByStatus } from '../../../utils/statusLogic.js';
 import { areSameTeam } from './teamRuntime.js';
 import { canObserveActor, isInSpatialSkillRange, rememberSpatialContact } from './combatSpatialRuntime.js';
 import { getCombatSpaceId, shareCombatSpace, WORLD_COMBAT_SPACE } from '../../../utils/combatSpaceLogic.js';
@@ -81,7 +81,8 @@ export function findCharacterSkillChoice(actor, opponents, roster, nowSec, setti
     const plan = previewCharacterSkill(actor, defender, def, recast ? 2 : 1, {
       settings, splashTargets: skillOpponents.filter((row) => idOf(row) !== idOf(defender)), supportTargets: allies,
       previewFuture: true, visionRoster: roster, nowSec, atSec,
-      ...(def.type === 'heal_skill' && { validCast: (source, cast) => !getCharacterCastInvalidReason(source, cast, roster, settings) }),
+      ...((def.type === 'heal_skill' || def.type === 'shield_skill' || def.statusEffects?.some(row => row.name === EFFECT_STUN))
+        && { validCast: (source, cast) => !getCharacterCastInvalidReason(source, cast, roster, settings) }),
       squadControl: squadControl && { ...squadControl, atSec },
     });
     if (plan) candidates.push({ ...plan, atSec });

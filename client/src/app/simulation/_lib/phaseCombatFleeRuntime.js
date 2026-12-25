@@ -22,8 +22,9 @@ import {
   upsertRuntimeSurvivor,
 } from './simulationEngine';
 import { collectRuntimeEffectResultTexts } from './runtimeStatus';
-import { assessTeamCombat, getLocalTeamCombatants, pickTeamRetreatRoute, pickTeamSafeZone } from './teamTacticsRuntime';
+import { assessTeamCombat, pickTeamRetreatRoute, pickTeamSafeZone } from './teamTacticsRuntime';
 import { retreatThreshold, squadStrategy } from './squadStrategyRuntime.js';
+import { reviewPursuit } from './squadWithdrawalRuntime.js';
 import { commitRetreatCover } from './teamCombatRuntime';
 import { isAiRecoveryLocked } from './survivorLifecycleRuntime.js';
 import { shareCombatSpace } from '../../../utils/combatSpaceLogic.js';
@@ -129,12 +130,13 @@ export function createPhaseCombatFleeRuntime({
       roster: [...survivorMap.values()].filter((row) => !newDeadIds.includes(row?._id)),
       reason: opts.reason || opts.moveReason || 'retreat', at: atNow(),
       comparison: opts.comparison, hpThreshold: opts.hpThreshold });
+    let pursuitReview;
     const emitRunEvent = (kind, payload, at) => {
       const isRetreat = kind === 'chase' || kind === 'retreat' || (kind === 'move' && String(payload.who) === String(flee._id));
       const retreatOutcome = payload.retreatOutcome || ({ escape_fail: 'escape_failed', escape_no_chase: 'escaped',
         escaped_after_chase: 'escaped', blink_escape: 'escaped', caught: 'caught' })[payload.outcome] || (kind === 'move' ? 'moved' : '');
       recordRunEvent(kind, isRetreat ? { ...payload, reason: payload.reason || decisionEvidence.reason,
-        decisionEvidence, retreatOutcome } : payload, at);
+        decisionEvidence, retreatOutcome, ...(kind === 'chase' && pursuitReview ? { pursuitReview } : {}) } : payload, at);
       if (kind === 'chase' || kind === 'retreat') {
         addLog(`🏃 [${flee.name}] 후퇴 판단 · ${describeCombatDecisionContext(decisionEvidence, retreatOutcome)}`, 'combat-detail');
       }
@@ -171,7 +173,7 @@ export function createPhaseCombatFleeRuntime({
     if (fleeTac === '블링크' && canUseTac(flee)) {
       const dest = plannedEscape;
       flee.zoneId = String(dest || curZone);
-      rememberRetreatOrigin(flee, curZone);
+      rememberRetreatOrigin(flee, curZone, { isSoloMatch: state.isSoloMatch, ruleset });
       applyAiRecoveryWindow(flee, currentActionSec(), { reason: 'tac_blink_escape', opponentId: String(chaser?._id || ''), recoverSec: 8, safeZoneSec: 6 });
       upsertRuntimeSurvivor(survivorMap, flee);
       applyTacUse(flee, '블링크');
@@ -265,9 +267,10 @@ export function createPhaseCombatFleeRuntime({
       emitRunEvent('skill', { who: String(flee?._id || ''), whoName: flee?.name, skill: String(fleeTac || ''), mode: 'escape_bonus', zoneId: String(flee?.zoneId || curZone || '') }, atNow());
     }
 
+    const departed = { ...flee };
     const dest = plannedEscape;
     flee.zoneId = String(dest || curZone);
-    rememberRetreatOrigin(flee, curZone);
+    rememberRetreatOrigin(flee, curZone, { isSoloMatch: state.isSoloMatch, ruleset });
     applyAiRecoveryWindow(flee, currentActionSec(), { reason: String(opts.moveReason || 'escape'), opponentId: String(chaser?._id || ''), recoverSec: 8, safeZoneSec: 6 });
     upsertRuntimeSurvivor(survivorMap, flee);
     addLog(`🏃 [${flee.name}] ${opts.escapeText || '교전을 피하려 도주'}: ${getZoneName(curZone)} → ${getZoneName(flee.zoneId)}`, 'combat-detail');
@@ -288,6 +291,9 @@ export function createPhaseCombatFleeRuntime({
 
     // Only the pursuer would cross this edge. Count allies already at the
     // destination, never the whole group that stayed at the origin.
+    const sustainMitigation = Math.min(5, Math.round(fleeShield * 0.12 + fleeRegen * 0.8));
+    const finishBias = chaseHpRatio >= 0.7 ? 1 : 0;
+    const catchDamage = Math.min(13, Math.max(3, Math.round(4 + (chaseMs - fleeMs) * 6 + Math.max(0, powDelta) / 80 + finishBias - sustainMitigation)));
     let pursuitHold = '';
     if (isAiRecoveryLocked(chaser, currentActionSec())) pursuitHold = 'recovery';
     else if (chaser._pendingCharacterCast || chaser._wildlifeHunt) pursuitHold = 'committed';
@@ -298,13 +304,13 @@ export function createPhaseCombatFleeRuntime({
       pursuitHold = 'retreat_cooldown';
     } else if (ruleset?.pvp?.teamCombatEnabled !== false && !state.isSoloMatch) {
       const roster = [...survivorMap.values()].filter(row => !newDeadIds.includes(row._id));
-      const arrival = assessTeamCombat(chaser, roster, {
+      const assessArrival = participants => assessTeamCombat(chaser, participants, {
         zoneId: flee.zoneId, estimatePower,
         minRatio: retreatThreshold(chaser, Number(ruleset?.ai?.fightAvoidMinRatio ?? 0.4)),
       });
-      if (arrival.enemyCount > arrival.allyCount && arrival.shouldAvoid) pursuitHold = 'team_outnumbered';
-      else if (squadStrategy(chaser) === 'avoid' && arrival.allyCount === 1
-        && getLocalTeamCombatants(chaser, roster).allies.length > 1) pursuitHold = 'stay_with_team';
+      pursuitReview = reviewPursuit(chaser, departed, roster, { zoneId: flee.zoneId, nowSec: currentActionSec(),
+        ruleset, forbiddenIds, assessArrival, catchDamage });
+      pursuitHold = pursuitReview?.hold || '';
     }
     const willChase = !pursuitHold && simulationRandom() < pChase;
     if (willChase && chaseTacBonus && (chaseTacTrig?.useOnCommit ?? true)) {
@@ -313,7 +319,11 @@ export function createPhaseCombatFleeRuntime({
       emitRunEvent('skill', { who: String(chaser?._id || ''), whoName: chaser?.name, skill: String(chaseTac || ''), mode: 'chase_bonus', zoneId: String(chaser?.zoneId || curZone || '') }, atNow());
     }
     if (!willChase) {
-      if (!['committed', 'recovery', 'disengaging'].includes(pursuitHold)) applyAiRecoveryWindow(chaser, currentActionSec(), {
+      // 종전 추적 실패·즉시 복귀 보류의 목표 초기화와 회복 시간은 유지한다.
+      // 새로 추가한 위험 판단으로 추격을 중단할 때는 추가 잠금을 주지 않는다.
+      const lostTrack = !pursuitHold || ['retreat_cooldown', 'team_outnumbered', 'status'].includes(pursuitHold)
+        || pursuitHold === 'stay_with_team' && squadStrategy(chaser) === 'avoid';
+      if (lostTrack) applyAiRecoveryWindow(chaser, currentActionSec(), {
         reason: 'lost_track', opponentId: String(flee?._id || ''), recoverSec: 4,
         retargetZoneId: pursuitHold ? '' : String(flee.zoneId || curZone), retargetTtl: 1,
       });
@@ -322,6 +332,7 @@ export function createPhaseCombatFleeRuntime({
     }
 
     chaser.zoneId = String(flee.zoneId || curZone);
+    delete chaser._retreatExit;
     applyAiRecoveryWindow(chaser, currentActionSec(), { reason: 'chase', opponentId: String(flee?._id || ''), recoverSec: 4, retargetZoneId: String(flee.zoneId || curZone), retargetTtl: 1 });
     upsertRuntimeSurvivor(survivorMap, chaser);
     addLog(`🏃‍♂️ [${chaser.name}] 추격! → ${getZoneName(chaser.zoneId)}`, 'combat-detail');
@@ -348,10 +359,8 @@ export function createPhaseCombatFleeRuntime({
       return { escaped: true, caught: false, dest: String(flee.zoneId || curZone), fleeId: String(flee._id), chaserId: String(chaser._id) };
     }
 
-    const sustainMitigation = Math.min(5, Math.round(fleeShield * 0.12 + fleeRegen * 0.8));
-    const finishBias = chaseHpRatio >= 0.7 ? 1 : 0;
     const blockedReason = hasActionBlockStatus(chaser) ? 'action_block' : getDamageBlockReason(chaser, flee, { type: 'basic' });
-    const pre = blockedReason ? 0 : Math.min(Number(flee.hp || 0), 13, Math.max(3, Math.round(4 + (chaseMs - fleeMs) * 6 + Math.max(0, powDelta) / 80 + finishBias - sustainMitigation)));
+    const pre = blockedReason ? 0 : Math.min(Number(flee.hp || 0), catchDamage);
     flee.hp = Math.max(0, Number(flee.hp || 0) - pre);
     upsertRuntimeSurvivor(survivorMap, flee);
     addLog(`⚡ 추격전! [${chaser.name}]이(가) [${flee.name}]을(를) 따라잡아 기습합니다. (피해 -${pre})`, 'combat-detail');

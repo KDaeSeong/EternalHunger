@@ -35,6 +35,8 @@ import { resolvePvpAvoidanceMove } from './phasePvpAvoidanceRuntime';
 import { assessTeamCombat } from './teamTacticsRuntime';
 import { retreatThreshold, squadStrategy } from './squadStrategyRuntime.js';
 import { getAssaultContact, shouldHoldAssaultEntry } from './squadEngagementRuntime.js';
+import { matchesLocalFight } from './squadFocusRuntime.js';
+import { hasRecentPvpHit, shouldRegroupAfterCombat, trySquadRecovery } from './squadRecoveryRuntime.js';
 import { findNextCombatAction, roundCombatTime } from './combatTimingRuntime.js';
 import { startCharacterCast, finishCharacterCast, reconcileCharacterCasts, findCharacterSkillChoice } from './characterCastRuntime.js';
 import { resolveRiftKnockbacks } from './riftDisplacementRuntime.js';
@@ -150,8 +152,8 @@ function* pvpActionSteps({
   const survivorMap = buildRuntimeSurvivorMap(normalizeRuntimeSurvivorList(updatedSurvivors));
   const newDeadIds = [];
   const estimatePower = (actor) => estimatePvpPower(actor, pvpMatchupContext);
-  const usesAssaultEntry = actor => !isSoloMatch && !suddenDeath && ruleset?.pvp?.teamCombatEnabled !== false
-    && squadStrategy(actor) === 'attack';
+  const useSquadDecisions = !isSoloMatch && !suddenDeath && ruleset?.pvp?.teamCombatEnabled !== false;
+  const usesAssaultEntry = actor => useSquadDecisions && squadStrategy(actor) === 'attack';
   const shouldAvoidCombatByPower = (actor, opponent, contact = null) => {
     if (!contact && usesAssaultEntry(actor)) contact = getAssaultContact(actor, [...survivorMap.values()], newDeadIds);
     if (contact && !contact.enemies.some(row => row._id === opponent._id)) return null;
@@ -178,7 +180,7 @@ function* pvpActionSteps({
   const roundAssists = {};
 
   const consCfg = ruleset?.consumables || {};
-  const { tryUseConsumable } = createPhaseConsumableRuntime({
+  const { tryUseConsumable: consumeItem } = createPhaseConsumableRuntime({
     addLog,
     atNow,
     consCfg,
@@ -188,6 +190,20 @@ function* pvpActionSteps({
     survivorMap,
   });
 
+  // 전투 후 재정비와 본인 차례가 같은 시각이라도 회복제를 두 번 쓰지 않는다.
+  const tryUseConsumable = (actor, reason) => {
+    const now = currentActionSec();
+    if (useSquadDecisions && actor._lastPvpHit?.afterBattleUseSec === now && reason === 'turn_start') return false;
+    const used = consumeItem(actor, reason);
+    if (used && useSquadDecisions && hasRecentPvpHit(actor, now)) {
+      const hit = { ...actor._lastPvpHit, checked: true, ...(reason === 'after_battle' && { afterBattleUseSec: now }) };
+      actor._lastPvpHit = hit;
+      // 소비 처리에서 정규화해 저장한 인스턴스도 동일한 판단을 유지한다.
+      const live = survivorMap.get(String(actor._id));
+      if (live) live._lastPvpHit = hit;
+    }
+    return used;
+  };
 
   // Discovery and several scheduled strikes can share one instant. Remember
   // the last voluntary decision per actor without writing to replay state.
@@ -334,6 +350,7 @@ function* pvpActionSteps({
     }
   };
   let nextDecisionSec = roundCombatTime(currentActionSec() + tickSec);
+  let lastRecoveryCheckSec = -Infinity;
   let worldUpdatePending = false;
   function* advanceWorldStep() {
     worldUpdatePending = true;
@@ -372,6 +389,12 @@ function* pvpActionSteps({
     if (shouldEndMatch()) break;
     try {
       const assistOwners = getBossAssistAssignments([...survivorMap.values()], bossAssistOptions());
+      if (useSquadDecisions && currentActionSec() > lastRecoveryCheckSec) {
+        lastRecoveryCheckSec = currentActionSec();
+        trySquadRecovery(survivorMap, lastRecoveryCheckSec, {
+          consCfg, newDeadIds, forbiddenIds, assistOwners, tryUseConsumable,
+        });
+      }
       const nextPvpCombat = findNextCombatAction(survivorMap, currentActionSec(), newDeadIds, battleSettings, assistOwners, observeCombatRuntime);
       if (typeof observeCombatRuntime === 'function') observeCombatParticipation(observeCombatRuntime, {
         stage: 'schedule', nowSec: currentActionSec(), roster: [...survivorMap.values()],
@@ -602,11 +625,16 @@ function* pvpActionSteps({
 
       if (canDual && rand < battleProb2) {
         const targetEval = pvpTarget;
-        const contact = targetEval && usesAssaultEntry(actor) ? getAssaultContact(actor, targetRoster, newDeadIds) : null;
+        const assault = targetEval && usesAssaultEntry(actor);
+        const recovering = targetEval && useSquadDecisions && hasRecentPvpHit(actor, currentActionSec())
+          && !matchesLocalFight(actor, targetEval);
+        const contact = assault || recovering ? getAssaultContact(actor, targetRoster, newDeadIds) : null;
         const avoidInfo = targetEval ? shouldAvoidCombatByPower(actor, targetEval, contact) : null;
-        const holdEntry = contact && shouldHoldAssaultEntry(actor, targetEval, targetRoster, contact, {
+        const holdEntry = (assault && shouldHoldAssaultEntry(actor, targetEval, targetRoster, contact, {
           nowSec: currentActionSec(), ruleset, estimatePower, forbiddenIds, newDeadIds,
-        });
+        })) || (recovering && shouldRegroupAfterCombat(actor, targetEval, contact, {
+          nowSec: currentActionSec(), ruleset, battleSettings, forbiddenIds,
+        }));
         if (avoidInfo && canMoveByStatus(actor)) {
           const opponentName = String(targetEval?.name || '상대');
           const delta = Number(avoidInfo.opP || 0) - Number(avoidInfo.myP || 0);

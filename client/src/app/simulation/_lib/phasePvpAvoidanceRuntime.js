@@ -101,7 +101,7 @@ export function resolvePvpAvoidanceMove({
 
   if (dest && dest !== from) {
     actor.zoneId = dest;
-    rememberRetreatOrigin(actor, from);
+    rememberRetreatOrigin(actor, from, { isSoloMatch: state.isSoloMatch, ruleset });
     applyAiRecoveryWindow(actor, currentActionSec(), {
       reason,
       opponentId: String(opponent?._id || ''),

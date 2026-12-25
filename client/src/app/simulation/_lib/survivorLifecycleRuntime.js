@@ -144,12 +144,14 @@ function clearRuntimeCombatFields(actor) {
   actor._recentCombatUntil = 0;
   actor._recentCombatWith = '';
   actor._recentCombatReason = '';
+  delete actor._lastPvpHit;
   actor._combatIntent = null;
   actor._spatialMotion = null;
   actor._spatialLastSeen = null;
   actor._forcedControlState = null;
   actor._retreatAvoidZoneId = '';
   actor._retreatAvoidDecisions = 0;
+  delete actor._retreatExit;
   return actor;
 }
 

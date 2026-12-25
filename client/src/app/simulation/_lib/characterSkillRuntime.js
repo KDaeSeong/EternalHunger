@@ -370,7 +370,7 @@ function applySingleSkillOnBasicAttack(attacker, defender, def, opts = {}) {
 // target is reduced to an ID before a cast is stored on an actor.
 export function previewCharacterSkill(attacker, defender, def, stage, opts = {}) {
   const level = getCharacterSkillLevel(attacker, def.slot);
-  if (def.type === 'heal_skill' && opts.validCast) {
+  if (opts.validCast || opts.squadControl?.pending?.length) {
     const pendingDamage = (source, target, cast) =>
       calculateSkillDamage(source, target, cast.def, cast.level - 1, cast.stage, opts.settings, false).damage;
     opts = { ...opts, pendingDamage };

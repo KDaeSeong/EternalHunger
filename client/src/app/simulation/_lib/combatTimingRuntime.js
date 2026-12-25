@@ -3,12 +3,12 @@ import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic
 import { getActiveStatusEffects, getStoredActiveStatusEffects, getForcedControlEffect, canBasicAttackByStatus } from '../../../utils/statusLogic.js';
 import { areSameTeam, getActorTeamId } from './teamRuntime.js';
 import { isAiRecoveryLocked } from './survivorLifecycleRuntime.js';
-import { findCharacterSkillChoice } from './characterCastRuntime.js';
+import { findCharacterSkillChoice, getCharacterCastInvalidReason } from './characterCastRuntime.js';
 import { simulationRandom } from '../../../utils/simulationRandom.js';
 import { getCombatSpaceId, shareCombatSpace, WORLD_COMBAT_SPACE } from '../../../utils/combatSpaceLogic.js';
 import { observeCombatParticipation } from './combatParticipationObservationRuntime.js';
-import { activeFocusId, chooseBasicFocus, compareTeamTargets, FOCUS_DURATION_SEC, setTeamFocus } from './squadFocusRuntime.js';
-import { chooseSquadApproach, keepPendingHealInRange, planSquadAssist, planSquadSpacing } from './squadPositioningRuntime.js';
+import { activeFocusId, chooseBasicFocus, compareTeamTargets, FOCUS_DURATION_SEC, imminentBasicFocus, setTeamFocus } from './squadFocusRuntime.js';
+import { chooseSquadApproach, keepPendingHealInRange, planSquadAssist, planSquadSpacing, steerSquadPursuit } from './squadPositioningRuntime.js';
 import { canObserveActor, spatialDistance, getSpatialStats, planSpatialApproach, planSpatialPatrol, rememberSpatialContact,
   getForcedControlMotion, isInBasicAttackRange, SPATIAL_STEP_SEC } from './combatSpatialRuntime.js';
 
@@ -189,6 +189,7 @@ export function findNextCombatAction(survivorMap, nowSec, newDeadIds = [], setti
       if (movement && evidence.squadReason && actor._spatialMotion?.reason === 'approach') {
         Object.assign(actor._spatialMotion, evidence);
       }
+      if (movement && !assist && settings?.teamCombatEnabled !== false) steerSquadPursuit(actor, approach, roster, stats, nowSec);
       consider(movement, actor);
       record?.('observed_out_of_range', opponents);
       continue;
@@ -196,9 +197,13 @@ export function findNextCombatAction(survivorMap, nowSec, newDeadIds = [], setti
     const { delay } = reachable[0];
     const atSec = roundCombatTime(Math.max(Number(nowSec) + Math.max(actionDelay, delay), Number(actor._basicAttackReadyAtSec || 0), Number(actor._actionReadyAtSec || 0)));
     const mark = activeFocusId(actor, atSec);
-    const target = mark && reachable.length > 1
-      ? chooseBasicFocus(actor, reachable.filter(row => row.delay === delay).map(row => row.target), mark, intent.targetId).target
-      : reachable[0].target;
+    let target = reachable[0].target;
+    if (reachable.length > 1) {
+      const available = reachable.filter(row => row.delay === delay).map(row => row.target);
+      const preferred = mark ? '' : imminentBasicFocus(actor, available, roster, atSec,
+        (source, cast) => !getCharacterCastInvalidReason(source, cast, roster, settings));
+      target = chooseBasicFocus(actor, available, mark, intent.targetId, preferred).target;
+    }
     rememberSpatialContact(actor, target, nowSec, roster);
     consider({ actorId: idOf(actor), targetId: idOf(target), atSec, actionType: 'basic' }, actor);
     const freeUntil = Math.min(atSec, choice?.atSec ?? Infinity);

@@ -5,7 +5,7 @@ import { canApproachForHeal } from './characterSkillAiRuntime.js';
 import { getCharacterCastInvalidReason } from './characterCastRuntime.js';
 import { supportUtilityAmounts } from './squadSupportRuntime.js';
 import { canPaySkillResource } from './uniqueResourceRuntime.js';
-import { getCombatSpaceId } from '../../../utils/combatSpaceLogic.js';
+import { getCombatSpaceId, WORLD_COMBAT_SPACE } from '../../../utils/combatSpaceLogic.js';
 import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic.js';
 import { canObserveActor, getSpatialMoveDelay, getSpatialPosition, getSpatialSkillRange, getSpatialStats,
   spatialDistance, SPATIAL_REGION_SIZE, SPATIAL_STEP_SEC } from './combatSpatialRuntime.js';
@@ -60,6 +60,38 @@ function visibleThreats(actor, roster) {
     threats.push({ row, reach, distance, gap: distance - reach });
   }
   return threats;
+}
+
+// 시야에 있는 다른 팀의 공격 범위를 가로지르는 추격만 한 걸음 우회한다.
+// 표적과 마지막 목격 위치를 보존하고 정상 이동 시간 안에 가까워지는 경로만 쓴다.
+export function steerSquadPursuit(actor, target, roster, stats, nowSec) {
+  const motion = actor._spatialMotion;
+  if (motion?.reason !== 'approach' || motion.guardId || getCombatSpaceId(actor) !== WORLD_COMBAT_SPACE
+    || !roster.some(row => row.hp > 0 && row.zoneId === actor.zoneId
+      && !areSameTeam(actor, row) && !areSameTeam(target, row))
+    || getSpatialMoveDelay(actor, nowSec) > 0 || !roster.some(row => localAlly(actor, row))) return;
+  const from = getSpatialPosition(actor);
+  const distance = spatialDistance(actor, target);
+  const stride = Math.min(distance - motion.stopRange, stats.moveSpeed * SPATIAL_STEP_SEC);
+  if (!from || !(stride > 1e-6)) return;
+  const crossfire = visibleThreats(actor, roster).filter(t => !areSameTeam(target, t.row) && t.gap < stride);
+  if (!crossfire.length) return;
+  const direction = Math.atan2(motion.y - from.y, motion.x - from.x);
+  const clear = (dx, dy) => crossfire.every(t => {
+    const enemy = getSpatialPosition(t.row);
+    const along = (enemy.x - from.x) * dx + (enemy.y - from.y) * dy;
+    const step = Math.max(0, Math.min(stride, along));
+    return Math.hypot(enemy.x - from.x - step * dx, enemy.y - from.y - step * dy) >= Math.min(t.reach, t.distance) - 1e-6;
+  });
+  if (clear(Math.cos(direction), Math.sin(direction))) return;
+  for (const offset of [Math.PI / 4, -Math.PI / 4, Math.PI / 3, -Math.PI / 3]) {
+    const dx = Math.cos(direction + offset), dy = Math.sin(direction + offset);
+    const x = from.x + stride * dx, y = from.y + stride * dy;
+    if (x < 0 || x > SPATIAL_REGION_SIZE || y < 0 || y > SPATIAL_REGION_SIZE || !clear(dx, dy)
+      || Math.hypot(x - motion.x, y - motion.y) >= distance - 1e-6) continue;
+    Object.assign(motion, { x, y, stopRange: 0, squadReason: 'avoid_crossfire' });
+    return;
+  }
 }
 
 // 적에게 접근하거나 평타를 기다리는 시간에 최대 두 걸음 내의 치유 위치를 찾는다.

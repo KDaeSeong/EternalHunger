@@ -186,6 +186,7 @@ export function runDetonationTickPhase({
           if (dest && String(dest) !== zoneId) {
             changedZone = true;
             survivor.zoneId = String(dest);
+            delete survivor._retreatExit;
             survivor.gadgetEnergy = energyNow - cnotCost;
             survivor.cooldowns.cnotGate = cnotCd;
             addLog(`🌀 [${survivor.name}] CNOT 게이트 발동 → ${getZoneName(dest)} (에너지 -${cnotCost})`, 'highlight');
