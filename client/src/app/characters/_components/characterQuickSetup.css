@@ -1,0 +1,15 @@
+.eh-quick-setup, .eh-skill-support {
+  display: block; padding: 10px 12px; margin: 8px 0; font-size: 13px; line-height: 1.5;
+  border: 1px solid #65979a; border-radius: 7px; overflow-wrap: anywhere;
+}
+.eh-quick-setup summary, .eh-skill-support summary { cursor: pointer; font-weight: 700; }
+.eh-quick-setup p, .eh-skill-support p { margin: 5px 0; }
+.eh-quick-setup > label { margin-bottom: 6px; }
+.eh-quick-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 5px; margin: 8px 0; }
+.eh-quick-setup .eh-quick-options label { display: flex; flex-direction: row; align-items: center; gap: 7px; padding: 5px; cursor: pointer; }
+.eh-quick-setup .eh-quick-options input[type="checkbox"] { width: 16px; height: 16px; flex: none; }
+.eh-quick-setup button { padding: 6px 10px; border-radius: 5px; background: #19645c; border: 1px solid #387d78; color: #fff; cursor: pointer; }
+.eh-quick-setup button:disabled { cursor: default; opacity: .62; }
+.eh-skill-support > span { display: block; }
+.eh-skill-support > div { padding: 4px 8px; margin: 6px 0; background: #fff3da; color: #863900; border-radius: 4px; }
+.eh-skill-support details { margin-top: 5px; }

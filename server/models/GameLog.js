@@ -4,6 +4,7 @@ const GameLogSchema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true },
   clientRunId: { type: String, default: '', maxlength: 160 },
   trustedOutcome: { type: Boolean, default: false, index: true },
+  engineVersion: { type: String, maxlength: 100, default: '' },
   rewardStatus: { type: String, enum: ['unverified', 'client_reported', 'verified', 'rejected'], default: 'unverified', index: true },
   // LP granted for this run (client-reported outcome, server-computed amount).
   lpAwarded: { type: Number, default: 0 },

@@ -56,8 +56,9 @@ assert(shield.type === 'shield_skill', 'shield text should compile as shield_ski
 assert(sameList(shield.shield, [20, 30, 40, 50, 60]), 'shield amount parse failed');
 assert(shield.supportTargetScope === 'self', 'self shield text should compile with self support scope');
 
-const bihyungQ = getCharacterSkillDef({ name: '비형' }, 'q');
-assert(bihyungQ?.name === '비형 Q', 'builtin Bihyung Q should resolve with Korean name');
+assert(getCharacterSkillDef({ name: '비형' }, 'q') === null, 'a display name must not grant a builtin skill');
+const bihyungQ = getCharacterSkillDef({ name: '비형', erSubject: 'bihyung' }, 'q');
+assert(bihyungQ?.name === '비형 Q', 'builtin Bihyung Q should resolve with an explicit preset');
 assert(Number(bihyungQ?.recastWindowSec || 0) === 5, 'builtin Bihyung Q recast window changed');
 
 function makeActor(extra = {}) {
@@ -265,7 +266,7 @@ const basicZeroResult = applyCharacterSkillOnBasicAttack(basicZeroCaster, healTa
 });
 assert(basicZeroResult.applied === false, 'basic attack enhancement should not trigger without a base hit');
 
-const bihyung = makeActor({ _id: 'bihyung', name: '비형', hp: 100 });
+const bihyung = makeActor({ _id: 'bihyung', name: '비형', characterSkillCode: 'bihyung', hp: 100 });
 const enemy = makeActor({ _id: 'enemy', name: '상대', hp: 80, maxHp: 100 });
 const splashEnemy = makeActor({ _id: 'splash', name: '광역 대상', hp: 50, maxHp: 100 });
 const firstQ = applyCharacterSkillOnBasicAttack(bihyung, enemy, 10, {

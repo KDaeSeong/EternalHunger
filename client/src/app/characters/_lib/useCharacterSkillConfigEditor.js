@@ -57,6 +57,7 @@ export function useCharacterSkillConfigEditor({
 } = {}) {
   const [configCharId, setConfigCharId] = useState(null);
   const [editTacticalSkill, setEditTacticalSkill] = useState('블링크');
+  const [editLoadout, setEditLoadout] = useState({});
   const [editCharacterSkillCode, setEditCharacterSkillCode] = useState('');
   const [editCharacterSkillLevels, setEditCharacterSkillLevels] = useState(() => normalizeCharacterSkillLevels());
   const [editCharacterSkills, setEditCharacterSkills] = useState(() => normalizeCharacterSkillsForEditor());
@@ -85,6 +86,13 @@ export function useCharacterSkillConfigEditor({
 
   const enableAllEditSkills = () => {
     setEditCharacterSkills(previous => enableAllCharacterSkills(previous));
+  };
+
+  const applySetup = ({ tacticalSkill, characterSkills, ...loadout }) => {
+    if (tacticalSkill) setEditTacticalSkill(tacticalSkill);
+    if (characterSkills) setEditCharacterSkills(characterSkills);
+    setEditLoadout(previous => ({ ...previous, ...loadout }));
+    setSkillCompileNotice(null);
   };
 
   const updateEditSkillLevelValue = (slot, field, index, value) => {
@@ -124,6 +132,7 @@ export function useCharacterSkillConfigEditor({
     const id = characterId(char);
     if (!id) return;
     setConfigCharId(id);
+    setEditLoadout({});
     setEditTacticalSkill(normalizeSupportedTacSkill(char?.tacticalSkill) || '블링크');
     setEditCharacterSkillCode(String(char?.characterSkillCode || char?.erSubject || '').trim());
     setEditCharacterSkillLevels(normalizeCharacterSkillLevels(char?.characterSkillLevels));
@@ -174,6 +183,7 @@ export function useCharacterSkillConfigEditor({
         if (String(id) !== String(configCharId)) return char;
         return {
           ...char,
+          ...editLoadout,
           goalGearTier: 6,
           tacticalSkill: normalizeSupportedTacSkill(editTacticalSkill),
           characterSkillCode: String(editCharacterSkillCode || '').trim(),
@@ -189,6 +199,8 @@ export function useCharacterSkillConfigEditor({
 
   return {
     activeSkillSlot,
+    applySetup,
+    editLoadout,
     closeConfigModal,
     compileEditSkillDescription,
     configChar,

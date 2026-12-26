@@ -22,7 +22,7 @@ function getProceedLabel({
 }) {
   if (loading) return '로딩 중...';
   if (mapPreparation) return '지도 준비 중...';
-  if (isAdvancing) return '진행 중...';
+  if (isAdvancing) return day === 0 ? '첫 장면 준비 중…' : '진행 중...';
   if (startBlocked) return startBlockedText || '시작 조건 부족';
   if (evaluationMode && !draftMode && Number(day || 0) === 0) return '평가 시작';
   if (Number(day || 0) === 0) return '게임 시작';
@@ -45,6 +45,7 @@ function getPredictionLabel(actor, matchMode) {
 }
 
 export default function SimulationControlPanel({
+  pregameBrief,
   settingsContent,
   observerPerformancePanel,
   replayMode,
@@ -134,6 +135,7 @@ export default function SimulationControlPanel({
           {[1, 2, 4, 8, 16, 32].map((speed) => <option key={speed} value={speed}>x{speed}</option>)}
         </select>
       </div>
+      {pregameBrief}
       {!evaluationMode || draftMode ? <details ref={settingsRef} name="simulation-tools" className="simulation-match-settings"
         onKeyDown={(event) => {
           if (event.key !== 'Escape' || event.target.closest('[role="dialog"]')) return;

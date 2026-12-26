@@ -9,7 +9,7 @@ const label = cue => [cue.clock, cue.zone, [cue.source?.name, cue.target?.name].
 function ReviewBody({ events, survivors, dead, zoneName }) {
   const data = useMemo(() => buildObserverReview({ events, survivors, dead, zoneName }), [events, survivors, dead, zoneName]);
   const [index, setIndex] = useState(0);
-  const { teams, leaders, moments, duration } = data;
+  const { teams, members, leaders, moments, duration } = data;
   const moment = moments[index];
   const maximum = Math.max(1, ...teams.map(team => team.crafts));
   const context = useMemo(() => reviewAround(data, moment), [data, moment]);
@@ -27,6 +27,18 @@ function ReviewBody({ events, survivors, dead, zoneName }) {
     </section>}
     <h4>부문별 기여자</h4>
     {leaders.map(leader => <p key={leader.label}>{leader.label} · {leader.name} <b>{leader.value.toLocaleString('ko-KR')}</b></p>)}
+    <details>
+      <summary>개인별 기여 보기 · {members.length}명</summary>
+      <div className="observer-review-table" role="region" aria-label="개인별 전투와 제작 비교" tabIndex={0}>
+        <table><thead><tr>{['소속 · 이름', '처치', '도움', '대인 피해', '보호막 흡수', '목표 사건', '4등급 이상 제작'].map(title => <th key={title}>{title}</th>)}</tr></thead>
+          <tbody>{members.map(person => <tr key={person.id}>
+            <th scope="row">{person.teamName} · {person.name}</th><td>{person.kills}</td><td>{person.assists}</td>
+            <td>{Math.round(person.damage)}</td><td>{Math.round(person.absorbed)}</td>
+            <td>{person.objectives}</td><td>{person.crafts}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </details>
     <h4>팀 비교 · 우승 팀 우선, 이후 처치 순</h4>
     <div className="observer-review-table" role="region" aria-label="팀별 전투와 제작 비교" tabIndex={0}>
       <table><thead><tr>{['팀', '생존', '처치', '도움', '대인 피해', '보호막 흡수', '목표 사건', '제작 추이'].map(title => <th key={title}>{title}</th>)}</tr></thead>

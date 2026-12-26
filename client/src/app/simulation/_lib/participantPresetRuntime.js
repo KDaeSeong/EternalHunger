@@ -1,4 +1,5 @@
 import { uniqStr } from './simulationCommon';
+import { SQUAD_STRATEGIES, squadStrategy } from './squadStrategyRuntime.js';
 
 export const PARTICIPANT_PRESET_STORAGE_KEY = 'eh_participant_presets_v1';
 export const PARTICIPANT_PRESET_SELECTED_KEY = 'eh_participant_preset_selected_v1';
@@ -11,16 +12,28 @@ export function normalizeParticipantPresetIds(ids) {
   return uniqStr(Array.isArray(ids) ? ids : []).slice(0, PARTICIPANT_PRESET_SIZE);
 }
 
+export function participantStrategies(actors) {
+  const strategies = {};
+  for (const actor of actors || []) {
+    const team = String(actor?.teamId || '').match(/^team:([1-8])$/)?.[1];
+    if (team && squadStrategy(actor) !== 'balanced') strategies[team] = squadStrategy(actor);
+  }
+  return strategies;
+}
+
 export function normalizeParticipantPreset(raw, index = 0) {
   if (!raw || typeof raw !== 'object') return null;
   const characterIds = normalizeParticipantPresetIds(raw.characterIds || raw.ids || []);
   if (characterIds.length <= 0) return null;
   const now = Date.now();
   const id = String(raw.id || `preset-${now}-${index}`).trim();
+  const strategies = Object.fromEntries(Object.entries(raw.strategies || {}).filter(([team, key]) =>
+    raw.matchMode === 'squad' && /^[1-8]$/.test(team) && typeof key === 'string' && Object.hasOwn(SQUAD_STRATEGIES, key)));
   return {
     id,
     name: String(raw.name || `프리셋 ${index + 1}`).trim() || `프리셋 ${index + 1}`,
     characterIds,
+    ...(Object.keys(strategies).length ? { strategies } : {}),
     matchMode: String(raw.matchMode || '').trim(),
     createdAt: Number(raw.createdAt || now),
     updatedAt: Number(raw.updatedAt || raw.createdAt || now),

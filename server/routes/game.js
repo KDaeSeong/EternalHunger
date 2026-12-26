@@ -1,6 +1,7 @@
 // server/routes/game.js
 const express = require('express');
 const router = express.Router();
+const { simulationRecordPolicy } = require('../../shared/simulationRecordPolicy.cjs');
 
 const GameLog = require('../models/GameLog');
 const Character = require('../models/Characters');
@@ -446,6 +447,10 @@ function rewardReceipt(logDoc, user, duplicate) {
     message: duplicate ? '게임 로그가 이미 저장되어 있습니다.' : '게임 로그 저장 완료',
     gameLogId: logDoc._id,
     duplicate,
+    clientRunId: logDoc.clientRunId,
+    trustedOutcome: false,
+    eligibility: simulationRecordPolicy({ winnerId: logDoc.winnerName, participantCount: logDoc.participants?.length }),
+    predictedWinnerId: logDoc.predictedWinnerId || '',
     rewardStatus: logDoc.rewardStatus || 'client_reported',
     lpEarnedApplied: Number(logDoc.lpAwarded || 0),
     lpBreakdown: {
@@ -484,14 +489,16 @@ router.post('/end', async (req, res) => {
   let identity;
   try {
     const body = req.body || {};
+    if (body.expectedUserId && String(body.expectedUserId) !== String(req.user.id)) {
+      return res.status(409).json({ error: '시작 계정과 현재 계정이 다릅니다.', code: 'RUN_OWNER_CHANGED' });
+    }
     identity = { userId: req.user.id, clientRunId: gameRunIdentity(body) };
 
     const winnerId = boundedText(body.winnerId, 80);
     if (!winnerId) return res.status(400).json({ error: 'winnerId가 필요합니다.' });
     const rawWinner = (Array.isArray(body.participants) ? body.participants : [])
       .find((participant) => participant && typeof participant === 'object' && actorId(participant) === winnerId);
-    const winnerTeamId = boundedText(body.winnerTeamId, 80)
-      || boundedText(rawWinner?.teamId || rawWinner?.matchTeamId, 80);
+    const winnerTeamId = boundedText(rawWinner?.teamId || rawWinner?.matchTeamId, 80);
     const summary = sanitizeParticipants(body.participants, {
       killCounts: body.killCounts,
       assistCounts: body.assistCounts,
@@ -506,6 +513,16 @@ router.post('/end', async (req, res) => {
     // Retries of a saved run return the original receipt without using the rate limit.
     const previous = await GameLog.findOne(identity);
     if (previous) return res.json(rewardReceipt(previous, await loadUserProgress(req.user.id), true));
+    const eligibility = simulationRecordPolicy({
+      winnerId, participantCount: summary.length, devRunTainted: body.devRunTainted,
+      replayMode: body.replayMode, restart: body.restart, evaluationMode: body.evaluationMode, guestMode: body.guestMode,
+    });
+    if (!eligibility.personal) {
+      return res.status(422).json({ error: '개인 기록 및 보상 대상이 아닌 경기입니다.', code: 'RUN_EXCLUDED', eligibility });
+    }
+    if (body.winnerTeamId && winnerTeamId !== boundedText(body.winnerTeamId, 80)) {
+      return res.status(400).json({ error: '우승 팀이 참가 명단과 일치하지 않습니다.', code: 'WINNER_TEAM_MISMATCH' });
+    }
 
     try {
       const rate = await deps.consumeRateLimit({
@@ -578,6 +595,7 @@ router.post('/end', async (req, res) => {
         runEvents: storedRunEvents,
         summary: summaryDoc,
         trustedOutcome: false,
+        engineVersion: boundedText(body.engineVersion, 100),
         rewardStatus: 'client_reported',
         lpAwarded: lp.total,
         lpBaseAwarded: lp.base,
@@ -612,7 +630,7 @@ router.post('/end', async (req, res) => {
             lp: lp.total,
             'statistics.totalGames': 1,
             'statistics.totalKills': mine.reduce((sum, row) => sum + row.killCount, 0),
-            'statistics.totalWins': existingIds.has(winnerId) ? 1 : 0,
+            'statistics.totalWins': mine.some((row) => row.isWinner) ? 1 : 0,
           },
         },
         { session },

@@ -191,6 +191,16 @@ export default function SimulationMinimapCanvas({
 }) {
   const [openedZoneId, setOpenedZoneId] = useState('');
   const viewportRef = useRef(null);
+  const rosterOrigin = useRef(null);
+  const rosterClose = useRef(null);
+  useLayoutEffect(() => {
+    if (openedZoneId) rosterClose.current?.focus({ preventScroll: true });
+    else if (rosterOrigin.current) {
+      const target = rosterOrigin.current.isConnected ? rosterOrigin.current : viewportRef.current;
+      target?.focus({ preventScroll: true });
+      rosterOrigin.current = null;
+    }
+  }, [openedZoneId]);
   const useViewport = expanded || fitViewport;
   useLayoutEffect(() => {
     if (!useViewport || !viewportRef.current) return;
@@ -437,11 +447,21 @@ export default function SimulationMinimapCanvas({
         {headline ? <span>{[headline.source?.name, headline.target?.name].filter(Boolean).join(' → ')} {headline.text}</span>
           : <span>마지막 두 팀 생존</span>}
       </div>}
-      {openedZoneId ? <div className="minimap-region-roster" role="region" aria-label={`${getZoneName?.(openedZoneId) || openedZoneId} 참가자`}>
-        <div className="minimap-region-roster-heading"><strong>{getZoneName?.(openedZoneId) || openedZoneId} · {safeArray(aliveByZone[openedZoneId]).length}명</strong><button type="button" onClick={() => setOpenedZoneId('')}>닫기</button></div>
-        {safeArray(aliveByZone[openedZoneId]).map((actor) => {
+      {openedZoneId ? <div className="minimap-region-roster" role="region" aria-label={`${getZoneName?.(openedZoneId) || openedZoneId} 참가자`}
+        onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setOpenedZoneId(''); } }}>
+        <div className="minimap-region-roster-heading"><strong>{getZoneName?.(openedZoneId) || openedZoneId} · {safeArray(aliveByZone[openedZoneId]).length}명</strong><button ref={rosterClose} type="button" onClick={() => setOpenedZoneId('')}>닫기</button></div>
+        {safeArray(aliveByZone[openedZoneId]).slice().sort((a, b) =>
+          Number(trackedSet.has(actorIdentity(b))) - Number(trackedSet.has(actorIdentity(a)))).map((actor) => {
           const team = getMinimapTeamPresentation(actor);
-          return <div key={actorIdentity(actor)} className="minimap-region-roster-row"><span style={{ color: team.color }}>{team.teamName}</span><b>{actor.name || '참가자'}</b><span>HP {Math.ceil(Number(actor.hp || 0))}/{Math.ceil(Number(actor.maxHp || 100))}</span></div>;
+          const tracked = trackedSet.has(actorIdentity(actor));
+          const local = getSpatialPosition(actor);
+          return <div key={actorIdentity(actor)} className="minimap-region-roster-row">
+            <span style={{ color: team.color }}>{team.teamName}</span>
+            <b>{tracked && '관전 중 · '}{actor.name || '참가자'}
+              {local && <small style={{ display: 'block' }}>지역 내 ({local.x.toFixed(1)}, {local.y.toFixed(1)})m</small>}
+            </b>
+            <span>HP {Math.ceil(Number(actor.hp || 0))}/{Math.ceil(Number(actor.maxHp || 100))}</span>
+          </div>;
         })}
         {!safeArray(aliveByZone[openedZoneId]).length ? <p>현재 이 지역에 생존자가 없습니다.</p> : null}
       </div> : null}
@@ -602,15 +622,15 @@ export default function SimulationMinimapCanvas({
                 );
               })}
 
-              {safeArray(zoneMarkerLayouts[id]).map((layout, idx) => {
+              {safeArray(zoneMarkerLayouts[id]).slice().sort((a, b) => Number(!!a.tracked) - Number(!!b.tracked)).map((layout, idx) => {
                 const actor = layout.actor;
                 const actorId = actorIdentity(actor);
                 const local = getSpatialPosition(actor);
                 const cx = layout.x;
                 const cy = layout.y;
                 const markerTransform = `translate(${cx} ${cy}) scale(${layout.scale}) translate(${-cx} ${-cy})`;
-                const openRoster = () => setOpenedZoneId(id);
-                const activateRoster = (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openRoster(); } };
+                const openRoster = (event) => { rosterOrigin.current = event.currentTarget; setOpenedZoneId(id); };
+                const activateRoster = (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openRoster(event); } };
                 const isSelected = actorId === String(hyperloopCharId || '');
                 const isTracked = layout.tracked || trackedSet.has(actorId);
                 const hpRatio = layout.hpRatio;

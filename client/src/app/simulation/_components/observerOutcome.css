@@ -1,0 +1,18 @@
+.result-modal .eh-watched {
+  border: 1px solid #bbd6e9;
+  border-left: 4px solid #167b95;
+  border-radius: 9px;
+  padding: 12px 14px;
+  margin-block: 10px;
+  background: #f1f8fc;
+  color: #123953;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.eh-watched strong { font-size: 15px; }
+.eh-watched p { margin: 4px 0; }
+.eh-watched ul { padding-left: 18px; }
+.eh-watched summary { padding-block: 5px; color: #005978; font-weight: 700; cursor: pointer; }
+.eh-watched summary:focus-visible { outline: 2px solid #0a6890; }
+.eh-watched details[open] { padding-top: 5px; border-top: 1px solid #bad2e0; }

@@ -75,5 +75,13 @@ export function describeObserverGoal({ roster, living, rows, matchSec, day, phas
   }
   const title = currentPlan({ living, objectives, endgame, zoneName, matchSec, contact, rows, observedMembers,
     publicItems, forbiddenIds, fieldResources, ruleset });
+  const rally = living.map(actor => actor._teamRegroup?.rallyWindow).find(window =>
+    window && !window.reason && window.issuedAtSec <= matchSec && matchSec < window.expectedAtSec
+    && matchSec <= window.deadlineSec && !forbiddenIds?.has?.(window.targetZoneId)
+    && !forbiddenIds?.includes?.(window.targetZoneId)
+    && window.arrivals?.some(leg => members.has(leg.who) && members.get(leg.who).zoneId !== window.targetZoneId));
+  if (rally && !['approach', 'final', 'closed'].includes(endgame?.stage) && !contact?.imminent) {
+    reason = `합류 예상 ${formatClock(rally.expectedAtSec)} · ${zoneName(rally.targetZoneId)} / ${reason}`;
+  }
   return { title, reason };
 }

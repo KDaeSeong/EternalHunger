@@ -203,7 +203,7 @@ function enableAllCharacterSkills(skills = {}) {
 // reverse-subtract here: old unmarked values may also be deliberate edits.
 function applyErPresetForEditing(character) {
   const configured = applyErSubjectPreset(character, {
-    replaceDefaultTactical: true, statBiasScale: 0, allowFallback: false,
+    replaceDefaultTactical: true, statBiasScale: 0, allowFallback: false, byName: true,
   });
   return configured === character ? character : { ...configured, stats: character.stats };
 }

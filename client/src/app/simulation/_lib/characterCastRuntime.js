@@ -115,6 +115,14 @@ function castEvent(kind, actor, cast, nowSec, actions, extra = {}) {
   const payload = { who: idOf(actor), targetId: cast.targetId, skill: cast.def.name, slot: cast.def.slot, stage: cast.stage,
     castId: cast.castId, zoneId: cast.zoneId, startedAtSec: cast.startedAtSec, releaseAtSec: cast.releaseAtSec,
     recoveryUntilSec: cast.recoveryUntilSec, ...(kind === 'skill_cast' && skillDecisionEvent(cast.decision)), ...extra };
+  if (kind === 'skill_cast') {
+    // 후보 목록은 결정 기록 한 곳에만 보관한다. 후속 프레임과 발동 사건에는 복제하지 않는다.
+    for (const key of ['targetOptions', 'supportOptions']) {
+      if (!cast.decision[key]) continue;
+      payload[key] = cast.decision[key];
+      delete cast.decision[key];
+    }
+  }
   actions.emitRunEvent?.(kind, payload, actions.atNow?.() || { sec: nowSec });
   const text = kind === 'skill_cast' ? `시전 시작 → ${cast.releaseAtSec}초 발동 예정`
     : kind === 'skill_cancel' ? `시전 취소: ${reasons[extra.reason] || extra.reason}`

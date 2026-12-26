@@ -9,7 +9,7 @@ import ts from 'typescript';
 // Record actual Node module requests from the two entry views. Do not render
 // the panel contents, open storage or start a game to test the loading gates.
 const base = new URL('../src/app/simulation/_components/', import.meta.url);
-const entries = ['SimulationPageView', 'SimulationPregameRosterSetup'];
+const entries = ['SimulationPageView', 'SimulationPregameRosterSetup', 'SimulationPregameBrief'];
 const panels = ['SimulationObserverPerformancePanel', 'SimulationMarketPanel',
   'SimulationSurvivorBoard', 'SimulationResultModal', 'SimulationLocalCharacterEditor'];
 const requests = [];
@@ -29,6 +29,7 @@ registerHooks({
   load(url, context, nextLoad) {
     const name = url.split('/').at(-1).replace(/\.js$/, '');
     const stub = source => ({ format: 'module', shortCircuit: true, source });
+    if (name === 'simulationPregameBrief.css') return stub('');
     if (substitutes.has(name)) return stub(substitutes.get(name));
     if (!url.startsWith(base.href)) return nextLoad(url, context);
     if (panels.includes(name)) {

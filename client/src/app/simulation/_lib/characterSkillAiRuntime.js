@@ -6,7 +6,7 @@ import { alliedControlAtImpact, getCharacterStatusSkillValue } from './character
 import { getUniqueResourceSnapshot, normalizeSkillResourceAmount } from './uniqueResourceRuntime.js';
 import { isStatusSupportSkill } from '../../../utils/characterStatusSkillDefinition.js';
 import { areSameTeam } from './teamRuntime.js';
-import { activeFocusId, matchesLocalFight, pendingSkillFocus, sharedTargetId, shareFinishingBlows } from './squadFocusRuntime.js';
+import { activeFocusId, earlierSkillDamage, matchesLocalFight, pendingSkillFocus, sharedTargetId, shareFinishingBlows } from './squadFocusRuntime.js';
 import { anticipateAllyHit, pendingSupportAid, selectAllyInterception, supportUtilityAmounts } from './squadSupportRuntime.js';
 import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic.js';
 
@@ -228,6 +228,7 @@ function scoreSupportTarget({ target, def, idx, attacker, opts }) {
   const shieldValue = shield > 0 ? shield * (1.1 + Math.max(0, 1 - hp.ratio)) : 0;
   return {
     ...anticipateAllyHit(attacker, target, def, idx, hp, { ...opts, aid }),
+    aid,
     healValue,
     clusterCount: 0,
     expectedDamage: 0,
@@ -353,6 +354,10 @@ export function selectCharacterSkillAiDecision({
       reason: best.supportThreat ? (def.type === 'shield_skill' ? 'ally_shield' : 'preemptive_heal') : useCondition !== 'auto' ? useCondition
         : def.statusEffects?.length ? 'support_status' : 'support_low_hp',
       ...(best.supportThreat && { supportThreat: best.supportThreat, rescue: best.rescue }),
+      ...(scored.length > 1 && opts.atSec === opts.nowSec && { supportOptions: scored.map(row => ({
+        who: actorId(row.target), hp: row.target.hp, heal: row.healValue, late: !!row.lateAid,
+        shieldHeld: !!row.skipShield, rescue: !!row.rescue, ...(row.aid.length && { priorAid: row.aid }),
+      })) }),
       target: best.target,
       targetPriority: 'support_low_hp',
       targetScore: best.score,
@@ -421,6 +426,18 @@ export function selectCharacterSkillAiDecision({
         : best.movementValue > 0 && best.expectedDamage <= 0 ? `movement_${best.movementMode}` : priority,
     target: best.target,
     targetPriority: priority,
+    // 대상 지정·체력 조건·시야·사거리 검사를 이미 통과한 주 대상만 담는다.
+    // 후속 광역 피해와 발동 시점의 다른 후보를 섞지 않는다.
+    ...(opts.squadControl && opts.atSec === opts.nowSec && def.type === 'attack_skill'
+      && (scored.length > 1 || opts.squadControl.pending.length) && {
+      targetOptions: scored.map(row => ({
+        who: actorId(row.target), hp: row.target.hp, shield: getShieldValue(row.target),
+        damage: row.expectedDamage, killable: row.killable, splash: row.clusterCount,
+        blocked: !!getDamageBlockReason(attacker, row.target, { type: def.damageType || 'skill' }),
+        priorDamage: earlierSkillDamage(attacker, row.target, opts,
+          Math.round((opts.atSec + timing.castDelaySec) * 1e6) / 1e6),
+      })),
+    }),
     ...(best.rescue && { supportThreat: best.supportThreat, rescue: true }),
     ...(best.focusReason && { focusReason: best.focusReason, previousFocusId: best.previousFocusId }),
     targetScore: best.score,

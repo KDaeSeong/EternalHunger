@@ -11,6 +11,7 @@ import {
 import {
   SKILL_LEVEL_COUNT,
   cleanNumber,
+  normalizeSkillLevelArray,
 } from '../_lib/characterEditorRuntime';
 
 import CharacterStatusEffectFields from './CharacterStatusEffectFields';
@@ -84,6 +85,20 @@ export function CharacterActiveSkillFields({
       ? '보호막 스증 계수'
       : '1차 스증 계수';
   const supportsRecastAmp = skillType !== 'heal_skill' && skillType !== 'shield_skill';
+  // 기존 캐릭터와 간편 설정은 flatDamage만 가진 경우도 있어 실제 1차 피해를 기준으로 편집한다.
+  const flatDamage = normalizeSkillLevelArray(skill.flatDamage, 0, { integer: true });
+  const firstDamage = normalizeSkillLevelArray(skill.firstFlat, 0, { integer: true })
+    .map((value, index) => Math.max(0, value, flatDamage[index]));
+  const primaryAmp = supportsRecastAmp
+    ? skill.skillAmpScale || skill.firstSkillAmpScale || 0
+    : skill.skillAmpScale ?? skill.firstSkillAmpScale ?? 0;
+
+  function updateLevel(field, index, value) {
+    if (field !== 'firstFlat') return onUpdateSkillLevelValue(slot, field, index, value);
+    const next = [...firstDamage];
+    next[index] = Math.max(0, cleanNumber(value, 0));
+    onUpdateSkill(slot, field, next);
+  }
 
   return (
     <>
@@ -337,8 +352,8 @@ export function CharacterActiveSkillFields({
                   type="number"
                   min="0"
                   step={String(step)}
-                  value={skill?.[field]?.[index] ?? 0}
-                  onChange={(event) => onUpdateSkillLevelValue(slot, field, index, event.target.value)}
+                  value={field === 'firstFlat' ? firstDamage[index] : skill?.[field]?.[index] ?? 0}
+                  onChange={(event) => updateLevel(field, index, event.target.value)}
                   disabled={disabled}
                 />
               </label>
@@ -354,7 +369,7 @@ export function CharacterActiveSkillFields({
             type="number"
             min="0"
             step="0.05"
-            value={skill.firstSkillAmpScale ?? 0}
+            value={primaryAmp}
             onChange={(event) => onUpdateSkill(slot, 'firstSkillAmpScale', Math.max(0, cleanNumber(event.target.value, 0)))}
             disabled={disabled}
           />

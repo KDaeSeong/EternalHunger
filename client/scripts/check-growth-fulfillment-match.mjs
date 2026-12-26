@@ -82,6 +82,15 @@ if (worker) {
     const { SIMULATION_ENGINE_VERSION } = await import('../src/app/simulation/_generated/simulationEngineVersion.js');
     const input = await createRandomIsolationInput(seed);
     const before = digest(input);
+    // 각 프로세스가 새로 만든 입력을 그대로 검증한다. 두 경기 사이에
+    // 생성본이 바뀌면 긴 두 번째 경기의 결과 차이와 구별해 먼저 알린다.
+    const expected = process.argv.find(arg => arg.startsWith('--reference-input='));
+    if (expected) {
+      assert.equal(worker, 'production');
+      assert.deepEqual({ engine: SIMULATION_ENGINE_VERSION, inputDigest: before },
+        JSON.parse(expected.slice('--reference-input='.length)),
+        '기준 경기와 엔진 버전 또는 초기 입력이 다릅니다. 생성본과 편성을 고정한 뒤 두 경기를 다시 실행하세요.');
+    }
     const result = await runRandomIsolationMatch(input);
     assert.equal(digest(input), before, 'The fresh match cannot rewrite its input.');
     assert.equal(referenceOverrides, worker === 'reference' ? 1 : 0,
@@ -93,7 +102,13 @@ if (worker) {
 } else {
   const rows = [];
   for (const mode of ['reference', 'production']) {
-    const output = execFileSync(process.execPath, [fileURLToPath(import.meta.url), `--worker=${mode}`, `--seed=${seed}`], {
+    const args = [fileURLToPath(import.meta.url), `--worker=${mode}`, `--seed=${seed}`];
+    if (mode === 'production') {
+      args.push('--reference-input=' + JSON.stringify({
+        engine: rows[0].engine, inputDigest: rows[0].outcome.inputDigest,
+      }));
+    }
+    const output = execFileSync(process.execPath, args, {
       cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8',
       maxBuffer: 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'],
     });

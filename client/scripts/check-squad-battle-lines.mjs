@@ -121,6 +121,20 @@ check('남은 공격 간격이 한 걸음보다 짧으면 이동 거리를 줄�
   assert.ok(spatialDistance(shooter, enemy) <= shooter.stats.attackRange);
   assert.equal(schedule(rows, 100.1).actionType, 'basic');
 });
+check('첫 공격이 늦게 열리는 후열은 대기 시간 안에만 전열 뒤로 이동한다', () => {
+  const rows = setup(), [shooter, enemy] = rows;
+  delete shooter._lastBasicAttackAtSec;
+  shooter._basicAttackReadyAtSec = 100.25;
+  assert.equal(schedule(rows).atSec, 100.25);
+  assert.equal(shooter._spatialMotion?.squadReason, 'rear_spacing');
+  assert.equal(shooter._spatial.x, 9);
+  advanceSpatialMovement(rows, 100, .25);
+  assert.ok(shooter._spatial.x < 9 && shooter._spatial.x >= 8);
+  assert.ok(spatialDistance(shooter, enemy) <= shooter.stats.attackRange);
+  const shot = schedule(rows, 100.25);
+  assert.equal(shot.actionType, 'basic');
+  assert.equal(shot.atSec, 100.25);
+});
 check('전열 이동의 각 구간은 속도·시야·사거리를 지키고 처리 순서에 무관', () => {
   const rows = setup(true), [lead, target] = rows;
   const motion = motionOf(rows);

@@ -1,5 +1,5 @@
-import { useRef } from 'react';
-import { apiPost, getToken } from '../../../utils/api';
+import { useRef, useState } from 'react';
+import { apiPost, captureAuthSession, getToken, getUser, isCurrentAuthSession } from '../../../utils/api';
 import {
   getSimEquipExternalId,
   isSimGeneratedEquipment,
@@ -7,12 +7,13 @@ import {
 
 export function useSimEquipmentPersistence({ replayMode = false } = {}) {
   const savedIdsRef = useRef(new Set());
+  const [owner] = useState(captureAuthSession);
   const busyRef = useRef(false);
 
   return async function persistSimEquipmentsFromChars(chars, reason = 'phase') {
     if (replayMode) return;
     if (busyRef.current) return;
-    if (!getToken()) return;
+    if (!getToken() || !isCurrentAuthSession(owner)) return;
 
     try {
       const arr = Array.isArray(chars) ? chars : [];
@@ -36,11 +37,12 @@ export function useSimEquipmentPersistence({ replayMode = false } = {}) {
 
       busyRef.current = true;
       const res = await apiPost('/items/ingest-sim-equipments', {
+        expectedUserId: getUser()?.id || getUser()?._id,
         items: picked,
         reason,
       }).catch(() => null);
 
-      if (res && (res.message === 'ok' || Number(res.savedCount || 0) > 0)) {
+      if (isCurrentAuthSession(owner) && res && (res.message === 'ok' || Number(res.savedCount || 0) > 0)) {
         for (const it of picked) {
           const extId = getSimEquipExternalId(it);
           if (extId) savedIdsRef.current.add(extId);

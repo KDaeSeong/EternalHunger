@@ -12,6 +12,7 @@ import ts from 'typescript';
 const components = new Set([
   '../src/app/characters/_components/CharacterBasicEditModal.js',
   '../src/app/characters/_components/CharacterSkillConfigModal.js',
+  '../src/app/characters/_components/CharacterQuickSetup.js',
   '../src/app/characters/_components/CharacterSkillConfigFields.js',
   '../src/app/characters/_components/CharacterStatusEffectFields.js',
   '../src/components/HungerTraitFields.js',
@@ -19,6 +20,7 @@ const components = new Set([
 registerHooks({ resolve(specifier, context, nextResolve) {
   return nextResolve(specifier === 'next/image' ? 'next/image.js' : specifier === 'next/link' ? 'next/link.js' : specifier, context);
 }, load(url, context, nextLoad) {
+  if (url.endsWith('/characterQuickSetup.css')) return { format: 'module', shortCircuit: true, source: '' };
   if (!components.has(url)) return nextLoad(url, context);
   const source = readFileSync(new URL(url), 'utf8').replace("import Image from 'next/image';",
     "import NextImage from 'next/image'; const Image = NextImage.default || NextImage;")
@@ -29,6 +31,7 @@ registerHooks({ resolve(specifier, context, nextResolve) {
 } });
 const { default: BasicModal } = await import('../src/app/characters/_components/CharacterBasicEditModal.js');
 const { default: SkillModal } = await import('../src/app/characters/_components/CharacterSkillConfigModal.js');
+const { CharacterActiveSkillFields } = await import('../src/app/characters/_components/CharacterSkillConfigFields.js');
 const { default: TraitFields } = await import('../src/components/HungerTraitFields.js');
 const { HUNGER_TRAITS } = await import('../src/utils/hungerTraits.js');
 const { WEAPON_TYPES_KO, createBlankCharacter, enableAllCharacterSkills } = await import('../src/app/characters/_lib/characterEditorRuntime.js');
@@ -47,6 +50,30 @@ function descendants(element, predicate) {
 }
 let passed = 0;
 const check = (name, run) => { run(); passed++; console.log(`PASS ${name}`); };
+check('account skill setup shows a free preview without changing the draft', () => {
+  const before = structuredClone(blank);
+  const html = renderToStaticMarkup(React.createElement(SkillModal, { ...skillProps, onApplySetup() { assert.fail(); } }));
+  assert.match(html, /무료 간편 설정/);
+  assert.match(html, /교체할 항목만/);
+  assert.match(html, /기술별 지원 범위/);
+  assert.deepEqual(blank, before);
+});
+check('manual damage edits preserve all other levels and display the active amplification', () => {
+  const skill = { ...blank.characterSkills.q, flatDamage: [9, 11, 13, 15, 17], firstFlat: [0, 12, 0, 0, 0],
+    firstSkillAmpScale: 0, skillAmpScale: 0.15 };
+  const before = structuredClone(skill), changed = [];
+  const tree = CharacterActiveSkillFields({ skill, slot: 'q',
+    onUpdateSkill: (...args) => changed.push(args), onUpdateSkillLevelValue: (...args) => changed.push(args) });
+  const levels = descendants(tree, node => node.props.className === 'character-skill-level-editor');
+  const inputs = row => descendants(row, node => node.type === 'input');
+  const first = inputs(levels[0]);
+  assert.deepEqual(first.map(node => node.props.value), [9, 12, 13, 15, 17]);
+  first[2].props.onChange({ target: { value: '6' } });
+  inputs(levels[1])[0].props.onChange({ target: { value: '1.25' } });
+  assert.deepEqual(changed, [['q', 'firstFlat', [9, 12, 6, 15, 17]], ['q', 'currentHpPct', 0, '1.25']]);
+  assert.ok(inputs(tree).some(node => node.props.value === 0.15));
+  assert.deepEqual(skill, before);
+});
 check('a closed basic modal renders no stale form', () => assert.equal(render(null), ''));
 check('blank characters retain name, sex, all weapon choices and all narrative traits', () => {
   const html = render(blank);

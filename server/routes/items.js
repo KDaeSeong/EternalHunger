@@ -371,6 +371,9 @@ router.post('/craft', async (req, res) => {
 router.post('/ingest-sim-equipments', async (req, res) => {
   try {
     const userId = req.user?.id;
+    if (req.body?.expectedUserId && String(req.body.expectedUserId) !== String(userId)) {
+      return res.status(409).json({ error: '시작 계정과 현재 계정이 다릅니다.', code: 'RUN_OWNER_CHANGED' });
+    }
     const list = Array.isArray(req.body?.items) ? req.body.items : [];
     if (!list.length) return res.json({ message: 'no-op', savedCount: 0, items: [] });
 

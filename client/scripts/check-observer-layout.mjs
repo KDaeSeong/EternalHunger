@@ -13,12 +13,19 @@ const components = new Set([
   '../src/app/simulation/_components/SimulationSurvivorBoard.js',
   '../src/app/games/_components/GameActionIcon.js',
 ].map((path) => new URL(path, import.meta.url).href));
-const cosmeticStylesUrl = new URL('../src/styles/PerkCosmetics.css', import.meta.url).href;
+const stylesheets = new Set([
+  '../src/styles/PerkCosmetics.css',
+  '../src/app/simulation/_components/simulationPregameBrief.css',
+  '../src/app/simulation/_components/observerOutcome.css',
+].map(path => new URL(path, import.meta.url).href));
 registerHooks({ resolve(specifier, context, nextResolve) {
   return nextResolve(['next/image', 'next/link', 'next/dynamic'].includes(specifier) ? `${specifier}.js` : specifier, context);
 }, load(url, context, nextLoad) {
   // SSR checks retain real component markup; CSS has no executable Node module.
-  if (url === cosmeticStylesUrl) return { format: 'module', shortCircuit: true, source: '' };
+  if (stylesheets.has(url)) {
+    postcss.parse(readFileSync(new URL(url), 'utf8'), { from: url });
+    return { format: 'module', shortCircuit: true, source: '' };
+  }
   if ((!components.has(url) && !url.includes('/_components/')) || !url.endsWith('.js')) return nextLoad(url, context);
   // Next's bundler unwraps this CJS default; native Node ESM does not. Keep
   // the real Next Image component rather than replacing it with a test mock.
@@ -313,7 +320,17 @@ check('diagnostics and play controls scroll together without overlapping or cove
   const screen = GameScreen({ phase: 'morning', survivors: [], observerPerformancePanel: panel });
   const stage = React.Children.toArray(screen.props.children).find(child => child.type?.name === 'SimulationMainStage');
   assert.strictEqual(stage.props.observerPerformancePanel, panel);
-  assert.match(readComponent('SimulationMainStage'), /<SimulationControlPanel\b[^>]*observerPerformancePanel=\{observerPerformancePanel\}/);
+  // A JSX-valued prop may contain its own closing '>' before the panel prop.
+  const stageSource = ts.createSourceFile('SimulationMainStage.jsx', readComponent('SimulationMainStage'),
+    ts.ScriptTarget.Latest, true, ts.ScriptKind.JSX);
+  function controls(node) {
+    if ((ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node))
+      && node.tagName.getText(stageSource) === 'SimulationControlPanel') return node;
+    return ts.forEachChild(node, controls);
+  }
+  const panelProp = controls(stageSource)?.attributes.properties.find(attr =>
+    ts.isJsxAttribute(attr) && attr.name.getText(stageSource) === 'observerPerformancePanel');
+  assert.equal(panelProp?.initializer?.expression?.getText(stageSource), 'observerPerformancePanel');
   assert.match(readComponent('SimulationPageView'), /observerPerformancePanel=\{observerReportEnabled \? <SimulationObserverPerformancePanel\b/);
   assert.match(render({ evaluationMode: true, observerPerformancePanel: panel }),
     /<div class="control-panel">.*평가 시작.*<aside class="sim-observer-performance">성능 측정<\/aside><\/div>$/);

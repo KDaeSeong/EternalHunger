@@ -1,6 +1,7 @@
 import './lib/register-simulation-modules.mjs';
 import assert from 'node:assert/strict';
 const { createRandomIsolationInput, runRandomIsolationMatch } = await import('./lib/run-random-isolation-match.mjs');
+const { runCastingBossHandoff } = await import('./lib/casting-boss-handoff.mjs');
 const { createSimulationRunInput, cloneReplayData, compareSimulationReplay } = await import('../src/app/simulation/_lib/simulationReplayRuntime.js');
 
 function trackHuntOwner(activeHunts, event) {
@@ -16,6 +17,26 @@ function trackHuntOwner(activeHunts, event) {
     activeHunts.set(event.who, event.encounterId);
   }
   if (event.kind === 'hunt_end' && activeHunts.get(event.who) === event.encounterId) activeHunts.delete(event.who);
+}
+
+function checkHuntCasts(events) {
+  const activeHunts = new Map();
+  let huntTransfers = 0;
+  for (const event of events) {
+    trackHuntOwner(activeHunts, event);
+    if (event.kind === 'hunt_transfer') huntTransfers++;
+    if (event.kind === 'skill_cast' && event.slot === 'r') {
+      if (activeHunts.has(event.who)) console.error(`ULTIMATE_HUNT_WITNESS ${JSON.stringify({
+        cast: event, openEncounterId: activeHunts.get(event.who),
+        history: events.filter(row => Number(row.at?.sec) <= Number(event.at?.sec)
+          && (row.who === event.who || row.previousOwnerId === event.who)
+          && ['hunt_start', 'hunt_end', 'hunt_transfer', 'skill_cast', 'move', 'death'].includes(row.kind)).slice(-12),
+      })}`);
+      assert.equal(activeHunts.has(event.who), false,
+        'Self/ally-targeted R must not bypass the active-hunt restriction.');
+    }
+  }
+  return { huntTransfers, activeHunts };
 }
 
 // Independent lifecycle inputs, not a saved match outcome. A former owner may
@@ -61,6 +82,17 @@ const input = createSimulationRunInput({ ...fixture, activeMap: fixture.map, pub
 let apiCalls = 0; const originalFetch = globalThis.fetch;
 globalThis.fetch = () => { apiCalls++; throw new Error('Casting match cannot require an account API.'); };
 try {
+  // 자연 경기에서 인계가 일어나는 횟수와 관계없이 공격·보호막 두 종류 모두
+  // 실제 사망으로 인계된 보스 교전에 같은 소유권 검사와 시전 금지를 적용한다.
+  const bossHandoffs = [];
+  for (const type of ['attack_skill', 'shield_skill']) {
+    const { events, witness } = await runCastingBossHandoff(type);
+    const { huntTransfers, activeHunts } = checkHuntCasts(events);
+    assert.equal(huntTransfers, 1, '각 보스 교전에서 실제 사냥 인계가 한 번 일어나야 한다.');
+    assert.equal(activeHunts.size, 0, '새 담당자의 정산으로 사냥이 닫혀야 한다.');
+    bossHandoffs.push(witness);
+  }
+  console.log(`CASTING_BOSS_HANDOFF ${JSON.stringify(bossHandoffs)}`);
   const ultimateCastFrames = new Set();
   const first = await runRandomIsolationMatch(null, { savedInput: cloneReplayData(input), onFrame: (frame) => {
     for (const actor of frame.survivors || []) {
@@ -83,23 +115,7 @@ try {
   assert.ok(huntingCasts.every((event) => event.slot !== 'r'));
   assert.ok(releases.some((event) => event.slot === 'r' && event.damage > 0));
   assert.ok(releases.some((event) => event.slot === 'r' && event.shield > 0));
-  const activeHunts = new Map();
-  let huntTransfers = 0;
-  for (const event of first.events) {
-    trackHuntOwner(activeHunts, event);
-    if (event.kind === 'hunt_transfer') huntTransfers++;
-    if (event.kind === 'skill_cast' && event.slot === 'r') {
-      if (activeHunts.has(event.who)) console.error(`ULTIMATE_HUNT_WITNESS ${JSON.stringify({
-        cast: event, openEncounterId: activeHunts.get(event.who),
-        history: first.events.filter(row => Number(row.at?.sec) <= Number(event.at?.sec)
-          && (row.who === event.who || row.previousOwnerId === event.who)
-          && ['hunt_start', 'hunt_end', 'hunt_transfer', 'skill_cast', 'move', 'death'].includes(row.kind)).slice(-12),
-      })}`);
-      assert.equal(activeHunts.has(event.who), false,
-        'Self/ally-targeted R must not bypass the active-hunt restriction.');
-    }
-  }
-  assert.ok(huntTransfers > 0, 'The actual casting match must exercise boss-hunt handoff ownership.');
+  const { huntTransfers } = checkHuntCasts(first.events);
   assert.ok(casts.length > 0 && cancels.length > 0 && releases.length > 0 && armed.length > 0);
   assert.ok(releases.some((event) => event.heal > 0)); assert.ok(releases.some((event) => event.shield > 0));
   const byId = new Map(casts.map((cast) => [cast.castId, cast])); assert.equal(byId.size, casts.length);

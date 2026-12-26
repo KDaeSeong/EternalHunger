@@ -282,6 +282,12 @@ await check('native MessageChannel delivery isolates producer mutations and RAF 
   worker.send({ kind: 'frame', phaseId: 1, seq: 2, frame: second });
   second.survivors[0].hp = 2;
   await until(() => clock.frameCount === 1);
+  const marks = ['request', 'created', 'ready', 'first-frame'].map(stage => {
+    const entries = performance.getEntriesByName('eh.worker.' + stage, 'mark');
+    assert.equal(entries.length, 1, stage);
+    return entries[0].startTime;
+  });
+  assert.deepEqual(marks, [...marks].sort((a, b) => a - b));
   assert.equal(published.length, 0);
   assert.equal(await clock.runFrame(), true);
   assert.deepEqual(published, [{ day: 2, survivors: [{ hp: 80 }] }]);

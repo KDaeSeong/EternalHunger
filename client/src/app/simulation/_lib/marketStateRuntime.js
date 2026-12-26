@@ -67,6 +67,7 @@ export async function loadTradesIntoState(actions = {}) {
   try {
     setMarketMessage('');
     const result = await loadTradeData();
+    if (actions.canApply && !actions.canApply()) return;
     setTradeOffers(result.tradeOffers);
     setMyTradeOffers(result.myTradeOffers);
     if (result.failedLabels.length) setMarketMessage(`${result.failedLabels.join(', ')} 로드 실패`);
@@ -137,7 +138,8 @@ export function createMarketStateRuntime(context = {}) {
     });
   }
 
-  async function syncMyState() {
+  async function syncMyState(canApply = actions.canApply) {
+    if (canApply && !canApply()) return false;
     if (!getToken()) {
       setMarketMessage('로컬 게스트 모드는 서버 계정과 동기화하지 않습니다.');
       return false;
@@ -147,6 +149,7 @@ export function createMarketStateRuntime(context = {}) {
         apiGet('/user/me'),
         apiGet('/characters?view=simulation'),
       ]);
+      if (canApply && !canApply()) return false;
       applyUserEconomyProgress({
         credits: me?.credits,
         lp: me?.lp,
@@ -167,8 +170,10 @@ export function createMarketStateRuntime(context = {}) {
     }
   }
 
-  async function loadMarket() {
+  async function loadMarket(canApply = actions.canApply) {
+    if (canApply && !canApply()) return false;
     return loadMarketIntoState({
+      canApply,
       setDroneOffers,
       setKiosks,
       setMarketMessage,
@@ -177,8 +182,10 @@ export function createMarketStateRuntime(context = {}) {
     });
   }
 
-  async function loadTrades() {
+  async function loadTrades(canApply = actions.canApply) {
+    if (canApply && !canApply()) return false;
     return loadTradesIntoState({
+      canApply,
       setMarketMessage,
       setMyTradeOffers,
       setTradeOffers,

@@ -105,6 +105,7 @@ function applySupportUtility(attacker, supportTarget, def, idx) {
   const target = supportTarget || attacker;
   if (Number(target?.hp || 0) <= 0 || !shareCombatSpace(attacker, target) || !isTargetableByStatus(target)) return { healAmount: 0, shieldValue: 0, target };
   let { healAmount, shieldValue } = supportUtilityAmounts(attacker, target, def, idx);
+  const healBeforeCap = healAmount;
   const maxHp = Math.max(1, Number(target?.maxHp || getEffectiveStats(target)?.maxHp || 100));
 
   if (healAmount > 0) {
@@ -124,7 +125,7 @@ function applySupportUtility(attacker, supportTarget, def, idx) {
     if (!result.applied) shieldValue = 0;
   }
 
-  return { healAmount, shieldValue, target };
+  return { healAmount, shieldValue, target, overheal: Math.max(0, healBeforeCap - healAmount) };
 }
 
 function setSkillCooldown(stateSlot, actor, def, nowSec, settings) {
@@ -318,6 +319,7 @@ function applySingleSkillOnBasicAttack(attacker, defender, def, opts = {}) {
       maxHpDamage: damageInfo.maxHpDamage,
       currentHpDamage: damageInfo.currentHpDamage,
       heal: utility.healAmount,
+      ...(utility.overheal > 0 && { overheal: utility.overheal }),
       shield: utility.shieldValue,
       resourceCost: resourceSpend.changed ? resourceSpend.cost : 0,
       resourceGain: resourceGain.gain || 0,

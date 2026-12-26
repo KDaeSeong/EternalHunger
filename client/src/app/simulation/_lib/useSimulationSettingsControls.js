@@ -9,6 +9,7 @@ import {
 } from './simulationPageRuntime';
 
 export function useSimulationSettingsControls({
+  transient = false,
   day,
   isGameOver,
   setSettings = () => {},
@@ -22,7 +23,7 @@ export function useSimulationSettingsControls({
     const matchMode = normalizeMatchMode(value);
     const nextSettings = { ...(settings || {}), matchMode };
     try {
-      window.localStorage.setItem('eh_sim_match_mode', matchMode);
+      if (!transient) window.localStorage.setItem('eh_sim_match_mode', matchMode);
     } catch {}
     setSettings(nextSettings);
     if (day === 0 && !isGameOver) {
@@ -37,7 +38,7 @@ export function useSimulationSettingsControls({
     const on = !!enabled;
     const nextSettings = buildCharacterSkillsToggleSettings(settings, on);
     try {
-      window.localStorage.setItem('eh_sim_character_skills', on ? '1' : '0');
+      if (!transient) window.localStorage.setItem('eh_sim_character_skills', on ? '1' : '0');
     } catch {}
     setSettings(nextSettings);
   };

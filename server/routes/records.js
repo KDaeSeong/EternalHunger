@@ -94,6 +94,10 @@ function mapGameRun(row) {
   return {
     id: String(row?._id || ''),
     title: row?.title || '',
+    trustedOutcome: row?.trustedOutcome === true,
+    rewardStatus: row?.rewardStatus || 'unverified',
+    engineVersion: row?.engineVersion || '',
+    lpAwarded: toNonNegativeInt(row?.lpAwarded),
     playedAt: row?.playedAt || null,
     winnerName: row?.winnerName || '',
     winnerTeamId: row?.winnerTeamId || '',
@@ -422,7 +426,7 @@ router.get('/runs/:id', async (req, res) => {
     }
 
     const row = await GameLog.findOne({ _id: id, userId })
-      .select('title playedAt winnerName winnerTeamId winnerTeamName matchMode teamSize participants fullLog runEvents summary')
+      .select('title playedAt winnerName winnerTeamId winnerTeamName matchMode teamSize participants fullLog runEvents summary trustedOutcome rewardStatus engineVersion lpAwarded')
       .lean();
     if (!row) {
       return res.status(404).json({ error: '실행 기록을 찾을 수 없습니다.' });
@@ -476,7 +480,7 @@ router.get('/', async (req, res) => {
       Character.find({ userId }, 'name previewImage weaponType records createdAt').lean(),
       TeamRecord.find({ userId }).sort({ totalWins: -1, gamesPlayed: -1, totalKills: -1, updatedAt: -1 }).lean(),
       GameLog.find({ userId })
-        .select('title playedAt winnerName winnerTeamId winnerTeamName matchMode teamSize participants fullLog summary')
+        .select('title playedAt winnerName winnerTeamId winnerTeamName matchMode teamSize participants fullLog summary trustedOutcome rewardStatus engineVersion lpAwarded')
         .sort({ playedAt: -1, _id: -1 })
         .limit(30)
         .lean(),

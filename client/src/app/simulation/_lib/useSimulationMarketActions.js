@@ -1,10 +1,13 @@
 import { createMarketActionRuntime } from './marketActionRuntime';
+import { useState } from 'react';
+import { captureAuthSession, isCurrentAuthSession } from '../../../utils/api';
 
 export function useSimulationMarketActions({
   actions = {},
   state = {},
 } = {}) {
-  const getMarketActions = () => createMarketActionRuntime({ state, actions });
+  const [owner] = useState(captureAuthSession);
+  const getMarketActions = () => createMarketActionRuntime({ state, actions, canApply: () => isCurrentAuthSession(owner) });
 
   return {
     acceptTradeOffer: (offerId) => getMarketActions().acceptTradeOffer(offerId),

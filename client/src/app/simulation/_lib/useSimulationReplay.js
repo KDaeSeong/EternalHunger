@@ -1,4 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { captureAuthSession, isCurrentAuthSession } from '../../../utils/api';
+import { bindSimulationOwner, finishRestartInput, guardSimulationExit, RESTART_CHANGE, saveRestartInput } from './simulationRestart';
 import { compareCompletedReplay, captureSimulationReplayResult, createSimulationRunInput, prepareSimulationRunInput, REPLAY_SCHEMA, validateSimulationReplayRecord } from './simulationReplayRuntime';
 import { classifySimulationReplayStorageError, saveSimulationReplay } from './simulationReplayStorage';
 import { measureObserverWork } from './observerWorkMeasurementRuntime.js';
@@ -11,13 +13,33 @@ export function useSimulationReplay(replayRecord = null) {
   const savedRecordRef = useRef(null);
   const savingRef = useRef(false);
   const [replayStatus, setReplayStatus] = useState(null);
+  const [owner] = useState(captureAuthSession);
+  const restartId = useRef(null);
+  const stopGuard = useRef(null);
+  useEffect(() => () => stopGuard.current?.(), []);
 
   function prepareRun(state) {
     if (!runInputRef.current) {
+      if (!state.evaluationMode && !isCurrentAuthSession(owner)) {
+        throw Object.assign(new Error('경기 준비 중 계정이 변경되었습니다. 새로고침 후 다시 시작하세요.'),
+          { code: 'SPONSOR_RUN_CONTEXT_CHANGED' });
+      }
       // The archived input is read-only. prepareSimulationRunInput owns the
       // detached working copy, including the actors and item catalog.
       runInputRef.current = measureObserverWork('start.captureInput', () => replayRecord?.input ?? createSimulationRunInput(state));
       preparedRunRef.current = measureObserverWork('start.prepareInput', () => prepareSimulationRunInput(runInputRef.current));
+      bindSimulationOwner(runInputRef.current, owner);
+      if (typeof window !== 'undefined' && window.addEventListener) {
+        stopGuard.current = guardSimulationExit(window);
+        if (!state.evaluationMode && !state.devRunTainted && (!replayRecord || replayRecord.restart)) {
+          try {
+            restartId.current = saveRestartInput(runInputRef.current, owner.scope);
+          } catch { restartId.current = null; }
+          if (typeof CustomEvent === 'function') {
+            window.dispatchEvent?.(new CustomEvent(RESTART_CHANGE, { detail: { saved: Boolean(restartId.current) } }));
+          }
+        }
+      }
     }
     return preparedRunRef.current;
   }
@@ -25,6 +47,12 @@ export function useSimulationReplay(replayRecord = null) {
   async function completeReplay({ events, random, ending, tainted }) {
     if (savingRef.current) return;
     savingRef.current = true;
+    stopGuard.current?.();
+    stopGuard.current = null;
+    if (restartId.current) {
+      try { finishRestartInput(restartId.current, owner.scope); } catch { /* 탭 저장이 차단되어도 완주 처리는 계속한다. */ }
+      restartId.current = null;
+    }
     if (tainted) {
       preparedRunRef.current = null;
       setReplayStatus({ kind: 'unavailable', text: '수동 조작이 들어간 경기는 동일 재경기로 보관하지 않습니다.' });
@@ -35,7 +63,7 @@ export function useSimulationReplay(replayRecord = null) {
     try {
       if (!runInputRef.current || !lastFrameRef.current || !random) throw new Error('경기의 시작 조건 또는 종료 기록이 없습니다.');
       const resultInput = { events, finalFrame: lastFrameRef.current, random, ending };
-      if (replayRecord) {
+      if (replayRecord && !replayRecord.restart) {
         setReplayStatus({ kind: 'comparing', text: '원본과 사건·최종 상태·종료 판정을 비교하고 있습니다.' });
         const comparison = await compareCompletedReplay(replayRecord, resultInput);
         savedRecordRef.current = replayRecord;
@@ -56,6 +84,10 @@ export function useSimulationReplay(replayRecord = null) {
       // Keep the current completed run replayable even if browser storage fills.
       validateSimulationReplayRecord(record);
       savedRecordRef.current = record;
+      if (!isCurrentAuthSession(owner)) {
+        setReplayStatus({ kind: 'error', text: '계정이 바뀌어 다른 계정의 보관함에는 저장하지 않았습니다.' });
+        return;
+      }
       retryableRecord = record;
       await saveSimulationReplay(record);
       setReplayStatus({ kind: 'saved', text: '시작 조건과 전체 사건을 경기 보관함에 저장했습니다.' });
@@ -74,6 +106,10 @@ export function useSimulationReplay(replayRecord = null) {
   async function retrySaveReplay() {
     const record = savedRecordRef.current;
     if (!record || savingRef.current) return;
+    if (!isCurrentAuthSession(owner)) {
+      setReplayStatus({ kind: 'error', text: '계정이 바뀌어 보관을 다시 시도할 수 없습니다.' });
+      return;
+    }
     savingRef.current = true;
     setReplayStatus({ kind: 'saving', text: '완주 기록을 다시 보관하는 중입니다.' });
     try {

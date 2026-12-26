@@ -97,6 +97,57 @@ test('identical retries save one log and increment character and team records on
   assert.equal(api.data().teamIncrements[0].updateOne.update.$inc.gamesPlayed, 1);
 });
 
+test('브라우저 보고는 개인 기록으로 보존하고 경쟁 기록 인증은 허용하지 않는다', async () => {
+  const api = fixture();
+  const payload = { ...api.body, expectedUserId: 'u1', engineVersion: 'fixture-2026', trustedOutcome: true,
+    rewardStatus: 'verified', sponsored: true, modified: true, predictedWinnerId: api.ids.B };
+  const lost = await api.call(payload);
+  const retry = await api.call({ ...payload, predictedWinnerId: api.ids.C });
+  assert.equal(lost.code, 200);
+  assert.equal(retry.body.duplicate, true);
+  assert.equal(retry.body.gameLogId, lost.body.gameLogId);
+  assert.equal(retry.body.trustedOutcome, false);
+  assert.equal(retry.body.rewardStatus, 'client_reported');
+  assert.equal(retry.body.eligibility.competitive, false);
+  assert.equal(retry.body.eligibility.achievements, true);
+  assert.equal(retry.body.lpEarnedApplied, 150);
+  assert.equal(retry.body.predictedWinnerId, api.ids.B);
+  assert.equal(retry.body.user.lp, 150);
+  assert.equal(api.data().logs[0].trustedOutcome, false);
+  assert.equal(api.data().logs[0].engineVersion, 'fixture-2026');
+  assert.equal(api.data().userIncrements.length, 1);
+  assert.equal(api.data().characterIncrements[1].updateOne.update.$inc['records.totalAssists'], 2);
+  assert.equal(api.data().characterIncrements[1].updateOne.update.$inc['records.totalWins'], 1);
+  assert.equal(api.data().teamIncrements[0].updateOne.update.$inc.totalAssists, 2);
+});
+
+test('제외 경기와 계정 불일치는 전적·팀·업적 원본과 LP를 추가하지 않는다', async () => {
+  const api = fixture();
+  for (const flag of ['devRunTainted', 'restart', 'replayMode', 'guestMode', 'evaluationMode']) {
+    const result = await api.call({ ...api.body, [flag]: true });
+    assert.equal(result.code, 422, flag);
+    assert.equal(result.body.eligibility.personal, false);
+    assert.equal(result.body.eligibility.achievements, false);
+    assert.equal(result.body.eligibility.reward, false);
+  }
+  assert.equal((await api.call({ ...api.body, expectedUserId: 'u1' }, 'u2')).code, 409);
+  assert.equal((await api.call({ ...api.body, winnerId: '' })).code, 400);
+  assert.equal((await api.call({ ...api.body, winnerTeamId: 'foreign' })).code, 400);
+  assert.deepEqual(api.data(), { logs: [], characterIncrements: [], teamIncrements: [], userIncrements: [] });
+});
+
+test('정답·오답·단독 참가의 지급액과 영수증, 계정 잔액이 일치한다', async () => {
+  for (const [choice, count, total] of [['A', 2, 150], ['B', 2, 150], ['C', 2, 50], ['A', 1, 0]]) {
+    const api = fixture();
+    const result = await api.call({ ...api.body, participants: api.body.participants.slice(0, count),
+      predictedWinnerId: api.ids[choice], lpEarned: 888, creditsEarned: 888 });
+    assert.equal(result.body.lpEarnedApplied, total);
+    assert.equal(result.body.eligibility.reward, total > 0);
+    assert.equal(result.body.creditsEarnedApplied, 0);
+    assert.equal(result.body.user.lp, total);
+  }
+});
+
 test('simultaneous identical requests return the same saved receipt', async () => {
   const api = fixture();
   const replies = await Promise.all(Array.from({ length: 8 }, () => api.call()));

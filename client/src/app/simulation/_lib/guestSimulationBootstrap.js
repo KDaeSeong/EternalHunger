@@ -1,6 +1,6 @@
 import { DEFAULT_ER_STATS } from '../../../utils/erStats.js';
 import { applyGuestCharacterProfiles } from './guestCharacterProfileRuntime.js';
-import { buildGuestDefaultSkills } from './guestDefaultSkills.js';
+import { buildGuestDefaultSkills, GUEST_ARCHETYPES } from './guestDefaultSkills.js';
 import {
   LUMIA_DEFAULT_EDGES,
   LUMIA_HYPERLOOP_ZONE_IDS,
@@ -60,41 +60,6 @@ const GUEST_LUMIA_ZONE_NAMES = {
   factory: '공장',
   lab: '연구소',
 };
-
-const GUEST_ARCHETYPES = [
-  {
-    role: 'tank', weaponType: '망치', tacticalSkill: '초월', erTrait: 'fortress',
-    stats: { maxHp: 118, attackPower: 22, defense: 19, attackSpeed: 0.66, attackRange: 1.4, sightRange: 8.2 },
-  },
-  {
-    role: 'marksman', weaponType: '돌격소총', tacticalSkill: '리펄서 미사일', erTrait: 'adrenaline',
-    stats: { maxHp: 94, attackPower: 25, defense: 12, attackSpeed: 0.86, attackRange: 5.2, sightRange: 9.4 },
-  },
-  {
-    role: 'support', weaponType: '기타', tacticalSkill: '치유의 바람', erTrait: 'ampDrone',
-    stats: { maxHp: 106, attackPower: 20, skillAmp: 23, defense: 15, attackSpeed: 0.72, attackRange: 3.8, sightRange: 9.1 },
-  },
-  {
-    role: 'assassin', weaponType: '단검', tacticalSkill: '플라즈마 대시', erTrait: 'sprint',
-    stats: { maxHp: 92, attackPower: 29, defense: 12, attackSpeed: 0.94, attackRange: 1.3, sightRange: 8.4 },
-  },
-  {
-    role: 'bruiser', weaponType: '도끼', tacticalSkill: '퀘이크', erTrait: 'devour',
-    stats: { maxHp: 112, attackPower: 28, defense: 16, attackSpeed: 0.71, attackRange: 1.6, sightRange: 8 },
-  },
-  {
-    role: 'mage', weaponType: '아르카나', tacticalSkill: '프로토콜 위반', erTrait: 'ampDrone',
-    stats: { maxHp: 96, attackPower: 19, skillAmp: 29, defense: 13, attackSpeed: 0.7, attackRange: 4.4, sightRange: 8.8 },
-  },
-  {
-    role: 'duelist', weaponType: '레이피어', tacticalSkill: '붉은 폭풍', erTrait: 'sprint',
-    stats: { maxHp: 101, attackPower: 27, defense: 14, attackSpeed: 0.88, attackRange: 1.8, sightRange: 8.1 },
-  },
-  {
-    role: 'scout', weaponType: '권총', tacticalSkill: '블링크', erTrait: 'adrenaline',
-    stats: { maxHp: 97, attackPower: 24, defense: 13, attackSpeed: 0.9, attackRange: 4.2, sightRange: 10.2 },
-  },
-];
 
 export function isGuestSimulationSession(token, user) {
   const identity = String(user?.username || user?.id || user?._id || '').trim();

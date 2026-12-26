@@ -32,9 +32,11 @@ function replaceOnce(source, before, after) {
 // Independent original expressions, not old result files. Surrounding product
 // helpers remain shared; this proves only these three call-local changes.
 function referenceSource(kind, source) {
-  if (kind === 'team' && source.includes('&& getLocalTeamCombatants(leader, roster).enemies.length === 0;')) {
-    return replaceOnce(source, '&& getLocalTeamCombatants(leader, roster).enemies.length === 0;',
-      '&& assessTeamCombat(leader, roster, { estimatePower }).enemyCount === 0;');
+  if (kind === 'team') {
+    // 교전 엄호가 추가되면서 적 유무 판정이 atContact로 이동했다.
+    // 원래 전력 추정을 하던 건강한 팀의 회전 대기 분기만 대조한다.
+    return replaceOnce(source, '&& getLocalTeamCombatants(leader, roster).enemies.length > 0;',
+      '&& (healthy ? assessTeamCombat(leader, roster, { estimatePower }).enemyCount : getLocalTeamCombatants(leader, roster).enemies.length) > 0;');
   }
   if (kind === 'frame') {
     const declaration = source.match(/^[ \t]*const latestSurvivors = latestActors\(survivors\);\r?\n/m)?.[0];

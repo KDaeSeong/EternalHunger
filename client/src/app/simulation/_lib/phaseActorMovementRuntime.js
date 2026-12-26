@@ -234,11 +234,12 @@ export function runActorMovementDecisionPhase({
           publicItems,
           itemMetaById,
           itemNameById,
-          nowSec: state.currentActionSec?.(),
+          nowSec: atNow()?.sec ?? state.currentActionSec?.(),
           ruleset,
           isSoloMatch,
         }),
         currentZone,
+        zoneGraph,
         day: nextDay,
         forbiddenIds,
         mustEscape,
@@ -429,6 +430,9 @@ export function runActorMovementDecisionPhase({
     || (moveReason === targetMemory.moveReason && !mustEscape ? holdTarget || '' : '');
 
   if (didChangeZone) {
+    const supply = state.teamRegroupDecision?.openingSupply;
+    const openingSupply = moveReason === 'growth_farm' && supply?.zoneId === nextZoneId
+      && growthPlan?.targetId === supply.targetId ? supply : null;
     if (usedHyperloopMove) {
       addLog(`🌀 [${updated.name}] 하이퍼루프 이동(3초): ${getZoneName(currentZone)} → ${getZoneName(nextZoneId)}${decisionContext ? ` · ${decisionContext}` : ''}`, decisionEvidence ? 'combat-detail' : 'highlight');
     } else if (mustEscape) {
@@ -463,6 +467,8 @@ export function runActorMovementDecisionPhase({
       objectiveSubkind: moveObjectiveSubkind,
       movementObjective,
       sharedGoalReason,
+      ...(openingSupply && { openingSupply }),
+      ...(targetMemory.replan && { replan: targetMemory.replan }),
       targetZoneId: movementTargetZoneId,
       contestPressure: moveContestPressure,
       teamId: getActorTeamId(updated),

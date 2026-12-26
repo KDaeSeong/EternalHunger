@@ -127,7 +127,7 @@ export default function AchievementsPage() {
       <div className="achievement-v2-page">
         <header className="achievement-v2-hero">
           <div><p className="achievement-v2-kicker">플레이가 쌓이는 곳</p><h1 className="ui-page-title">업적</h1>
-            <p>새로운 게임에 도전하고, 쌓인 기록으로 보상을 받으세요.</p>
+            <p>이터널 헝거 업적은 계정에 저장한 개인 기록을 집계합니다. 손님·재생·평가·수동 조작 경기는 제외합니다.</p>
             <small>달성은 영구 보존 · 보상은 계정당 업적별 한 번</small>
           </div>
           <div className="achievement-v2-hero-actions">

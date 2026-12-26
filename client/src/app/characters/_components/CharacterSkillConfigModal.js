@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import CharacterQuickSetup, { CharacterSkillSupport } from './CharacterQuickSetup';
 import {
   CHARACTER_SKILL_SLOT_LABELS,
   CHARACTER_SKILL_SLOTS,
@@ -18,6 +19,8 @@ import {
 
 function CharacterSkillConfigModal({
   character,
+  editLoadout,
+  onApplySetup,
   editCharacterSkillCode,
   editCharacterSkillLevels,
   editCharacterSkills,
@@ -67,6 +70,9 @@ function CharacterSkillConfigModal({
         </div>
 
         <div className="character-edit-fields">
+          {onApplySetup && <CharacterQuickSetup key={character._id || character.id}
+            draft={{ ...character, ...editLoadout, characterSkills: editCharacterSkills, tacticalSkill: editTacticalSkill }}
+            onApply={onApplySetup} />}
           <label>
             <span className="character-field-help">
               전술 스킬
@@ -135,6 +141,7 @@ function CharacterSkillConfigModal({
               ))}
             </div>
 
+            <CharacterSkillSupport skill={skill} slot={slot} resource={editUniqueResource} />
             <div className="character-skill-compiler">
               <label>
                 {CHARACTER_SKILL_SLOT_LABELS[slot]} 설명

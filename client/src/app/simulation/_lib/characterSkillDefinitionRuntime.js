@@ -103,8 +103,6 @@ function resolveCharacterSkillCode(actor) {
   const explicit = normalizeText(actor?.characterSkillCode || actor?.erSubject || actor?.subjectCode || actor?.code);
   if (explicit === 'bihyung' || explicit === 'bihyeong') return 'bihyung';
 
-  const name = normalizeText(actor?.name || actor?.nickname || actor?.characterName);
-  if (name.includes('비형') || name.includes('bihyung') || name.includes('bihyeong')) return 'bihyung';
   return explicit || '';
 }
 

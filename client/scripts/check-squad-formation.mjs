@@ -196,6 +196,46 @@ for (const kind of ['distinct', 'scarce', 'pending', 'reentry', 'contact', 'long
     }
   });
 }
+for (const reverse of [false, true]) check('같은 목표의 마지막 재료 한 개씩을 두 지역에서 나누어 수집한다', () => {
+  const { state, one, two } = early('direct');
+  two.routePlanTargetItemIds[4] = 'head';
+  const { b, c } = state.nextSpawn.fieldResources.byZone;
+  for (const stock of [b.raw, c.raw]) stock.initial = stock.remaining = 1;
+  const run = tick(state, reverse ? [two, one] : [one, two], 10, .01);
+  assert.equal(run.byId.one.zoneId, 'b');
+  assert.equal(run.byId.two.zoneId, 'c');
+  assert.deepEqual([b.raw.taken, c.raw.taken], [1, 1]);
+  assert.equal(run.moves.length, 2);
+  for (const move of run.moves) {
+    assert.equal(move.openingSupply.split, true);
+    assert.equal(move.openingSupply.zoneId, move.to);
+    assert.equal(move.openingSupply.materials[0].demand, 2);
+    assert.equal(move.openingSupply.materials[0].available, 1);
+    assert.equal(run.byId[move.who]._growthReadyAtSec, 13);
+  }
+});
+check('합류 예상은 실제 도착과 분리하고 빈 행동을 시작하지 않는다', () => {
+  const state = world();
+  const party = [actor('lead', 1), actor('wing', 2, { zoneId: 'b', _growthReadyAtSec: 405 })];
+  const run = tick(state, party, 400);
+  const window = run.byId.lead._teamRegroup.rallyWindow;
+  assert.equal(window.ownerId, 'lead');
+  assert.equal(window.expectedAtSec, 408);
+  assert.equal(window.deadlineSec, 420);
+  assert.equal(window.arrivals[1].availableAtSec, 425);
+  assert.equal(run.byId.lead._growthReadyAtSec, undefined);
+  assert.equal(run.byId.wing.zoneId, 'b');
+  const joined = tick(state, run.rows, 405);
+  assert.equal(joined.byId.wing.zoneId, 'a');
+  assert.equal(joined.byId.wing._growthReadyAtSec, 425);
+  assert.equal(joined.byId.wing._teamRegroup.status, 'arrived');
+  assert.equal(joined.byId.lead._teamRegroup.rallyWindow.deadlineSec, 420);
+});
+check('대기 한도를 넘기면 먼저 온 대원에게 지역 행동을 돌려준다', () => {
+  const run = tick(world(), [actor('lead', 1), actor('wing', 2, { zoneId: 'b', _growthReadyAtSec: 418 })], 400);
+  assert.equal(run.byId.lead._teamRegroup.rallyWindow.reason, 'too_late');
+  assert.equal(run.byId.lead._growthReadyAtSec, 420);
+});
 check('같은 경로를 택해도 개인 이동 판정을 생략하지 않는다', () => {
   const { state, one, two } = early('direct');
   const run = tick(state, [one, two], 10, .99);

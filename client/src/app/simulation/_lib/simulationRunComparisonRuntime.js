@@ -1,5 +1,7 @@
 import { buildRunActionSummary } from './runActionSummary.js';
-import { validateSimulationReplayRecord } from './simulationReplayRuntime';
+import { firstJournalDifference, validateSimulationReplayRecord } from './simulationReplayRuntime';
+import { SQUAD_STRATEGIES } from './squadStrategyRuntime.js';
+import { formatClock } from './simulationFormattingRuntime.js';
 import { buildTacticalEffectSummary } from './tacticalEffectEvidenceRuntime.js';
 
 const idOf = (actor) => String(actor?._id || actor?.id || '');
@@ -123,11 +125,45 @@ function remainingActorState(actor) {
   // clocks, custom fields, etc.) still prevents a false single-strategy claim.
   // Disabled skill shells remain presentation-only, as in the named comparison.
   const named = new Set(['_id', 'id', 'teamId', 'matchTeamId', 'squadId', 'name', 'tacticalSkill', 'weaponType',
-    'erRole', 'erTrait', 'goalGearTier', 'characterSkills', 'characterSkillLevels', 'uniqueResource', 'stats', 'goalLoadouts']);
+    'squadStrategy', 'erRole', 'erTrait', 'goalGearTier', 'characterSkills', 'characterSkillLevels', 'uniqueResource', 'stats', 'goalLoadouts']);
   return Object.fromEntries(Object.entries(actor).filter(([key]) => !named.has(key)));
 }
 
-function compareActors(baseline, candidate) {
+const order = actor => actor.squadStrategy ?? 'balanced';
+const orderLabel = value => Object.hasOwn(SQUAD_STRATEGIES, value) ? SQUAD_STRATEGIES[value] : shortValue(value);
+
+// A draft stores one order per team, copied onto every member. Attribute the
+// order to the team only if both snapshots consistently encode it that way.
+function uniformOrders(record) {
+  const teams = new Map();
+  if (record.input.settings?.matchMode !== 'squad') return teams;
+  for (const actor of initialActors(record)) {
+    const id = teamIdOf(actor);
+    const key = order(actor);
+    if (!teams.has(id)) teams.set(id, { key, count: 0, name: actor.teamName });
+    const entry = teams.get(id);
+    entry.count++;
+    if (key !== entry.key || !Object.hasOwn(SQUAD_STRATEGIES, key)) entry.key = null;
+  }
+  return teams;
+}
+
+function compareOrders(baseline, candidate, changes) {
+  const grouped = new Set();
+  const right = uniformOrders(candidate);
+  for (const [id, before] of uniformOrders(baseline)) {
+    const after = right.get(id);
+    if (!before.key || !after?.key || before.count < 2 || after.count < 2) continue;
+    grouped.add(id);
+    if (before.key === after.key) continue;
+    const name = before.name || after.name || id.replace(/^team:(\d+)$/, '$1팀');
+    changes.push({ key: 'squadStrategy.' + id, label: name + ' 전술',
+      before: orderLabel(before.key), after: orderLabel(after.key) });
+  }
+  return grouped;
+}
+
+function compareActors(baseline, candidate, grouped) {
   const left = new Map(initialActors(baseline).map((actor) => [idOf(actor), actor]));
   const right = new Map(initialActors(candidate).map((actor) => [idOf(actor), actor]));
   const changes = [];
@@ -150,6 +186,9 @@ function compareActors(baseline, candidate) {
       ['goalLoadouts', '목표 장비 구성', before.goalLoadouts, after.goalLoadouts],
       ['initialState', '초기 체력·자원·위치 등', remainingActorState(before), remainingActorState(after)],
     ];
+    if (!grouped.has(teamIdOf(before)) || !grouped.has(teamIdOf(after))) {
+      fields.push(['squadStrategy', '개별 팀 전술', orderLabel(order(before)), orderLabel(order(after))]);
+    }
     for (const [key, label, beforeValue, afterValue] of fields) {
       if (canonical(beforeValue) === canonical(afterValue)) continue;
       const pair = changedValuePair(beforeValue, afterValue, '기준 구성', '변경 구성');
@@ -158,6 +197,34 @@ function compareActors(baseline, candidate) {
     }
   }
   return changes;
+}
+
+const EVENT_LABELS = {
+  move: '이동', craft: '제작', field_resource: '재료 확보', team_engagement: '팀 교전',
+  team_regroup: '합류', skill: '스킬', skill_cast: '시전', team_strike: '팀 공격',
+  damage: '피해', heal: '회복', elimination: '처치', revive: '부활', match_end: '경기 종료',
+  objective: '목표 경합', team_status: '팀 상태', chase: '추격', effect: '효과',
+};
+
+function eventSummary(record, index) {
+  const e = record.events[index];
+  if (!e) return '후속 기록 없음';
+  const actor = initialActors(record).find(a => idOf(a) === String(e.who));
+  const time = e.at?.sec ?? e.atSec;
+  const place = e.toZoneId ?? e.zoneId ?? e.at?.zoneId;
+  const zone = record.input.map?.zones?.find?.(z => String(z.zoneId ?? z.id) === String(place));
+  return [Number.isFinite(time) && formatClock(time), actor && actorName(actor), EVENT_LABELS[e.kind] || e.kind,
+    zone?.name || place, e.itemName || e.skillName, e.hpDamage != null && 'HP −' + e.hpDamage].filter(Boolean).join(' · ');
+}
+
+function firstChangedEvent(baseline, candidate) {
+  const index = firstJournalDifference(baseline.events, candidate.events);
+  if (index < 0) return null;
+  const left = baseline.events[index];
+  const right = candidate.events[index];
+  const fields = left && right ? Object.keys({ ...left, ...right }).filter(key => key !== 'ts'
+    && canonical(left[key]) !== canonical(right[key])).slice(0, 3) : [];
+  return { number: index + 1, before: eventSummary(baseline, index), after: eventSummary(candidate, index), fields };
 }
 
 function eventCount(record, kind) {
@@ -216,7 +283,9 @@ export function buildSimulationRunComparison(baseline, candidate) {
   validateSimulationReplayRecord(baseline);
   validateSimulationReplayRecord(candidate);
   const conditionChanges = compareConditions(baseline, candidate);
-  const actorChanges = compareActors(baseline, candidate);
+  const grouped = compareOrders(baseline, candidate, conditionChanges);
+  const actorChanges = compareActors(baseline, candidate, grouped);
+  const firstDifference = firstChangedEvent(baseline, candidate);
   const tacticalEffects = actorChanges.filter((row) => row.key === 'tacticalSkill').map((row) => ({
     actorId: row.actorId, actorName: row.actorName, skillBefore: row.before, skillAfter: row.after,
     before: buildTacticalEffectSummary(baseline.events, row.actorId),
@@ -249,7 +318,7 @@ export function buildSimulationRunComparison(baseline, candidate) {
         : '시드는 같지만 여러 조건이 함께 달라졌습니다. 어떤 변경이 결과를 만들었는지는 한 조건씩 바꾼 추가 경기가 필요합니다.';
   return { baselineId: String(baseline.id || ''), candidateId: String(candidate.id || ''), sameSeed,
     winnerBefore, winnerAfter, endingBefore, endingAfter, sameEnding,
-    conditionChanges, actorChanges, tacticalEffects, inputChangeCount, metrics, highlights, interpretation,
+    conditionChanges, actorChanges, tacticalEffects, inputChangeCount, metrics, highlights, interpretation, firstDifference,
     participantNamesBefore: finalActors(baseline).map(actorName), participantNamesAfter: finalActors(candidate).map(actorName) };
 }
 

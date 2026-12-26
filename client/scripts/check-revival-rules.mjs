@@ -113,4 +113,28 @@ function runCase({ dead, survivors = [], day, phase, kiosks = [] }) {
   assert.equal(out.result.revivedNow.length, 0, '5일차 밤 이후에는 부활하면 안 됩니다.');
 }
 
-console.log('[check:revive] 6 cases passed');
+for (const credit of [119, 120]) {
+  const fallen = actor('dead', 'A', { hp: 0, simCredits: 80, deadAtPhaseIdx: phaseIndex(2, 'night') });
+  const member = actor('friend', 'A', { zoneId: 'hotel', simCredits: credit });
+  const out = runCase({ dead: [fallen, structuredClone(fallen)], survivors: [member, structuredClone(member)],
+    day: 3, phase: 'morning', kiosks: [{ zoneId: 'hotel' }] });
+  const paid = credit === 120;
+  assert.equal(out.result.revivedNow.length, Number(paid));
+  assert.equal(out.events.length, Number(paid));
+  assert.equal(member.simCredits, paid ? 0 : credit);
+  assert.equal(fallen.simCredits, paid ? 0 : 80);
+  if (paid) assert.deepEqual(out.events[0].payload.payments, [{ who: 'dead', amount: 80 }, { who: 'friend', amount: 120 }]);
+}
+
+for (const days of [2, 3]) {
+  const fallen = actor('dead', 'A', { hp: 0, zoneId: 'hotel', simCredits: 250,
+    deadAtPhaseIdx: phaseIndex(1, 'night'), revivedOnce: days === 2 });
+  const member = actor('friend', 'A', { zoneId: 'hotel', _combatSpaceId: 'rift:1' });
+  const enemy = actor('other', 'B', { zoneId: 'hotel', _combatSpaceId: 'rift:1', attackPower: 999 });
+  const out = runCase({ dead: [fallen], survivors: [member, enemy], day: days, phase: 'morning',
+    kiosks: [{ zoneId: 'hotel' }] });
+  assert.equal(out.result.revivedNow.length, 0);
+  assert.equal(fallen.simCredits, 250);
+  assert.equal(fallen.corpseRemainingSec, undefined);
+}
+console.log('[check:revive] 10 cases passed');

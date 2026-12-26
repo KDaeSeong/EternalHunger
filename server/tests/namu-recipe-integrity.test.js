@@ -162,3 +162,35 @@ test('the complete captured corpus passes the import guard with source-consisten
   assert.equal(parsed.items.filter(row => row.name === '레이피어').length, 1);
   assert.equal(parser.databaseCalls(), 0);
 });
+
+test('all captured recipes match the server seed by exact item keys and quantities', () => {
+  const parser = loadParser();
+  const source = parser.combineItemSourceText(parser.readSourceEntries(sourceDirectory));
+  const parsed = parser.extractItemsAndRecipes(source);
+  parser.assertSafeRecipeImport(parsed);
+  const seed = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../utils/defaultItemTree.generated.json'), 'utf8'));
+  const byName = new Map();
+  for (const row of seed) {
+    if (!byName.has(row.name)) byName.set(row.name, []);
+    byName.get(row.name).push(row);
+  }
+  const resolve = name => {
+    const rows = byName.get(name) || [];
+    assert.equal(rows.length, 1, `기본 목록에서 품목을 하나로 식별할 수 없음 ${name}`);
+    return rows[0];
+  };
+  const receipts = new Set();
+  const byKey = (a, b) => a.key.localeCompare(b.key);
+  for (const recipe of plain(parsed.recipes)) {
+    const row = resolve(recipe.result);
+    const expected = recipe.ingredients.map(name => ({ key: resolve(name).key, qty: 1 })).sort(byKey);
+    assert.deepEqual([...(row.recipeKeys || [])].sort(byKey), expected, row.key);
+    receipts.add(row.key);
+    if (['거울구슬', '얼음구슬', '목궁', '컴포지트 보우', '바스타드 소드', '보검'].includes(row.name)) {
+      for (const ingredient of recipe.ingredients) assert.ok(resolve(ingredient).upgradeItemKeys.includes(row.key), row.key);
+    }
+  }
+  assert.equal(receipts.size, parsed.recipes.length);
+  assert.ok(receipts.size >= 598);
+  assert.equal(parser.databaseCalls(), 0);
+});

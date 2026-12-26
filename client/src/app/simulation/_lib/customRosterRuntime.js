@@ -33,15 +33,18 @@ export function validateCustomRosterDraft(draft = {}, options = {}) {
   );
   const errors = [];
 
+  if (Array.isArray(draft.characterIds) && draft.characterIds.length !== characterIds.length) {
+    errors.push('비어 있거나 중복된 참가자가 있습니다. 해당 대원을 해제하고 다른 대원을 선택해 주세요.');
+  }
   if (characterIds.length !== participantSize) {
-    errors.push(`참가자를 정확히 ${participantSize}명 선택해야 합니다.`);
+    errors.push(`참가자를 정확히 ${participantSize}명 선택해야 합니다. 현재 ${characterIds.length}명입니다.`);
   }
 
   if (matchMode === 'squad') {
     const unassigned = [];
     characterIds.forEach((id) => {
-      const teamNo = Math.floor(Number(rawAssignments[id] || 0));
-      if (teamNo < 1 || teamNo > maxTeams) {
+      const teamNo = Number(rawAssignments[id] || 0);
+      if (!Number.isInteger(teamNo) || teamNo < 1 || teamNo > maxTeams) {
         unassigned.push(id);
         return;
       }

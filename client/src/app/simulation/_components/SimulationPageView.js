@@ -127,6 +127,7 @@ export default function SimulationPageView(props) {
   const [sfxEnabled, setSfxEnabled] = useState(initialSfxEnabled);
   const [evaluationOpenRequest, setEvaluationOpenRequest] = useState(0);
   const [observerReportTarget, setObserverReportTarget] = useState(null);
+  const [observedTeamId, setObservedTeamId] = useState('');
   const observerReportEnabled = useMemo(() => observerMemoryEnabled(), []);
   const previousFeedbackRef = useRef(null);
   const combatMusicTimerRef = useRef(null);
@@ -227,6 +228,7 @@ export default function SimulationPageView(props) {
         <SiteHeader className="simulation-site-header" />
       </details>}
       <SimulationReplayHistory disabled={props.loading || props.isAdvancing || (day > 0 && !isGameOver)}
+        running={day > 0 && !isGameOver} onExportBattleLog={exportBattleLog}
         onReplay={props.onReplay} onVariant={props.onVariant} replayMode={props.replayMode} draftMode={props.draftMode}
         evaluationMode={evaluationMode} evaluationCode={evaluationCode}
         evaluationRunRecord={props.currentReplayRecord} evaluationOpenRequest={evaluationOpenRequest} />
@@ -259,6 +261,7 @@ export default function SimulationPageView(props) {
 
         <SimulationGameScreen
           {...props}
+          observedTeamId={observedTeamId} setObservedTeamId={setObservedTeamId}
           eventFeedback={eventFeedback}
           observerPerformancePanel={observerReportEnabled ? <SimulationObserverPerformancePanel
             speed={props.autoSpeed} seed={props.runSeed} autoPlay={autoPlay}
@@ -274,7 +277,8 @@ export default function SimulationPageView(props) {
       </div>
 
       {showResultModal ? <SimulationResultModal
-        review={{ events: props.completedEvents, survivors, dead, zoneName: getZoneName }}
+        review={{ events: props.completedEvents, survivors, dead, zoneName: getZoneName,
+          observedTeamId, publicItems: props.publicItems }}
         open={showResultModal}
         gameEndReason={gameEndReason}
         winner={winner}

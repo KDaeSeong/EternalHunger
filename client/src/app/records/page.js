@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import PageHeader from '../../components/PageHeader';
 import SiteHeader from '../../components/SiteHeader';
-import { apiGet } from '../../utils/api';
+import { apiGet, captureAuthSession, isCurrentAuthSession } from '../../utils/api';
 import { useAuthUser, useHydrated } from '../../utils/client-auth';
 
 const RECORD_SORT_OPTIONS = [
@@ -262,6 +262,11 @@ function RunList({ rows }) {
 }
 
 export default function RecordsPage() {
+  const user = useAuthUser();
+  return <AccountRecords key={user?.id || user?._id || user?.username || 'guest'} />;
+}
+
+function AccountRecords() {
   const [payload, setPayload] = useState(() => normalizeRecordsPayload(null));
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState('characters');
@@ -274,10 +279,12 @@ export default function RecordsPage() {
     let canceled = false;
 
     async function loadRecords() {
+      const owner = captureAuthSession();
       setLoading(true);
       setError('');
       try {
         const data = await apiGet('/records', { timeoutMs: 20000 });
+        if (!isCurrentAuthSession(owner)) throw new Error('계정이 변경되었습니다. 기록을 다시 불러오세요.');
         if (!canceled) setPayload(normalizeRecordsPayload(data));
       } catch (err) {
         if (!canceled) {
@@ -353,7 +360,7 @@ export default function RecordsPage() {
       <div className="ui-page rc">
         <PageHeader
           title="기록소"
-          description="내 캐릭터와 팀이 이터널 헝거에서 쌓은 전적입니다. 경기를 끝까지 마치면 자동으로 저장됩니다."
+          description="브라우저에서 보고한 내 캐릭터와 팀의 개인 전적입니다. 기존 기록도 유지하며 검증된 경쟁 순위는 제공하지 않습니다."
           actions={<Link prefetch={false} href="/eternalhunger" className="ui-button ui-button--primary">경기 시작</Link>}
         />
 

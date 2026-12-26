@@ -43,6 +43,15 @@ check('dead markers render behind living actors in the same zone', () => {
   assert.ok(inline.indexOf('class="minimap-dead-token"') >= 0);
   assert.ok(inline.indexOf('class="minimap-dead-token"') < inline.indexOf('class="minimap-character-token'));
 });
+check('tracked tokens paint last under crowding without modifying the roster', () => {
+  const survivors = [live, ...Array.from({ length: 2 }, (_, i) => ({ ...live, _id: 'other-' + i, teamId: 'team:5', teamName: '5팀' }))];
+  const crowded = renderToStaticMarkup(React.createElement(Panel, { ...props, survivors: Object.freeze(survivors) }));
+  const tokens = [...crowded.matchAll(/<g class="minimap-(?:character-token|team-cluster)([^"]*)" data-team-id="([^"]+)"/g)];
+  assert.ok(tokens.length >= 2);
+  assert.match(tokens.at(-1)[1], /tracked/);
+  assert.equal(tokens.at(-1)[2], 'team:4');
+  assert.equal(survivors[0], live);
+});
 check('living actor keeps the accessible roster action and exact HP', () => {
   assert.match(inline, /role="button"[^>]*tabindex="0"/);
   assert.match(inline, /생존자 \/ 4팀 \/ HP 114\/146/);

@@ -85,7 +85,9 @@ function incomingHits(actor, target, atSec, opts) {
     if (source === actor || source.hp <= 0 || source._wildlifeKind || isDimensionRiftDefeated(source)
       || String(source.zoneId) !== String(actor.zoneId) || !shareCombatSpace(source, actor)
       || areSameTeam(source, actor)) continue;
-    if (!source._pendingCharacterCast && atSec >= opts.nowSec + 1) continue;
+    // 긴 시전도 직전 1초 안에 예고된 평타보다 늦을 수 있다. 예측 범위는
+    // observedHit가 적의 실제 공격 가능 시각을 기준으로 제한한다.
+    if (!source._pendingCharacterCast && opts.atSec > opts.nowSec) continue;
     if (!canObserveActor(actor, source, opts.visionRoster)) continue;
     const hit = observedHit(actor, source, target, opts);
     if (hit?.estimatedDamage > 0 && hit.atSec <= atSec + 1) hits.push(hit);
@@ -150,7 +152,7 @@ export function anticipateAllyHit(actor, target, def, idx, hp, opts) {
   const { fatal, first } = predictDamage(target, hp, hits, aid, opts.nowSec);
   // 치유가 도착하기 전에 쓰러질 동료는 다른 유효한 부상자가 있을 때만 후순위로 보낸다.
   // 동시 발동이나 단독 후보인 경우에는 원래의 시전 기회를 보존한다.
-  if (heal && !self && fatal && fatal.atSec < atSec && opts.atSec === opts.nowSec
+  if ((heal || shieldOnly) && !self && fatal && fatal.atSec < atSec && opts.atSec === opts.nowSec
     && opts.settings?.teamCombatEnabled !== false) return { lateAid: true };
   if (!hits.some(hit => hit.atSec > atSec)) return null;
   if (fatal) {

@@ -29,7 +29,7 @@ export function buildObserverReview({ events, survivors, dead, zoneName = String
     if (e.kind === 'damage') {
       const victim = people.get(String(e.targetId));
       if (!victim || victim.team === who.team) continue;
-      add(e.who, 'damage', value(e.hpDamage));
+      add(e.who, 'damage', Math.min(value(e.hpDamage), Number.isFinite(e.hpBefore) ? value(e.hpBefore) : Infinity));
       add(e.targetId, 'absorbed', value(e.absorbed));
     } else if (e.kind === 'elimination') {
       add(e.who, 'kills');
@@ -74,12 +74,14 @@ export function buildObserverReview({ events, survivors, dead, zoneName = String
   }
   if (end) moments.push({ key: 'end', sec: duration, clock: formatClock(duration),
     text: (teams.find(t => t.winner)?.name || '') + (teams.some(t => t.winner) ? ' 우승' : '전원 탈락') });
-  return { teams, leaders, moments, duration, rows, actors, zoneName };
+  const members = Array.from(people, ([id, { team, ...person }]) => ({ ...person, id, teamId: team.id, teamName: team.name }));
+  return { teams, members, leaders, moments, duration, rows, actors, zoneName };
 }
 
 export function reviewAround({ rows, actors, zoneName }, moment) {
   if (!moment) return [];
   return rows.filter(row => row.sec <= moment.sec && row.sec >= moment.sec - 4
+    && (row.sec !== moment.sec || !Number.isInteger(moment.index) || row.index < moment.index)
     && (!moment.zoneId || row.event.zoneId === moment.zoneId))
     .map(row => presentBattle(row, actors, zoneName))
     .filter(cue => cue && cue.key !== moment.key && (!moment.space || moment.space === cue.space)

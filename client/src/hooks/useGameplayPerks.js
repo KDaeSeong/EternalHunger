@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
   GAMEPLAY_GAME_LABELS,
   gameplayPerkProductsForGame,
@@ -8,6 +8,9 @@ import {
   normalizeGameplayPerkCodes,
 } from '../utils/gameplayPerks';
 import { AUTH_SYNC_EVENT, apiGet, captureAuthSession, getToken, getUser, isCurrentAuthSession } from '../utils/api';
+
+export const GameplayPerksEnabledContext = createContext(true);
+const inactiveIdentity = { authenticated: false, key: 'account-perks-disabled' };
 
 function userIdentity(user) {
   return String(user?.id || user?._id || user?.username || '').trim();
@@ -35,9 +38,11 @@ function staleSessionError() {
 }
 
 export default function useGameplayPerks(gameSlug) {
+  const enabled = useContext(GameplayPerksEnabledContext);
   const knownGame = Object.hasOwn(GAMEPLAY_GAME_LABELS, gameSlug);
   const fallbackProducts = gameplayPerkProductsForGame(gameSlug);
-  const identity = readIdentity(gameSlug);
+  const identity = enabled ? readIdentity(gameSlug) : inactiveIdentity;
+  const guestContext = () => ({ products: fallbackProducts, ownedCodes: [], equippedCodes: [], status: 'guest', error: null });
   const [, setAuthSignal] = useState(0);
   const [snapshot, setSnapshot] = useState(null);
   const mountedRef = useRef(false);
@@ -45,12 +50,16 @@ export default function useGameplayPerks(gameSlug) {
   const automaticRequestRef = useRef(null);
 
   useEffect(() => {
-    mountedRef.current = true;
+    mountedRef.current = enabled;
+    if (!enabled) {
+      requestEpochRef.current++;
+      automaticRequestRef.current = null;
+    }
     return () => { mountedRef.current = false; };
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
+    if (!enabled || typeof window === 'undefined') return undefined;
     const targetWindow = window;
     const onAuthChange = () => setAuthSignal((value) => value + 1);
     const onStorage = (event) => {
@@ -62,19 +71,12 @@ export default function useGameplayPerks(gameSlug) {
       targetWindow.removeEventListener(AUTH_SYNC_EVENT, onAuthChange);
       targetWindow.removeEventListener('storage', onStorage);
     };
-  }, []);
+  }, [enabled]);
 
   async function fetchContext({ expectedKey, dedupeAutomatic = false } = {}) {
+    if (!enabled || !mountedRef.current) return guestContext();
     const requestIdentity = readIdentity(gameSlug);
-    if (!knownGame || !requestIdentity.authenticated) {
-      return {
-        products: fallbackProducts,
-        ownedCodes: [],
-        equippedCodes: [],
-        status: 'guest',
-        error: null,
-      };
-    }
+    if (!knownGame || !requestIdentity.authenticated) return guestContext();
     const key = requestIdentity.key;
     if (expectedKey && key !== expectedKey) throw staleSessionError();
     if (dedupeAutomatic && automaticRequestRef.current?.key === key) {
@@ -97,8 +99,9 @@ export default function useGameplayPerks(gameSlug) {
     const request = (async () => {
       try {
         const payload = await apiGet('/perks/available');
+        if (!mountedRef.current || epoch !== requestEpochRef.current) throw staleSessionError();
         const liveIdentity = readIdentity(gameSlug);
-        if (epoch !== requestEpochRef.current || !isCurrentAuthSession(requestIdentity.session)
+        if (!isCurrentAuthSession(requestIdentity.session)
           || liveIdentity.key !== key || userIdentity(payload?.user) !== requestIdentity.identity
           || !Array.isArray(payload?.perks) || !payload?.user || typeof payload.user !== 'object') {
           throw staleSessionError();
@@ -108,9 +111,9 @@ export default function useGameplayPerks(gameSlug) {
         if (mountedRef.current) setSnapshot({ ...context, requestKey: key });
         return context;
       } catch (error) {
+        if (!mountedRef.current || epoch !== requestEpochRef.current) throw error;
         const liveIdentity = readIdentity(gameSlug);
-        const stillCurrent = epoch === requestEpochRef.current
-          && isCurrentAuthSession(requestIdentity.session) && liveIdentity.key === key;
+        const stillCurrent = isCurrentAuthSession(requestIdentity.session) && liveIdentity.key === key;
         if (stillCurrent && mountedRef.current) {
           setSnapshot({
             requestKey: key,
@@ -132,14 +135,7 @@ export default function useGameplayPerks(gameSlug) {
 
   useEffect(() => {
     if (!knownGame || !identity.authenticated) {
-      setSnapshot({
-        requestKey: identity.key,
-        products: fallbackProducts,
-        ownedCodes: [],
-        equippedCodes: [],
-        status: 'guest',
-        error: null,
-      });
+      setSnapshot({ requestKey: identity.key, ...guestContext() });
       return;
     }
     void fetchContext({ expectedKey: identity.key, dedupeAutomatic: true }).catch(() => {});
@@ -158,11 +154,12 @@ export default function useGameplayPerks(gameSlug) {
         status: 'loading',
         error: null,
       }
-      : { products: fallbackProducts, ownedCodes: [], equippedCodes: [], status: 'guest', error: null };
+      : guestContext();
 
-  const refresh = () => fetchContext({ expectedKey: readIdentity(gameSlug).key });
+  const refresh = () => enabled && mountedRef.current
+    ? fetchContext({ expectedKey: readIdentity(gameSlug).key }) : Promise.resolve(guestContext());
   const captureForNewRun = async ({ withoutPerks = false } = {}) => {
-    if (withoutPerks) return [];
+    if (!enabled || !mountedRef.current || withoutPerks) return [];
     const current = readIdentity(gameSlug);
     if (!current.authenticated) return [];
     const context = await fetchContext({ expectedKey: current.key });

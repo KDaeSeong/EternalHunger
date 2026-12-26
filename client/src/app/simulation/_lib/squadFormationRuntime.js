@@ -59,6 +59,56 @@ export function alignOpeningRoutes(workers, zoneGraph, forbiddenIds, occupied, f
   return null;
 }
 
+// 같은 공급지를 고른 경우에도 남은 수량은 팀 전체가 나눠 쓴다. 먼저
+// 선택지가 좁은 대원을 배치하고, 개인 목표와 필요한 재료가 그대로인
+// 이웃 공급지만 대안으로 쓴다. 계획은 재고나 배낭을 예약하지 않는다.
+export function distributeOpeningSupply(workers, zoneGraph, forbiddenIds, occupied, fieldResources) {
+  if (!fieldResources || workers.length < 2) return null;
+  const from = String(workers[0].zoneId);
+  const unsafe = new Set([from, ...occupied, ...forbiddenIds]);
+  const adjacent = [...new Set((zoneGraph[from] || []).map(String))].filter(zone => !unsafe.has(zone));
+  const demand = new Map();
+  const key = (zone, row) => JSON.stringify([zone, row.itemId]);
+  const inputs = [];
+  let shortage = false;
+  for (const actor of workers) {
+    const plan = actor._growthPlan;
+    const zone = plan.targetZoneId;
+    if (plan.nextStep !== zone || !adjacent.includes(zone) || getRetreatAvoidZoneId(actor) === zone) return null;
+    const materials = plan.missing.filter(row => row.need > 0 && row.zones.includes(zone));
+    if (!materials.length) return null;
+    for (const row of materials) {
+      const total = (demand.get(key(zone, row)) || 0) + row.need;
+      demand.set(key(zone, row), total);
+      if (total > getFieldResourceQty(fieldResources, zone, row.itemId)) shortage = true;
+    }
+    inputs.push({ actor, plan, zone, materials });
+  }
+  if (!shortage) return null;
+  const used = new Map();
+  const fits = (zone, row) => row.zones.includes(zone) && row.need + (used.get(key(zone, row)) || 0)
+    <= getFieldResourceQty(fieldResources, zone, row.itemId);
+  for (const input of inputs) {
+    input.options = [input.zone, ...adjacent.filter(zone => zone !== input.zone)]
+      .filter(zone => zone !== getRetreatAvoidZoneId(input.actor) && input.materials.every(row => fits(zone, row)));
+  }
+  const changes = new Map(), assignments = new Map();
+  for (const { actor, plan, zone, materials, options } of inputs.sort((a, b) => a.options.length - b.options.length)) {
+    const target = options.find(option => materials.every(row => fits(option, row)));
+    if (!target) return null;
+    // 한쪽만 통하는 길로 흩어지면 원래 동행 경로를 회복하지 못한다.
+    if (!(zoneGraph[target] || []).map(String).includes(from)) return null;
+    for (const row of materials) used.set(key(target, row), (used.get(key(target, row)) || 0) + row.need);
+    if (target !== zone) changes.set(actor, { from, previous: zone, targetId: plan.targetId,
+      previousTarget: zone, targetZoneId: target, nextStep: target });
+    assignments.set(actor, { zoneId: target, originalZoneId: zone, targetId: plan.targetId,
+      materials: materials.map(row => ({ itemId: row.itemId, need: row.need,
+        demand: demand.get(key(zone, row)), available: getFieldResourceQty(fieldResources, zone, row.itemId),
+        atDestination: getFieldResourceQty(fieldResources, target, row.itemId) })) });
+  }
+  return { changes, assignments };
+}
+
 // 앞선 대원의 실제 채집으로 재고나 제작 계획이 바뀌었을 수 있다.
 export function followOpeningRoute(plan, change, currentZone, fieldResources) {
   if (!change || change.from !== currentZone || plan.blocked || plan.readyCraftId || plan.targetId !== change.targetId

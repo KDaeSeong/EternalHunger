@@ -1,4 +1,7 @@
 import { simulationRandom } from '../../../utils/simulationRandom.js';
+import { getCombatMapId, getCombatSpaceId, shareCombatSpace, WORLD_COMBAT_SPACE } from '../../../utils/combatSpaceLogic.js';
+import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic.js';
+import { dedupeRuntimeParticipants } from './runtimeParticipantRuntime.js';
 import { synchronizeEquipmentHealth } from '../../../utils/equipmentHealth.js';
 import { resetDetonationTimer } from './detonationTimerRuntime.js';
 import { isEndgamePhase } from './suddenDeathRuntime.js';
@@ -24,7 +27,8 @@ function estimateCorpseDamagePressure(deadActor, enemies, cfg) {
   const zoneId = String(deadActor?.zoneId || '');
   if (!zoneId) return { damage: 0, secLoss: 0, attackers: [] };
   const attackers = (Array.isArray(enemies) ? enemies : [])
-    .filter((actor) => actor && Number(actor?.hp || 0) > 0 && String(actor?.zoneId || '') === zoneId && !areSameTeam(actor, deadActor));
+    .filter((actor) => actor && Number(actor?.hp || 0) > 0 && shareCombatSpace(actor, deadActor)
+      && !isDimensionRiftDefeated(actor) && String(actor?.zoneId || '') === zoneId && !areSameTeam(actor, deadActor));
   if (!attackers.length) return { damage: 0, secLoss: 0, attackers: [] };
 
   const damage = attackers.reduce((sum, actor) => {
@@ -40,13 +44,15 @@ function chooseSameZoneReviver(deadActor, survivors) {
   const zoneId = String(deadActor?.zoneId || '');
   if (!zoneId) return null;
   return (Array.isArray(survivors) ? survivors : [])
-    .filter((actor) => actor && Number(actor?.hp || 0) > 0 && String(actor?.zoneId || '') === zoneId && areSameTeam(actor, deadActor))
+    .filter((actor) => actor && Number(actor?.hp || 0) > 0 && shareCombatSpace(actor, deadActor)
+      && !isDimensionRiftDefeated(actor) && String(actor?.zoneId || '') === zoneId && areSameTeam(actor, deadActor))
     .sort((a, b) => Number(b?.hp || 0) - Number(a?.hp || 0))[0] || null;
 }
 
 function findKioskReviver(deadActor, survivors, kiosks, mapObj) {
   return (Array.isArray(survivors) ? survivors : [])
-    .filter((actor) => actor && Number(actor?.hp || 0) > 0 && areSameTeam(actor, deadActor))
+    .filter((actor) => actor && Number(actor?.hp || 0) > 0 && areSameTeam(actor, deadActor)
+      && getCombatSpaceId(actor) === WORLD_COMBAT_SPACE && getCombatMapId(actor) === getCombatMapId(deadActor))
     .filter((actor) => hasKioskAtZone(kiosks, mapObj, actor?.zoneId))
     .sort((a, b) => Number(b?.simCredits || 0) - Number(a?.simCredits || 0))[0] || null;
 }
@@ -120,16 +126,18 @@ export function runPhaseRevival({
       .filter((zoneId) => zoneId && !forbiddenIds.has(String(zoneId)));
     const remainingDead = [];
 
-    for (const deadActor of dead) {
+    // 같은 시점의 중복 스냅샷이 부활 대금이나 복귀 인원을 늘리지 않게 한다.
+    const live = dedupeRuntimeParticipants(survivors).filter(actor => Number(actor.hp) > 0);
+    const liveIds = new Set(live.map(actorId).filter(Boolean));
+    for (const deadActor of dedupeRuntimeParticipants(dead)) {
+      if (liveIds.has(actorId(deadActor))) continue;
       const deadAt = Number(deadActor?.deadAtPhaseIdx ?? -9999);
-      const teammates = (Array.isArray(survivors) ? survivors : []).filter((survivor) => (
-        survivor && Number(survivor?.hp || 0) > 0 && areSameTeam(survivor, deadActor)
-      ));
+      const teammates = live.filter(actor => areSameTeam(actor, deadActor) && getCombatMapId(actor) === getCombatMapId(deadActor));
       const teamAlive = canReviveThisMatch && teammates.length > 0;
       const wipeProtectionActive = canReviveThisMatch && phaseIdxNow <= wipeProtectionCutoffIdx;
       const teamWipeProtected = isTeamWipeReviveProtected(deadActor, { canReviveThisMatch, phaseIdxNow, wipeProtectionCutoffIdx });
       let corpseRemainingSec = getCorpseRemainingSec(deadActor, phaseStartSec, corpseCfg);
-      const corpsePressure = estimateCorpseDamagePressure(deadActor, survivors, corpseCfg);
+      const corpsePressure = estimateCorpseDamagePressure(deadActor, live, corpseCfg);
       if (corpseRemainingSec > 0 && corpsePressure.secLoss > 0) {
         corpseRemainingSec = Math.max(0, corpseRemainingSec - corpsePressure.secLoss);
         deadActor.corpseRemainingSec = corpseRemainingSec;
@@ -141,7 +149,7 @@ export function runPhaseRevival({
       const sameZoneReviver = canReviveThisMatch
         && wipeProtectionActive
         && corpseRemainingSec >= corpseCfg.corpseInteractSec
-        ? chooseSameZoneReviver(deadActor, survivors)
+        ? chooseSameZoneReviver(deadActor, teammates)
         : null;
       const canAutoReviveByTeamState = teamWipeProtected || (teamAlive && phaseIdxNow === autoReviveIdx);
       const autoEligible = canReviveThisMatch
@@ -153,7 +161,7 @@ export function runPhaseRevival({
         && (teamWipeProtected || phaseIdxNow === autoReviveIdx);
       const paidReviveCount = Math.max(0, Math.floor(Number(deadActor?.paidReviveCount || 0)));
       const paidCost = paidReviveCostBase + paidReviveCostPerUse * paidReviveCount;
-      const kioskReviver = findKioskReviver(deadActor, survivors, kiosks, mapObj);
+      const kioskReviver = findKioskReviver(deadActor, teammates, kiosks, mapObj);
       const teamCreditPool = getTeamCreditPool(deadActor, teammates);
       const paidEligible = canReviveThisMatch
         && !sameZoneReviver
@@ -202,7 +210,8 @@ export function runPhaseRevival({
           paid: paidEligible,
           cost: paidEligible ? paidCost : 0,
           method: reviveMethod,
-          by: sameZoneReviver ? actorId(sameZoneReviver) : kioskReviver ? actorId(kioskReviver) : '',
+          by: sameZoneReviver ? actorId(sameZoneReviver) : paidEligible ? actorId(kioskReviver) : '',
+          ...(paidInfo && { payments: paidInfo.payments.map(({ actor, amount }) => ({ who: actorId(actor), amount })) }),
         }, atNow());
         if (sameZoneReviver) {
           addLog(`✨ [${sameZoneReviver.name}] 5초 상호작용으로 [${revived.name}] 부활! (HP ${revivedHp})`, 'highlight');

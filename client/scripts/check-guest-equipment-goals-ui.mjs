@@ -21,6 +21,7 @@ registerHooks({ load(url, context, nextLoad) {
   if (url === rosterComponentUrl) {
     source = source.replace("from 'react';", `from '${harnessUrl}';`)
       .replace("import Image from 'next/image';", "const Image = 'img';")
+      .replace("import { TeamPlan } from './SimulationPregameBrief';", "const TeamPlan = 'section';")
       .replace("import GameActionIcon from '../../games/_components/GameActionIcon';", "const GameActionIcon = 'span';")
       .replace("import dynamic from 'next/dynamic';", 'const dynamic = () => function SimulationLocalCharacterEditor() { return null; };');
   }

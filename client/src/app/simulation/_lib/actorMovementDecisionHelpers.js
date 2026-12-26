@@ -148,6 +148,7 @@ export function resolveActorMoveTargetMemory({
     publicItems,
     roster,
     nowSec,
+    zoneGraph,
   } = state;
   let updated = actor || {};
   const hasAiMoveTargets = Array.isArray(aiMove?.targets) && aiMove.targets.length > 0;
@@ -183,6 +184,9 @@ export function resolveActorMoveTargetMemory({
   const plannedContestPressure = Math.max(0, Number(plannedMove?.contestPressure || 0));
 
   let holdTarget = null;
+  let replan;
+  const reachable = zone => !zoneGraph || String(currentZone) === zone
+    || !!bfsNextStepToAnyTarget(currentZone, [zone], zoneGraph, forbiddenIds).nextStep;
 
   if (mustEscape) {
     updated = clearActorMoveTargetMemory(updated);
@@ -198,8 +202,14 @@ export function resolveActorMoveTargetMemory({
         && plannedMove.targets.some(zoneId => String(zoneId) === saved));
     const sourceStillAvailable = quoteStillAvailable && (!updated.aiTargetObjective || !spawnState || isMovementObjectiveAvailable(updated.aiTargetObjective,
       { spawnState, forbiddenIds, nowSec, teamId: getActorTeamId(updated), actor: updated, roster, publicItems }));
-    if (!sourceStillAvailable) updated = clearActorMoveTargetMemory(updated);
-    if (saved && ttlNow > 0 && !forbiddenIds.has(saved) && sourceStillAvailable) {
+    // 경유지 폐쇄 또는 단방향 이동으로 끊긴 경로는 목적지가 아직
+    // 안전하더라도 유지할 수 없다. 기존 우회로가 있으면 그대로 쓴다.
+    const blocked = saved && ttlNow > 0 && (forbiddenIds.has(saved) ? 'forbidden' : !quoteStillAvailable ? 'requote'
+      : !sourceStillAvailable ? 'source_changed' : !reachable(saved) ? 'no_route' : '');
+    if (blocked) replan = { previousZoneId: saved, previousReason: String(updated.aiTargetReason || ''),
+      reason: blocked, remainingDecisions: ttlNow };
+    if (!sourceStillAvailable || blocked) updated = clearActorMoveTargetMemory(updated);
+    if (saved && ttlNow > 0 && !blocked) {
       holdTarget = saved;
       updated.aiTargetTTL = ttlNow - 1;
       if (clearOnReach && String(currentZone) === saved) {
@@ -211,7 +221,7 @@ export function resolveActorMoveTargetMemory({
     if (!holdTarget && Array.isArray(plannedMove?.targets) && plannedMove.targets.length > 0) {
       const pickedTarget = plannedMove.targets
         .map((zoneId) => String(zoneId || ''))
-        .find((zoneId) => zoneId && !forbiddenIds.has(String(zoneId))) || '';
+        .find((zoneId) => zoneId && !forbiddenIds.has(zoneId) && reachable(zoneId)) || '';
       if (pickedTarget) {
         updated.aiTargetZoneId = pickedTarget;
         updated.aiTargetTTL = randInt(ttlMin, ttlMax);
@@ -235,7 +245,8 @@ export function resolveActorMoveTargetMemory({
     moveObjectiveSubkind: String(holdTarget ? updated.aiTargetObjectiveSubkind || '' : plannedObjectiveSubkind),
     moveObjectiveType: String(holdTarget ? updated.aiTargetObjectiveType || '' : plannedObjectiveType),
     moveReason: holdTarget ? `${String(updated.aiTargetReason || 'goal')}:ttl` : String(plannedMove?.reason || ''),
-    moveTargets: holdTarget ? [holdTarget] : (Array.isArray(plannedMove?.targets) ? plannedMove.targets : []),
+    moveTargets: holdTarget ? [holdTarget] : [],
+    ...(replan && { replan: { ...replan, replacementZoneId: holdTarget || '' } }),
     plannedMove,
   };
 }

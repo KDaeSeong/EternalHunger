@@ -70,8 +70,8 @@ assert.ok(routeChunkNames.some(name => readFileSync(path.join(chunksRoot, name),
   `The /simulation production route does not reference a chunk with current engine version ${sourceEngineVersion}; build is stale.`);
 
 const args = process.argv.slice(2);
-assert.ok(args.length === 0 || (args.length === 1 && args[0] === '--compare-contexts'),
-  'Only --compare-contexts is supported.');
+assert.ok(args.length === 0 || (args.length === 1 && ['--compare-contexts', '--compare-timers'].includes(args[0])),
+  'Expected --compare-contexts or --compare-timers.');
 // Both diagnostic executions receive the exact same newly generated command,
 // never an archived match or a previous smoke result.
 await import('./lib/register-simulation-modules.mjs');
@@ -95,7 +95,7 @@ const command = createSimulationPhaseWorkerCommand({ input: savedInput, state: i
 } });
 const phaseCommandJson = JSON.stringify({ kind: 'phase', phaseId: 1, command });
 
-async function runFirstPhaseSmoke({ ordinaryGlobals = true } = {}) {
+async function runFirstPhaseSmoke({ ordinaryGlobals = true, yieldImmediate = true } = {}) {
   const workerDependencySources = new Map([[workerName, workerSource]]);
   const allowedImports = new Set();
   const startupMessages = [];
@@ -107,7 +107,7 @@ async function runFirstPhaseSmoke({ ordinaryGlobals = true } = {}) {
     message: String(reason?.message || reason), stack: String(reason?.stack || '') });
   let importCount = 0;
   let phaseTimersEnabled = false;
-  const workerTimerSet = new Set();
+  const workerTimerSet = new Map();
   const nativeSetTimeout = setTimeout;
   const nativeClearTimeout = clearTimeout;
   const timerStats = { scheduled: 0, fired: 0, zeroDelay: 0, requestedMs: 0,
@@ -120,7 +120,7 @@ async function runFirstPhaseSmoke({ ordinaryGlobals = true } = {}) {
     matchSec: phaseMessages.finalFrame?.matchSec ?? null,
     day: phaseMessages.finalFrame?.day ?? null, phase: phaseMessages.finalFrame?.phase ?? null,
     frames: phaseMessages.frames, actions: phaseMessages.actions,
-    timers: { ...timerStats, elapsedMs: Math.round(timerStats.elapsedMs),
+    timers: { ...timerStats, yieldImmediate, elapsedMs: Math.round(timerStats.elapsedMs),
       maxElapsedMs: Math.round(timerStats.maxElapsedMs), pending: workerTimerSet.size } });
 
   const sandbox = {
@@ -189,19 +189,23 @@ async function runFirstPhaseSmoke({ ordinaryGlobals = true } = {}) {
       timerStats.scheduled += 1;
       timerStats.zeroDelay += Number(!(Number(delay) > 0));
       timerStats.requestedMs += Math.max(0, Number(delay) || 0);
-      const timer = nativeSetTimeout(() => {
+      // Keep a real event-loop turn for every zero-delay yield. Avoid paying
+      // the host's minimum timer resolution thousands of times in this VM.
+      const finish = () => {
         workerTimerSet.delete(timer);
         const elapsedMs = performance.now() - startedAt;
         timerStats.fired += 1;
         timerStats.elapsedMs += elapsedMs;
         timerStats.maxElapsedMs = Math.max(timerStats.maxElapsedMs, elapsedMs);
         callback(...args);
-      }, delay);
-      workerTimerSet.add(timer);
+      };
+      const immediate = yieldImmediate && delay === 0;
+      const timer = immediate ? setImmediate(finish) : nativeSetTimeout(finish, delay);
+      workerTimerSet.set(timer, immediate ? clearImmediate : nativeClearTimeout);
       timerStats.maxPending = Math.max(timerStats.maxPending, workerTimerSet.size);
       return timer;
     },
-    clearTimeout(timer) { nativeClearTimeout(timer); workerTimerSet.delete(timer); },
+    clearTimeout(timer) { workerTimerSet.get(timer)?.(timer); workerTimerSet.delete(timer); },
     performance,
     structuredClone,
     TextEncoder,
@@ -267,7 +271,7 @@ async function runFirstPhaseSmoke({ ordinaryGlobals = true } = {}) {
     } finally {
       process.off('unhandledRejection', onUnhandledRejection);
       phaseTimersEnabled = false;
-      for (const timer of workerTimerSet) nativeClearTimeout(timer);
+      for (const [timer, cancel] of workerTimerSet) cancel(timer);
       workerTimerSet.clear();
     }
     if (phaseMessages.failures || phaseMessages.completes !== 1 || topLevelErrors.length) {
@@ -292,6 +296,11 @@ async function runFirstPhaseSmoke({ ordinaryGlobals = true } = {}) {
 }
 
 const result = await runFirstPhaseSmoke();
+if (args.includes('--compare-timers')) {
+  const reference = await runFirstPhaseSmoke({ yieldImmediate: false });
+  assert.deepEqual(result, reference, 'A host yield must preserve actions, final frame, and RNG/ref state.');
+  console.log('PASS compiled Worker timer parity', result.actionDigest, result.finalFrameDigest, result.finalRefStateDigest);
+}
 if (args.includes('--compare-contexts')) {
   const reference = await runFirstPhaseSmoke({ ordinaryGlobals: false });
   assert.deepEqual(result, reference,

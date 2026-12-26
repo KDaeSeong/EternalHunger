@@ -5,6 +5,7 @@ import './lib/register-simulation-modules.mjs';
 const { buildSimulationRunComparison, formatComparisonMetric } = await import('../src/app/simulation/_lib/simulationRunComparisonRuntime.js');
 const { REPLAY_SCHEMA } = await import('../src/app/simulation/_lib/simulationReplayRuntime.js');
 const { SIMULATION_ENGINE_VERSION } = await import('../src/app/simulation/_generated/simulationEngineVersion.js');
+const { assignStrategies } = await import('../src/app/simulation/_lib/squadStrategyRuntime.js');
 const comparisonComponent = readFileSync(new URL('../src/app/simulation/_components/SimulationReplayHistory.js', import.meta.url), 'utf8');
 const simulationCss = readFileSync(new URL('../src/styles/ERSimulation.css', import.meta.url), 'utf8');
 
@@ -23,6 +24,54 @@ const record = (id, extra = {}) => ({ schema: REPLAY_SCHEMA, id, input: { schema
     { kind: 'match_end', outcome: 'last_team' }], random: { calls: 10, state: 12 },
   finalFrame: { matchSec: 120, survivors: [actor('a', 'red')], dead: [actor('b', 'blue', { hp: 0 })], killCounts: { a: 1 }, assistCounts: {} },
   summary: { winnerTeamName: 'red', ending: { outcome: 'last_team', atSec: 120 } }, ...extra });
+
+check('one order per team, retaining independent actor changes and journal evidence', () => {
+  const original = record('orders');
+  const players = Array.from({ length: 24 }, (_, i) => actor('s' + i, 'team:' + (1 + Math.floor(i / 3)),
+    { teamName: (1 + Math.floor(i / 3)) + '팀' }));
+  original.input.initialFrame.survivors = players;
+  const changed = (orders, edit) => {
+    const after = structuredClone(original);
+    after.input.initialFrame.survivors = assignStrategies(after.input.initialFrame.survivors, orders);
+    edit?.(after.input.initialFrame.survivors, after);
+    return buildSimulationRunComparison(original, after);
+  };
+  assert.equal(changed({}).inputChangeCount, 0);
+  const one = changed({ 4: 'attack' });
+  assert.equal(one.inputChangeCount, 1);
+  assert.deepEqual(one.actorChanges, []);
+  assert.deepEqual(one.conditionChanges, [{ key: 'squadStrategy.team:4', label: '4팀 전술', before: '균형', after: '공세' }]);
+  assert.equal(changed({ 4: 'avoid', 5: 'ambush' }).inputChangeCount, 2);
+  const swap = changed({}, list => {
+    [list[0].teamId, list[9].teamId] = [list[9].teamId, list[0].teamId];
+  });
+  assert.equal(swap.sameSeed, true);
+  assert.deepEqual(swap.conditionChanges.map(row => row.key), ['teamRoster']);
+  assert.deepEqual(swap.actorChanges.map(row => [row.actorId, row.key]).sort(), [['s0', 'team'], ['s9', 'team']]);
+  assert.equal(swap.inputChangeCount, 2);
+  for (const [key, value] of [['tacticalSkill', '블링크'], ['goalLoadouts', { head: 'chosen-helmet' }]]) {
+    const personal = changed({}, list => { list[9][key] = value; });
+    assert.equal(personal.sameSeed, true);
+    assert.equal(personal.inputChangeCount, 1);
+    assert.deepEqual(personal.conditionChanges, []);
+    assert.deepEqual(personal.actorChanges.map(row => [row.actorId, row.key]), [['s9', key]]);
+    assert.equal(personal.tacticalEffects.length, key === 'tacticalSkill' ? 1 : 0);
+  }
+  assert.equal(changed({ 4: 'balanced' }, list => { list[9].squadStrategy = 'balanced'; }).inputChangeCount, 0);
+  const mixed = changed({}, list => { list[9].squadStrategy = 'attack'; });
+  assert.deepEqual(mixed.actorChanges.map(r => r.key), ['squadStrategy']);
+  assert.equal(mixed.conditionChanges.length, 0);
+  const extra = changed({ 4: 'attack' }, (list, after) => {
+    list[9].hp--; list[9].tacticalSkill = '블링크';
+    after.events[0].ts = 111;
+    after.events[2].damage = 13;
+  });
+  assert.equal(extra.inputChangeCount, 3);
+  assert.equal(extra.firstDifference.number, 3);
+  assert.deepEqual(extra.firstDifference.fields, ['damage']);
+  assert.equal(one.firstDifference, null);
+  assert.equal(extra.tacticalEffects.length, 1);
+});
 
 check('identical records are classified as replay evidence rather than strategy evidence', () => {
   const a = record('a'); const out = buildSimulationRunComparison(a, structuredClone({ ...a, id: 'b' }));

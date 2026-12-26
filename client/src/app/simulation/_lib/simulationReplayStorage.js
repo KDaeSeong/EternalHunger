@@ -1,7 +1,14 @@
 import { validateSimulationReplayRecord } from './simulationReplayRuntime';
+import { restartScope } from './simulationRestart';
 
 export const REPLAY_HISTORY_LIMIT = 10;
 const DATABASE_NAME = 'eh_simulation_replays_v1';
+
+export function replayDatabaseName() {
+  const scope = restartScope();
+  if (!scope) throw new Error('경기 보관함의 계정을 확인할 수 없습니다.');
+  return scope === 'anon' ? DATABASE_NAME : DATABASE_NAME + ':' + scope;
+}
 
 export function classifySimulationReplayStorageError(error) {
   const name = error?.name || '';
@@ -27,7 +34,7 @@ export function classifySimulationReplayStorageError(error) {
 function openDatabase(factory = globalThis.indexedDB) {
   return new Promise((resolve, reject) => {
     if (!factory) { const error = new Error('이 브라우저에서 경기 보관함을 사용할 수 없습니다.'); error.name = 'NotSupportedError'; reject(error); return; }
-    const request = factory.open(DATABASE_NAME, 1);
+    const request = factory.open(replayDatabaseName(), 1);
     let blocked = false;
     request.onupgradeneeded = () => {
       const store = request.result.createObjectStore('runs', { keyPath: 'id' });
@@ -45,6 +52,7 @@ function openDatabase(factory = globalThis.indexedDB) {
 
 export async function saveSimulationReplay(record, factory) {
   validateSimulationReplayRecord(record);
+  if (!Number.isFinite(record.finishedAt) || record.finishedAt <= 0) throw new Error('경기 종료 시각을 확인할 수 없습니다.');
   const db = await openDatabase(factory);
   try {
     await new Promise((resolve, reject) => {
@@ -56,7 +64,14 @@ export async function saveSimulationReplay(record, factory) {
         const cursor = event.target.result;
         if (!cursor) return;
         count += 1;
-        if (count > REPLAY_HISTORY_LIMIT) cursor.delete();
+        if (count > REPLAY_HISTORY_LIMIT) {
+          if (cursor.value.id === record.id) {
+            tx.abort();
+            reject(new Error('더 최근의 경기 10건이 있습니다. 보관함을 정리한 뒤 다시 시도하세요.'));
+            return;
+          }
+          cursor.delete();
+        }
         cursor.continue();
       };
       // Quota errors abort the put AND pruning. Earlier records stay intact.
@@ -80,7 +95,12 @@ export async function listSimulationReplays(factory) {
         const { id, finishedAt, summary, input } = cursor.value;
         let unavailable = '';
         try { validateSimulationReplayRecord(cursor.value); } catch (error) { unavailable = error.message; }
-        rows.push({ id, finishedAt, summary, runSeed: input?.runSeed, unavailable });
+        const safe = (value) => typeof value === 'string' ? value : '';
+        rows.push({ id, finishedAt, summary: {
+          winnerName: safe(summary?.winnerName), winnerTeamName: safe(summary?.winnerTeamName),
+          participantCount: Number(summary?.participantCount) || 0,
+          ending: { atSec: Number(summary?.ending?.atSec) || 0 },
+        }, runSeed: safe(input?.runSeed), unavailable });
         cursor.continue();
       };
     });

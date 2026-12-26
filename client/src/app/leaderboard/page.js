@@ -211,7 +211,7 @@ export default function LeaderboardPage() {
       <div className="ui-page lb">
         <PageHeader
           title="랭킹"
-          description="LP와 이터널 헝거 전적으로 매긴 사이트 순위입니다. 상위 25위까지 보여 줍니다."
+          description="LP와 브라우저에서 보고한 개인 플레이 전적을 집계한 사이트 순위입니다. 상위 25위까지 표시하며 검증된 경쟁 순위는 제공하지 않습니다."
           actions={<Link href="/records" className="ui-button ui-button--quiet">내 기록 보기</Link>}
         />
 

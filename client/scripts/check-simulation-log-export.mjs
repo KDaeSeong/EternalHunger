@@ -56,6 +56,40 @@ try {
     const { text } = await exported('json', { fullLogsRef: refs.fullLogsRef });
     assert.equal(JSON.parse(text).input, null);
   });
+  await check('5천 건을 넘긴 경기의 마지막 사건과 엔진 버전, 시드, 정산 상태를 남긴다', async () => {
+    const secret = 'fixture-only-private-value';
+    const last = { kind: 'match_end', at: { day: 4, phase: 'night', sec: 350 }, actorName: 'private-actor',
+      nested: { access_token: secret, authorization: secret, password: secret } };
+    const detailed = { ...state, day: 4, phase: 'night', matchSec: 350, runEvents: [...events, last],
+      resultSummary: { rewardStatus: 'client_reported', saveStatus: { userStats: 'success', localRun: 'success' },
+        ending: { outcome: 'last_team', atSec: 350 }, userProgress: { lp: 9001, credits: 9010, email: secret } } };
+    const fullRefs = { ...refs, fullLogsRef: { current: [...refs.fullLogsRef.current, 'Bearer ' + secret, 'last-line'] } };
+    const report = await exported('diagnostic', fullRefs, detailed);
+    const diagnostic = JSON.parse(report.text);
+    assert.match(report.filename, /^eternal-hunger-diagnostic-.*\.json$/);
+    assert.equal(diagnostic.runSeed, input.runSeed);
+    assert.equal(diagnostic.engineVersion, input.engineVersion);
+    assert.equal(diagnostic.clock.seconds, 350);
+    assert.equal(diagnostic.settlement.status, 'client_reported');
+    assert.equal(diagnostic.settlement.accountSave, 'success');
+    assert.equal(diagnostic.recentEvents.length, 24);
+    assert.equal(diagnostic.recentEvents.at(-1).index, 5301);
+    assert.equal(diagnostic.recentEvents.at(-1).kind, 'match_end');
+    assert.equal(diagnostic.recentEvents.at(-1).seconds, 350);
+    assert.equal(diagnostic.sharing.automaticUpload, false);
+    assert.doesNotMatch(report.text, /private-actor|fixture-only-private-value|last-line|userProgress|publicItems/);
+    const json = await exported('json', fullRefs, detailed);
+    const parsed = JSON.parse(json.text);
+    assert.equal(parsed.runEvents.at(-1).kind, 'match_end');
+    assert.equal(parsed.logs.at(-1).text, 'last-line');
+    assert.equal(parsed.summary.engineVersion, input.engineVersion);
+    assert.equal(json.text.includes(secret), false);
+    const markdown = await exported('md', fullRefs, detailed);
+    assert.equal(markdown.text.includes(secret), false);
+    assert.ok(markdown.text.includes('last-line') && markdown.text.includes('match_end'));
+    assert.ok(markdown.text.includes(input.engineVersion));
+    assert.equal(last.nested.password, secret);
+  });
   await check('Markdown remains readable without embedding the starting catalog', async () => {
     const { text, filename } = await exported('md');
     assert.ok(filename.endsWith('.md'));

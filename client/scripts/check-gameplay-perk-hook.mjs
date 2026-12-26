@@ -9,6 +9,8 @@ const { DEFAULT_PUBLIC_PERKS } = require('../../server/utils/defaultPerks.js');
 const hookUrl = new URL('../src/hooks/useGameplayPerks.js', import.meta.url).href;
 const reactUrl = `data:text/javascript,${encodeURIComponent(`
 const host = () => globalThis.__gameplayPerkReactHost;
+export const createContext = defaultValue => ({ defaultValue });
+export const useContext = context => host().enabled ?? context.defaultValue;
 export const useState = (initial) => host().useState(initial);
 export const useRef = (initial) => host().useRef(initial);
 export const useEffect = (effect, deps) => host().useEffect(effect, deps);
@@ -203,6 +205,58 @@ async function check(name, run) {
   checks += 1;
   console.log(`PASS ${name}`);
 }
+
+await check('disabled evaluation/replay scope never reads account identity, subscribes or captures perks', async () => {
+  const api = makeApi(user('signed-in-synthetic-owner'));
+  const host = makeHost('eternal-hunger');
+  host.enabled = false;
+  for (const key of ['getToken', 'getUser', 'captureAuthSession', 'isCurrentAuthSession', 'apiGet']) {
+    api[key] = () => assert.fail('unexpected account access ' + key);
+  }
+  withWindow(host, () => host.flush());
+  withWindow(host, () => host.strictEffectReplay());
+  await settle(host);
+  assert.equal(host.result.status, 'guest');
+  assert.deepEqual(host.result.ownedCodes, []);
+  assert.deepEqual(host.result.equippedCodes, []);
+  assert.equal(host.window.listenerCount('eh:auth-sync'), 0);
+  assert.equal(host.window.listenerCount('storage'), 0);
+  assert.equal((await host.result.refresh()).status, 'guest');
+  assert.deepEqual(await host.result.captureForNewRun(), []);
+  assert.deepEqual(await host.result.captureForNewRun({ withoutPerks: false }), []);
+  assert.equal(api.requests.length, 0);
+  host.unmount();
+});
+
+await check('disabling while an account request is pending ignores late responses and invalidates old callbacks', async () => {
+  const account = user('old-owner');
+  const api = makeApi(account);
+  const { host } = mount(api, 'eternal-hunger');
+  const previous = host.result;
+  assert.equal(api.requests.length, 1);
+  let reads = 0;
+  for (const key of ['getToken', 'getUser', 'captureAuthSession', 'isCurrentAuthSession']) {
+    const original = api[key];
+    api[key] = (...args) => { reads++; return original(...args); };
+  }
+  host.enabled = false;
+  withWindow(host, () => host.render());
+  resolveRequest(api, 0, payload(account, activeRows));
+  await settle(host);
+  assert.equal(host.result.status, 'guest');
+  assert.deepEqual(await previous.captureForNewRun(), []);
+  assert.deepEqual((await previous.refresh()).equippedCodes, []);
+  assert.equal(reads, 0);
+  assert.equal(api.requests.length, 1);
+  assert.equal(host.window.listenerCount('storage'), 0);
+  host.enabled = true;
+  withWindow(host, () => host.render());
+  assert.equal(api.requests.length, 2);
+  resolveRequest(api, 1, payload(account, activeRows));
+  await settle(host);
+  assert.equal(host.result.status, 'ready');
+  host.unmount();
+});
 
 await check('shared static product and server contract agree on all gameplay codes, costs and effects', async () => {
   const clientByCode = new Map(GAMEPLAY_PERK_PRODUCTS.map((product) => [product.code, product]));

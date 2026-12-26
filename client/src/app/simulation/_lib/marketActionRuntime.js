@@ -64,6 +64,10 @@ export function createMarketActionRuntime(context = {}) {
   }
 
   function ensureAccountFeature(label) {
+    if (context.canApply && !context.canApply()) {
+      setMarketMessage('계정이 바뀌었습니다. 새로고침 후 다시 이용하세요.');
+      return false;
+    }
     if (getToken()) return true;
     const message = `로컬 게스트 모드에서는 ${label} 기능을 사용하지 않습니다.`;
     setMarketMessage(message);
@@ -137,6 +141,7 @@ export function createMarketActionRuntime(context = {}) {
       setMarketMessage('');
       const qty = getQty(`craft:${itemId}`, 1);
       const res = await apiPost('/items/craft', { characterId: selectedCharId, itemId, qty });
+      if (context.canApply && !context.canApply()) return;
       applyUserEconomyProgress({ credits: res?.credits, lp: res?.lp, perks: Array.isArray(res?.perks) ? res.perks : undefined });
       if (res?.character) patchServerCharacterState(res.character);
       addLog(`🛠️ [조합] ${res?.message || '조합 완료'} (x${qty})`, 'system');
@@ -155,6 +160,7 @@ export function createMarketActionRuntime(context = {}) {
       setMarketMessage('');
       const qty = getQty(`kiosk:${kioskId}:${catalogIndex}`, 1);
       const res = await apiPost(`/kiosks/${kioskId}/transaction`, { characterId: selectedCharId, catalogIndex, qty });
+      if (context.canApply && !context.canApply()) return;
       applyUserEconomyProgress({ credits: res?.credits, lp: res?.lp, perks: Array.isArray(res?.perks) ? res.perks : undefined });
       if (res?.character) patchServerCharacterState(res.character);
       addLog(`🏪 [키오스크] ${res?.message || '거래 완료'} (x${qty})`, 'system');
@@ -173,6 +179,7 @@ export function createMarketActionRuntime(context = {}) {
       setMarketMessage('');
       const qty = getQty(`drone:${offerId}`, 1);
       const res = await apiPost('/drone/buy', { characterId: selectedCharId, offerId, qty });
+      if (context.canApply && !context.canApply()) return;
       applyUserEconomyProgress({ credits: res?.credits, lp: res?.lp, perks: Array.isArray(res?.perks) ? res.perks : undefined });
       if (res?.character) patchServerCharacterState(res.character);
       addLog(`🚁 [드론] ${res?.message || '구매 완료'} (x${qty})`, 'system');
@@ -194,6 +201,7 @@ export function createMarketActionRuntime(context = {}) {
         return;
       }
       const res = await apiPost('/perks/purchase', { code: perkCode });
+      if (context.canApply && !context.canApply()) return;
       applyUserEconomyProgress({ lp: res?.lp, perks: Array.isArray(res?.perks) ? res.perks : undefined });
       addLog(`🎖️ [특전] ${res?.message || '구매 완료'} (${perkCode})`, 'system');
       await Promise.allSettled([syncMyState(), loadMarket()]);
@@ -226,6 +234,7 @@ export function createMarketActionRuntime(context = {}) {
         wantCredits,
         note,
       });
+      if (context.canApply && !context.canApply()) return;
 
       addLog('🔁 [거래] 오퍼 생성 완료', 'system');
       setTradeDraft({
@@ -247,6 +256,7 @@ export function createMarketActionRuntime(context = {}) {
     try {
       setMarketMessage('');
       await apiPost(`/trades/${offerId}/cancel`, {});
+      if (context.canApply && !context.canApply()) return;
       addLog('🧾 [거래] 오퍼 취소 완료', 'system');
       await Promise.allSettled([loadTrades(), syncMyState()]);
     } catch (e) {
@@ -262,6 +272,7 @@ export function createMarketActionRuntime(context = {}) {
     try {
       setMarketMessage('');
       const res = await apiPost(`/trades/${offerId}/accept`, { toCharacterId: selectedCharId });
+      if (context.canApply && !context.canApply()) return;
       applyUserEconomyProgress({ credits: res?.credits, lp: res?.lp, perks: Array.isArray(res?.perks) ? res.perks : undefined });
       if (res?.character) patchServerCharacterState(res.character);
       addLog('✅ [거래] 수락 완료', 'system');

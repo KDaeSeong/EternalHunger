@@ -374,10 +374,11 @@ await check('full event journal includes last events beyond the 5000-row view an
 });
 
 await check('storage unavailable reports failure instead of claiming a durable save', async () => {
-  const record = { schema: REPLAY_SCHEMA, id: 'storage-unavailable', input,
+  const record = { schema: REPLAY_SCHEMA, id: 'storage-unavailable', finishedAt: 100, input,
     events: [{ kind: 'match_end' }], finalFrame: { survivors: [], dead: [] }, random: {},
     summary: { ending: { outcome: 'all_dead', atSec: 1 } } };
   await assert.rejects(saveSimulationReplay(record, null), /브라우저/);
+  await assert.rejects(saveSimulationReplay({ ...record, finishedAt: undefined }, null), /종료 시각/);
 });
 
 await check('storage failures are classified into safe user recovery guidance', () => {
@@ -454,7 +455,7 @@ await check('storage failure keeps the current in-memory replay and user-visible
   const historySource = await readFile(new URL('../src/app/simulation/_components/SimulationReplayHistory.js', import.meta.url), 'utf8');
   const deletionSource = await readFile(new URL('../src/app/simulation/_components/simulationReplayDeletionRuntime.js', import.meta.url), 'utf8');
   const storageSource = await readFile(new URL('../src/app/simulation/_lib/simulationReplayStorage.js', import.meta.url), 'utf8');
-  assert.match(hookSource, /savedRecordRef\.current = record;\s*retryableRecord = record;\s*await saveSimulationReplay\(record\);/,
+  assert.match(hookSource, /savedRecordRef\.current = record;\s*if \(!isCurrentAuthSession\(owner\)\)[\s\S]{1,240}retryableRecord = record;\s*await saveSimulationReplay\(record\);/,
     'the current record must be retained before durable storage');
   assert.match(hookSource, /setReplayStatus\(\{ kind: 'error', storageKind: classified\.kind, canRetrySave: Boolean\(retryableRecord\),/,
     'only a validated in-memory record may expose storage retry');
@@ -464,16 +465,15 @@ await check('storage failure keeps the current in-memory replay and user-visible
     'the current replay action must remain enabled after storage failure');
   assert.match(modalSource, /role="status"/, 'the replay status must be exposed to the UI');
   const storageDatabaseName = storageSource.match(/DATABASE_NAME\s*=\s*'([^']+)'/)?.[1];
-  const deletionDatabaseName = deletionSource.match(/DATABASE_NAME\s*=\s*'([^']+)'/)?.[1];
   assert.ok(storageDatabaseName, 'storage must expose a statically auditable database name');
-  assert.equal(deletionDatabaseName, storageDatabaseName, 'deletion must target the existing replay database');
+  for (const source of [storageSource, deletionSource]) assert.match(source, /factory\.open\(replayDatabaseName\(\), 1\)/);
   assert.match(deletionSource, /tx\.oncomplete = \(\) => resolve\(\)/, 'deletion must resolve only after transaction completion');
   assert.equal(classifySimulationReplayDeletionError(quotaError('BlockedError', 'blocked')).kind, 'blocked');
   assert.match(classifySimulationReplayDeletionError(quotaError('BlockedError', 'blocked')).text, /삭제하지 못했습니다/);
   assert.match(historySource, /pendingDeleteId/, 'deletion must require an inline confirmation state');
   assert.match(historySource, /삭제 확인/, 'the UI must expose deletion confirmation');
   assert.match(historySource, /취소/, 'the UI must expose deletion cancellation');
-  assert.match(historySource, /연결된 5분 평가 기록은.*보존/, 'deleting a replay must disclose that evaluation storage is retained');
+  assert.match(historySource, /연결된 5분 평가 기록은.*(?:유지|보존)/, 'deleting a replay must disclose that evaluation storage is retained');
   assert.match(historySource, /<button type="button" disabled=\{disabled \|\| busy\} onClick=\{\(\) => setPendingDeleteId\(run\.id\)\}>기록 삭제<\/button>/,
     'unavailable legacy records must remain deletable');
   const evaluationPanelSource = historySource.slice(historySource.indexOf('sim-evaluation-panel'));
@@ -521,7 +521,29 @@ await check('archive output requires a terminal event and explicit ending, which
   assert.throws(() => validateSimulationReplayOutcome({ ...base, summary: {} }), /손상/);
 });
 
-await check('actual replay completion captures all events before returning and never accesses account storage or APIs', async () => {
+await check('기록이 10건일 때 늦은 재시도는 다른 경기와 원본을 유지한다', async () => {
+  const factory = createReplayStorageFactory();
+  const rows = seedTenRecords(factory, input);
+  await assert.rejects(saveSimulationReplay(makeStorageRecord('older-retry', 8, input), factory));
+  for (const row of rows) assert.deepEqual(await loadSimulationReplay(row.id, factory), row);
+  assert.equal((await listSimulationReplays(factory)).length, 10);
+});
+
+await check('엔진 교체와 손상 상태에서는 목록을 읽고 정상 기록만 열 수 있다', async () => {
+  const factory = createReplayStorageFactory();
+  const source = makeStorageRecord('normal', 301, input);
+  factory.seed(source);
+  factory.seed({ ...source, id: 'old', input: { ...input, engineVersion: 'outdated' } });
+  factory.seed({ ...source, id: 'broken', events: [], summary: { winnerName: { invalid: true } } });
+  const rows = await listSimulationReplays(factory);
+  assert.equal(rows.filter((row) => row.unavailable).length, 2);
+  assert.equal(rows.find((row) => row.id === 'broken').summary.winnerName, '');
+  await assert.rejects(loadSimulationReplay('old', factory), /업데이트/);
+  await assert.rejects(loadSimulationReplay('broken', factory), /손상/);
+  assert.deepEqual(await loadSimulationReplay(source.id, factory), source);
+});
+
+if (!process.argv.includes('--storage-only')) await check('actual replay completion captures all events before returning and never accesses account storage or APIs', async () => {
   let completed;
   let summary;
   const savedWindow = globalThis.window;

@@ -76,4 +76,14 @@ assert.equal(choose(allyOnly).targetId, 'patient');
 const disabled = fixture();
 assert.equal(findCharacterSkillChoice(disabled[0], [disabled[1]], disabled, 100,
   { ...settings, teamCombatEnabled: false }).targetId, 'patient');
+for (const type of ['heal_skill', 'shield_skill']) {
+  const delayed = fixture();
+  Object.assign(delayed[0].characterSkills.w, { type, castDelaySec: 1.2,
+    heal: [type === 'heal_skill' ? 16 : 0], shield: [type === 'shield_skill' ? 16 : 0] });
+  const choice = choose(delayed);
+  assert.equal(choice.targetId, 'reserve');
+  assert.equal(choice.decision.supportOptions.find(row => row.who === 'patient').late, true);
+  delayed.pop();
+  assert.equal(choose(delayed).targetId, 'patient', '다른 환자가 없으면 구조 기회를 유지한다.');
+}
 console.log('PASS heal arrival vs lethal basic/cast, ally-only scope, healer survival and replay');

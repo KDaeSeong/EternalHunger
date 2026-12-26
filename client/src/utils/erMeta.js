@@ -345,11 +345,12 @@ ER_SUBJECT_PRESETS.forEach((preset) => {
   });
 });
 
-export function getErSubjectPreset(characterOrName) {
+export function getErSubjectPreset(characterOrName, { byName = false } = {}) {
   if (characterOrName?.localProfile === true) return null;
   const raw = typeof characterOrName === 'string'
     ? characterOrName
-    : (characterOrName?.erSubject || characterOrName?.subjectName || characterOrName?.name || characterOrName?.nickname || '');
+    : (characterOrName?.erSubject || characterOrName?.subjectName
+      || (byName && (characterOrName?.name || characterOrName?.nickname)) || '');
   const key = normalizeSubjectName(raw);
   return key ? (SUBJECT_PRESET_BY_NAME.get(key) || null) : null;
 }
@@ -474,7 +475,7 @@ function buildFallbackErPreset(character) {
 
 export function applyErSubjectPreset(character, opts = {}) {
   if (!character || typeof character !== 'object') return character;
-  const preset = getErSubjectPreset(character);
+  const preset = getErSubjectPreset(character, { byName: opts.byName === true });
   const fallback = opts.allowFallback === false ? null : buildFallbackErPreset(character);
   const activePreset = preset || fallback;
   if (!activePreset) return character;

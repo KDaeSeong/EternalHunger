@@ -62,6 +62,8 @@ export default function SimulationGameScreen({
   maps,
   matchSec,
   observerPerformancePanel,
+  observedTeamId,
+  setObservedTeamId,
   onLocalRulesChanged,
   onToggleSfx,
   onToggleDevTools = () => {},
@@ -161,8 +163,10 @@ export default function SimulationGameScreen({
       </div> : null}
 
       <SimulationMainStage
+        runSeed={runSeed}
         mapPreparation={mapPreparation}
         observerPerformancePanel={observerPerformancePanel}
+        observedTeamId={observedTeamId} setObservedTeamId={setObservedTeamId}
         seedControl={!evaluationMode || draftMode ? <SimulationMarketSeedCard
           day={day}
           isAdvancing={isAdvancing}

@@ -6,6 +6,7 @@ import { normalizeUniqueResourceDefinition } from './uniqueResourceRuntime.js';
 import { ER_WEAPON_TYPES_KO, normalizeErWeaponType } from '../../../utils/erMeta.js';
 import { buildInitialFastRoutePlan, mergeInitialRoutePlanFields } from './simulationInitialRosterRuntime.js';
 import { getGuestEquipmentGoalErrors, normalizeGuestGoalLoadouts } from './guestEquipmentGoalRuntime.js';
+import { GUEST_ARCHETYPES } from './guestDefaultSkills.js';
 
 export const GUEST_CHARACTER_PROFILE_KEY = 'eh_guest_character_profiles_v1';
 const MAX_BYTES = 1000000;
@@ -40,6 +41,7 @@ export function normalizeGuestCharacterProfile(raw) {
     characterSkillLevels,
     uniqueResource: normalizeUniqueResourceDefinition(raw.uniqueResource),
   };
+  if (GUEST_ARCHETYPES.some(entry => entry.role === raw.erRole)) profile.erRole = raw.erRole;
   if (Object.hasOwn(raw, 'weaponType')) {
     const weaponType = String(raw.weaponType ?? '');
     if (!ER_WEAPON_TYPES_KO.includes(weaponType) || normalizeErWeaponType(weaponType) !== weaponType) return null;
@@ -75,7 +77,7 @@ export function readGuestCharacterProfiles(storage) {
   }
 }
 
-export function saveGuestCharacterProfile(raw, storage) {
+export function saveGuestCharacterProfile(raw, storage, { transient = false } = {}) {
   if (Object.hasOwn(raw || {}, 'weaponType')) {
     const weaponType = String(raw.weaponType ?? '');
     if (!ER_WEAPON_TYPES_KO.includes(weaponType) || normalizeErWeaponType(weaponType) !== weaponType) {
@@ -122,6 +124,7 @@ export function saveGuestCharacterProfile(raw, storage) {
       if (skill[key] > maximum) return failure(`${slot.toUpperCase()}: ${key}의 현재 지원 최대값은 ${maximum}입니다. 자동으로 줄여 저장하지 않았습니다.`);
     }
   }
+  if (transient) return { ok: true, transient: true, profile, profiles: [profile], errors: [] };
   const previous = readGuestCharacterProfiles(storage);
   if (!previous.ok) return previous;
   const profiles = [...previous.profiles.filter((row) => row.id !== profile.id), profile];
@@ -215,7 +218,7 @@ export function saveGuestCharacterBeforeMatch({ actorId, draft, state = {}, acti
   } catch {
     return failure('장비 목표의 시작 경로를 계산하지 못했습니다. 저장과 현재 명단은 변경하지 않았습니다.');
   }
-  const result = saveGuestCharacterProfile({ ...draft, id: actorId }, storage);
+  const result = saveGuestCharacterProfile({ ...draft, id: actorId }, storage, { transient: state.transient });
   if (!result.ok) return result;
   // All potentially failing route work happened before persistence. The React
   // functional updaters below are pure and only publish the prepared snapshots.

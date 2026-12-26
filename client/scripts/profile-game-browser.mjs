@@ -14,6 +14,10 @@ const routeCheck = args.length === 1 && args[0] === '--routes';
 const layoutCheck = args.length === 1 && args[0] === '--layout';
 const touchCheck = args.length === 1 && args[0] === '--touch';
 const directorCheck = args.length === 1 && args[0] === '--director';
+const completionCheck = args.length === 1 && args[0] === '--completion';
+const accessibilityCheck = args.length === 1 && args[0] === '--accessibility';
+const journeyCheck = args.length === 1 && args[0] === '--variant';
+const recoveryCheck = args.length === 1 && args[0] === '--recovery';
 const paceCheck = args.length === 1 && args[0] === '--pace';
 const packsCheck = args.length === 1 && args[0] === '--packs';
 // Exploratory runs support every playback speed. The performance report
@@ -23,7 +27,7 @@ const retention = request?.[1] === 'retention';
 const requested = request ? request[2].split(',') : [];
 const speeds = requested.length <= 9 && requested.every(value => ['1', '2', '4', '8', '16', '32'].includes(value))
   ? requested.map(Number) : [];
-assert.ok(routeCheck || layoutCheck || touchCheck || directorCheck || paceCheck || packsCheck || speeds.length, 'Use --routes, --layout, --touch, --director, --pace, --packs, --watch=32,8 or --retention=8,8,8');
+assert.ok(routeCheck || layoutCheck || touchCheck || directorCheck || completionCheck || accessibilityCheck || journeyCheck || recoveryCheck || paceCheck || packsCheck || speeds.length, 'Use --routes, --layout, --touch, --director, --completion, --accessibility, --variant, --recovery, --pace, --packs, --watch=32,8 or --retention=8,8,8');
 assert.ok(!retention || !process.env.EH_OBSERVER_RESULT_DIR, 'Retention checks cannot export performance reports');
 const client = fileURLToPath(new URL('../', import.meta.url));
 const dist = path.resolve(client, process.env.EH_NEXT_DIST_DIR || '.next');
@@ -156,6 +160,12 @@ async function watch(browser, origin) {
     assert.deepEqual(layout.failures, [], JSON.stringify(layout));
     return layout;
   };
+  // Cold starts under CPU contention may hydrate the map after DOMContentLoaded.
+  // Keep this outside the active interval and retain the full layout checks.
+  await ready.waitFor({ state: 'visible', timeout: 60000 });
+  await page.locator('[data-observer-map-content]').first().waitFor({ timeout: 60000 });
+  await page.locator('.minimap-team-legend').first().waitFor({ timeout: 60000 });
+  await page.locator('.observer-brief').first().waitFor({ timeout: 60000 });
   const initial = { ...await read(), layout: await checkInitial() };
   await speedControl.selectOption('32');
   await ready.click();
@@ -206,13 +216,18 @@ async function watch(browser, origin) {
     assert.equal(await page.evaluate(() => window.scrollY), 0, 'A measured replay scrolled the document');
     assert.equal(result.visibility.durationMs.hidden, 0);
     assert.equal(result.visibility.durationMs.unknown, 0);
+    const startup = await page.evaluate(() => ['request', 'created', 'ready', 'first-frame'].map(stage =>
+      performance.getEntriesByName('eh.worker.' + stage, 'mark').map(entry => entry.startTime)));
+    assert.ok(startup.every(records => records.length === 1), JSON.stringify(startup));
+    const startupMs = startup.map(([time]) => Math.round((time - startup[0][0]) * 10) / 10);
+    assert.deepEqual(startupMs, [...startupMs].sort((a, b) => a - b));
     check();
     await replay.click();
     await ready.waitFor();
     await page.waitForTimeout(2000);
     const reset = await read();
     assert.equal(reset.timeOrigin, initial.timeOrigin);
-    console.log(JSON.stringify({ label, layout, version: result.engineVersion, seed: end.seed,
+    console.log(JSON.stringify({ label, layout, startupMs, version: result.engineVersion, seed: end.seed,
       events: end.comparedEvents, matched: end.comparisonMatched, matchSec: end.matchSec,
       elapsedMs: result.elapsedMs, activeMs, effectiveSpeed: end.matchSec * 1000 / activeMs,
       raf: result.raf.intervalMs, longTasks: result.longTasks.count, longestMs: result.longTasks.maxMs,
@@ -249,6 +264,18 @@ try {
   } else if (directorCheck) {
     const { checkObserverDirector } = await import('./lib/verify-game-browser.mjs');
     await checkObserverDirector(browser, origin, open);
+  } else if (recoveryCheck) {
+    const { checkGuestRecovery } = await import('./lib/verify-guest-recovery.mjs');
+    console.log(JSON.stringify(await checkGuestRecovery(browser, origin, open)));
+  } else if (journeyCheck) {
+    const { checkVariantJourney } = await import('./lib/verify-simulation-completion.mjs');
+    console.log(JSON.stringify(await checkVariantJourney(browser, origin, open)));
+  } else if (accessibilityCheck) {
+    const { checkAccessibleLayout } = await import('./lib/verify-simulation-completion.mjs');
+    console.log(JSON.stringify(await checkAccessibleLayout(browser, origin, open)));
+  } else if (completionCheck) {
+    const { checkSimulationCompletion } = await import('./lib/verify-simulation-completion.mjs');
+    console.log(JSON.stringify(await checkSimulationCompletion(browser, origin, open, { finishSolo: true, finishReplay: true })));
   } else if (layoutCheck || packsCheck) {
     const { checkObserverLayout, checkTaskPackLoading } = await import('./lib/verify-game-browser.mjs');
     if (layoutCheck) await checkObserverLayout(browser, origin, open, watchRoute);
@@ -258,7 +285,8 @@ try {
   // Next installs exception handlers. A failing local assertion must still
   // return a nonzero exit status to a parent process.
   process.exitCode = 1;
-  console.error(error);
+  console.error(error?.name, error?.message);
+  try { console.error(error.stack); } catch { /* Some Next.js stacks contain unresolvable Windows file URLs. */ }
 } finally {
   await browser?.close();
   if (server.listening) {

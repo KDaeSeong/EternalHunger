@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { runSimulationPhaseCycle } from '../../src/app/simulation/_lib/simulationPhaseCycleRuntime.js';
 import { buildGuestSimulationMap, buildGuestSimulationRoster, loadGuestSimulationItemCatalog } from '../../src/app/simulation/_lib/guestSimulationBootstrap.js';
+import { mergeGuestItemCatalog } from '../../src/app/simulation/_lib/guestItemProfileRuntime.js';
 import { applyGuestCharacterProfiles } from '../../src/app/simulation/_lib/guestCharacterProfileRuntime.js';
 import { buildInitialSimulationRoster } from '../../src/app/simulation/_lib/simulationInitialRosterRuntime.js';
 import { getDefaultSimulationSettings } from '../../src/app/simulation/_lib/simulationPageRuntime.js';
@@ -50,7 +51,11 @@ export async function createRandomIsolationInput(runSeed = '1101', {
 } = {}) {
   const map = buildGuestSimulationMap();
   const settings = getDefaultSimulationSettings();
-  const items = await loadGuestSimulationItemCatalog();
+  // Engine-only comparisons keep the original input, including item recipes.
+  const pinnedCatalog = process.env.EH_SQUAD_CATALOG_URL;
+  const items = pinnedCatalog
+    ? mergeGuestItemCatalog((await import(pinnedCatalog)).GUEST_ITEM_CATALOG)
+    : await loadGuestSimulationItemCatalog();
   const { shuffledChars } = withSimulationRandom(createSeedRng(initialRosterSeed), () => buildInitialSimulationRoster({
     charList: applyGuestCharacterProfiles(buildGuestSimulationRoster(), guestProfiles), routeItems: items, initialMap: map,
     initialZoneIds: map.zones.map((zone) => zone.zoneId), loadedSettings: settings,

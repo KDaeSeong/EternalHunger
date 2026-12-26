@@ -5,7 +5,8 @@ import { useParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import SiteHeader from '../../../../components/SiteHeader';
 import { useToast } from '../../../../components/ToastProvider';
-import { apiGet } from '../../../../utils/api';
+import { apiGet, captureAuthSession, isCurrentAuthSession } from '../../../../utils/api';
+import { useAuthUser } from '../../../../utils/client-auth';
 
 const EMPTY_DETAIL = {
   run: null,
@@ -124,8 +125,13 @@ function groupFilteredTimeline(groups, filterKey) {
 }
 
 export default function RunReplayPage() {
+  const user = useAuthUser();
   const params = useParams();
   const id = String(params?.id || '');
+  return <AccountRun key={JSON.stringify([id, user?.id || user?._id || user?.username || 'guest'])} id={id} />;
+}
+
+function AccountRun({ id }) {
   const { showToast } = useToast();
   const [payload, setPayload] = useState(() => normalizeDetail(null));
   const [filterKey, setFilterKey] = useState('all');
@@ -138,10 +144,12 @@ export default function RunReplayPage() {
 
     async function loadReplay() {
       if (!id) return;
+      const owner = captureAuthSession();
       setLoading(true);
       setError('');
       try {
         const data = await apiGet(`/records/runs/${id}`, { timeoutMs: 20000 });
+        if (!isCurrentAuthSession(owner)) throw new Error('계정이 변경되었습니다. 기록을 다시 불러오세요.');
         if (!canceled) setPayload(normalizeDetail(data));
       } catch (err) {
         const message = err?.message || '리플레이를 불러오지 못했습니다.';
@@ -173,6 +181,9 @@ export default function RunReplayPage() {
           <div>
             <p>시뮬레이션 리플레이</p>
             <h1>{winnerName(run)}</h1>
+            {payload.run ? <p>개인 플레이 기록 · {run.trustedOutcome ? '결과 검증됨' : '브라우저 보고 · 경쟁 순위 제외'}
+              {run.engineVersion ? ' · 엔진 ' + run.engineVersion : ' · 엔진 버전 미기록'}
+              {run.rewardStatus === 'client_reported' ? ' · 지급 ' + run.lpAwarded + ' LP' : ''}</p> : null}
             <span>{formatDateTime(run?.playedAt)} · {String(run?.matchMode || '').toLowerCase() === 'solo' ? '솔로' : `스쿼드 · 팀당 ${formatNumber(run?.teamSize || 0)}명`}</span>
           </div>
           <div className="records-detail-actions">

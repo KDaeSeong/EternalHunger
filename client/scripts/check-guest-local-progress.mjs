@@ -85,7 +85,8 @@ assert.equal(capped[0].clientRunId, `capped-${LOCAL_SIMULATION_RUN_HISTORY_LIMIT
 
 const corruptStorage = new MemoryStorage({ [LOCAL_SIMULATION_RUN_HISTORY_KEY]: '{broken json' });
 assert.deepEqual(readLocalSimulationRunHistory(corruptStorage), []);
-assert.equal(saveLocalSimulationRunBackup(sampleRun('after-corruption'), corruptStorage).ok, true);
+assert.equal(saveLocalSimulationRunBackup(sampleRun('after-corruption'), corruptStorage).ok, false);
+assert.equal(corruptStorage.getItem(LOCAL_SIMULATION_RUN_HISTORY_KEY), '{broken json');
 
 class QuotaStorage extends MemoryStorage {
   setItem(key, value) {
@@ -100,10 +101,13 @@ const quotaStorage = new QuotaStorage({
   [LOCAL_SIMULATION_RUN_HISTORY_KEY]: JSON.stringify({ schemaVersion: 1, runs: quotaSeedRuns }),
 });
 const quotaSave = saveLocalSimulationRunBackup(sampleRun('quota-new'), quotaStorage);
-assert.equal(quotaSave.ok, true);
-assert.equal(quotaSave.trimmed, true);
-assert.equal(readLocalSimulationRunHistory(quotaStorage).length, 5);
-assert.equal(readLocalSimulationRunHistory(quotaStorage)[0].clientRunId, 'quota-new');
+assert.equal(quotaSave.ok, false);
+assert.equal(quotaSave.trimmed, false);
+assert.deepEqual(readLocalSimulationRunHistory(quotaStorage), quotaSeedRuns);
+assert.equal(saveLocalSimulationRunBackup(sampleRun('account-run'), storage, 'account-A').ok, true);
+assert.equal(readLocalSimulationRunHistory(storage, 'account-A')[0].clientRunId, 'account-run');
+assert.deepEqual(readLocalSimulationRunHistory(storage, 'account-B'), []);
+assert.deepEqual(readLocalSimulationRunHistory(storage, 'anon'), capped);
 
 const sources = Object.fromEntries(await Promise.all([
   ['finish', '../src/app/simulation/_lib/finishGameRuntime.js'],
@@ -131,8 +135,8 @@ console.log(JSON.stringify({
   guestRunSchema: normalized.schemaVersion,
   localHistoryLimit: LOCAL_SIMULATION_RUN_HISTORY_LIMIT,
   duplicateRunIdempotent: true,
-  corruptedStorageRecovered: true,
-  quotaFallbackCount: quotaSave.runs.length,
+  corruptedStoragePreserved: true,
+  quotaPreservedCount: quotaSave.runs.length,
   rosterAndSettingsWhitelisted: true,
   guestServerPostSkipped: true,
 }, null, 2));

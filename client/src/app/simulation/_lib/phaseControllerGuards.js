@@ -4,9 +4,9 @@ import { getActorTeamId } from './teamRuntime';
 export function getSimulationStartGate({ day = 0, settings = {}, survivors = [] } = {}) {
   const matchStartInfo = getMatchStartInfo(survivors, settings);
   const startBlocked = day === 0 && !matchStartInfo.ready;
-  const startBlockedText = matchStartInfo.matchMode === 'solo'
+  const startBlockedText = matchStartInfo.issue || (matchStartInfo.matchMode === 'solo'
     ? `⚠️ 솔로 인원 부족 (${matchStartInfo.participantCount}/2명)`
-    : `⚠️ 팀 부족 (${matchStartInfo.teamCount}/2팀 · ${matchStartInfo.participantCount}명)`;
+    : `⚠️ 팀 부족 (${matchStartInfo.teamCount}/2팀 · ${matchStartInfo.participantCount}명)`);
 
   return {
     matchStartInfo,
@@ -49,9 +49,9 @@ export async function runGuardedPhaseAdvance({
 
   const { matchStartInfo } = getSimulationStartGate({ day, settings, survivors });
   if (day === 0 && !matchStartInfo.ready) {
-    const needText = matchStartInfo.matchMode === 'solo'
+    const needText = matchStartInfo.issue || (matchStartInfo.matchMode === 'solo'
       ? '솔로는 생존자 2명 이상이 필요합니다.'
-      : '스쿼드는 서로 다른 팀 2개 이상이 필요합니다.';
+      : '스쿼드는 서로 다른 팀 2개 이상이 필요합니다.');
     addLog?.(`⚠️ 게임 시작 불가: ${needText} (현재 ${matchStartInfo.participantCount}명 / ${matchStartInfo.teamCount}팀)`, 'system');
     return;
   }

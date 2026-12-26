@@ -33,6 +33,7 @@ export function downloadTextFile(filename, text, mimeType) {
 
 export function buildLogExportSummary({
   lines,
+  input,
   settings,
   resultSummary,
   runEvents,
@@ -45,6 +46,9 @@ export function buildLogExportSummary({
   return {
     exportedAt: new Date().toISOString(),
     title: 'Eternal Hunger Battle Log',
+    engineVersion: input?.engineVersion || null,
+    runSeed: input?.runSeed || null,
+    lastEventKind: runEvents?.at(-1)?.kind || null,
     range: '1일차 낮부터 게임 종료까지',
     logCount: Array.isArray(lines) ? lines.length : 0,
     runEventCount: Array.isArray(runEvents) ? runEvents.length : 0,
@@ -84,6 +88,8 @@ export function buildLogExportSummary({
 export function buildMarkdownLogExport(lines, summary) {
   const metaLines = [
     `- 내보낸 시간: ${summary.exportedAt}`,
+    `- 엔진 버전: ${summary.engineVersion || '기록 없음'} · 시드: ${summary.runSeed || '기록 없음'}`,
+    `- 사건: ${summary.runEventCount}건 · 마지막 사건: ${summary.lastEventKind || '기록 없음'}`,
     `- 범위: ${summary.range}`,
     `- 매치: ${summary.match.mode} / 참가자 ${summary.match.participantsCount}명 / 팀 ${summary.match.teamCount}개`,
     summary.winner ? `- 우승 대표: ${summary.winner.name}${summary.winner.teamName ? ` (${summary.winner.teamName})` : ''}` : '- 우승 대표: 없음',

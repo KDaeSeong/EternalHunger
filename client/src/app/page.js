@@ -251,7 +251,7 @@ export default function Home() {
           <aside className="hm-side" aria-label="랭킹">
             <section className="ui-panel" aria-labelledby="hm-lp-title">
               <div className="ui-panel__head">
-                <h2 id="hm-lp-title">LP 랭킹</h2>
+                <h2 id="hm-lp-title">LP 랭킹 · 개인 기록</h2>
                 <Link href="/leaderboard">전체 순위</Link>
               </div>
               <RankingRows
@@ -265,7 +265,7 @@ export default function Home() {
 
             <section className="ui-panel" aria-labelledby="hm-char-title">
               <div className="ui-panel__head">
-                <h2 id="hm-char-title">캐릭터 랭킹</h2>
+                <h2 id="hm-char-title">캐릭터 랭킹 · 개인 기록</h2>
                 <Link href="/leaderboard?tab=characters">전체 순위</Link>
               </div>
               <RankingRows

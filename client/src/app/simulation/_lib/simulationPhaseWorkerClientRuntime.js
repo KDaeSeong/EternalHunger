@@ -51,6 +51,11 @@ export function createSimulationPhaseWorkerClient({
   scheduleTimeout = (callback, ms) => globalThis.setTimeout(callback, ms),
   cancelTimeout = (id) => globalThis.clearTimeout(id),
   startupTimeoutMs = 5000,
+  startupMark = (stage) => {
+    const name = 'eh.worker.' + stage;
+    globalThis.performance?.clearMarks?.(name);
+    globalThis.performance?.mark?.(name);
+  },
 } = {}) {
   let worker = null, ready = null, readyTimer = null, rejectReady = null;
   let resolveReady = null, phaseId = 0, active = null;
@@ -72,7 +77,12 @@ export function createSimulationPhaseWorkerClient({
     active.frame = null;
     publishSimulationFrame(frame, active.actions);
   }
+  let awaitingFirstFrame = false;
+  function mark(stage) {
+    try { startupMark(stage); } catch { /* Timing diagnostics must not interrupt a match. */ }
+  }
   function closeWorker() {
+    awaitingFirstFrame = false;
     if (readyTimer !== null) cancelTimeout(readyTimer);
     readyTimer = null;
     if (worker) {
@@ -119,6 +129,7 @@ export function createSimulationPhaseWorkerClient({
   function receive(target, message) {
     if (target !== worker || disposed) return;
     if (message?.kind === 'ready' && resolveReady) {
+      mark('ready');
       if (readyTimer !== null) cancelTimeout(readyTimer);
       readyTimer = null;
       const resolve = resolveReady;
@@ -132,6 +143,10 @@ export function createSimulationPhaseWorkerClient({
       if (message.seq !== active.seq + 1) throw new Error('Invalid phase message sequence.');
       active.seq = message.seq;
       if (message.kind === 'frame') {
+        if (awaitingFirstFrame) {
+          awaitingFirstFrame = false;
+          mark('first-frame');
+        }
         publishLater(message.frame);
       } else if (message.kind === 'action') {
         if (!ACTIONS.has(message.name) || !Array.isArray(message.args)) throw new Error('Invalid phase action.');
@@ -172,7 +187,10 @@ export function createSimulationPhaseWorkerClient({
   function startWorker() {
     if (ready) return ready;
     try {
+      mark('request');
       worker = createWorker();
+      mark('created');
+      awaitingFirstFrame = true;
       const target = worker;
       ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
       messageListener = (event) => receive(target, event.data);

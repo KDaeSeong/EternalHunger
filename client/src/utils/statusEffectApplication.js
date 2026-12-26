@@ -306,8 +306,8 @@ export function updateEffects(character, opts = {}) {
   const tickCount = elapsedSec;
   // Invulnerability protects only its remaining portion of a batched tick.
   // Untargetability does not remove or suspend an already attached DOT.
-  const tick = resolveTickProtections(character, activeEffects);
-  const damageImmuneSec = tick.active.reduce((max, effect) => {
+  const protections = resolveTickProtections(character, activeEffects);
+  const damageImmuneSec = protections.active.reduce((max, effect) => {
     if (!effect.tags.includes('damage_immune')) return max;
     return Math.max(max, effect.remainingDuration == null ? elapsedSec : Math.min(elapsedSec, effect.remainingDuration));
   }, 0);
@@ -323,7 +323,7 @@ export function updateEffects(character, opts = {}) {
       const activeSec = Number.isFinite(remainingBefore)
         ? Math.max(0, Math.min(elapsedSec, remainingBefore))
         : tickCount;
-      const suppressed = tick.suppressed(eff);
+      const suppressed = protections.suppressed(eff);
 
       if (!suppressed && !isDimensionRiftDefeated(character) && Number(character?.hp || 0) > 0 && activeSec > 0 && dotDamage > 0 && tags.has('dot')) {
         const damageSec = Math.max(0, activeSec - damageImmuneSec);

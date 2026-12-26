@@ -1,5 +1,6 @@
 import { runDay1HeroGearDirectorWithLogs } from './phaseRouteProgressRuntime';
 import { runSingleActorPhaseAction } from './phaseActorActionStepRuntime';
+import { getLumiaWalkEtaSec } from './lumiaMapGeometryRuntime.js';
 import { buildCraftGoal, chooseAiMoveTargets, computeLateGameUpgradeNeed, getActorPerkEffects, pickGoalLoadoutKeys } from './simulationEngine';
 import { buildTeamCoordinationSteps } from './teamTacticsRuntime';
 import { publishTeamRegroupDecision } from './teamRegroupRuntime';
@@ -134,6 +135,9 @@ export function* runPhaseActorActionPipelineSteps({
       day: nextDay, phase: nextPhase, isSoloMatch: state.isSoloMatch,
       spawnState: state.nextSpawn, ruleset, publicItems,
       mapObj: state.mapObj, kiosks: state.kiosks,
+      nowSec: now, actionIntervalSec: Number(state.actionIntervalSec),
+      travelTime: (from, to) => actions.isHyperloopTransit?.(from, to)
+        ? Number(state.hyperloopDelaySec ?? 3) : getLumiaWalkEtaSec(from, to),
       // Predict only the farmer's next safe edge. Its actual movement, stock
       // checks, random draw and action cost still run on the live action path.
       getOpeningStep: scheduled ? (actor) => {
@@ -219,7 +223,7 @@ export function* runPhaseActorActionPipelineSteps({
       // waiting: staggered 20-second clocks would otherwise never align.
       return hold('rotation_wait');
     }
-    if ((regroupDecision?.waitForOpening || regroupDecision?.waitForRecovery)
+    if ((regroupDecision?.waitForOpening || regroupDecision?.waitForRecovery || regroupDecision?.waitForRally)
       && canMoveByStatus(sourceActor) && getKnockbackDistance(sourceActor) < 1) {
       // Waiting for an escort departure is not a new hunt or paid travel.
       // Existing movement, cast and combat clocks were checked above.

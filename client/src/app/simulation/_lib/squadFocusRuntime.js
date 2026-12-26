@@ -136,17 +136,32 @@ export function pendingSkillFocus(attacker, scored, def, context) {
   return first?.targetId || '';
 }
 
+// 동시 발동은 순서를 단정할 수 없다. 더 일찍 도착하는 주 대상 피해만
+// 시간순으로 합산한다. 현재 체력 비례 기술에는 앞 타격 뒤의 예상 체력을 쓴다.
+export function earlierSkillDamage(actor, target, opts, impact) {
+  if (!opts.pendingDamage || !opts.squadControl?.pending?.length) return 0;
+  const pending = opts.squadControl.pending.filter(ally => {
+    const cast = ally._pendingCharacterCast;
+    return cast.targetId === idOf(target) && cast.releaseAtSec < impact && sharesLiveAttack(actor, ally, target);
+  }).sort((a, b) => a._pendingCharacterCast.releaseAtSec - b._pendingCharacterCast.releaseAtSec
+    || idOf(a).localeCompare(idOf(b)));
+  const hp = Number(target.hp), shield = getShieldValue(target);
+  let total = 0;
+  for (const ally of pending) {
+    const remaining = hp - Math.max(0, total - shield);
+    if (remaining <= 0) break;
+    total += opts.pendingDamage(ally, remaining === hp ? target : { ...target, hp: remaining }, ally._pendingCharacterCast);
+  }
+  return total;
+}
+
 // 먼저 발동하는 동료의 직접 공격이 이미 처치할 것으로 보이고 다른 확실한 마무리도 있을 때만 분담한다.
 // 대안이 없거나 동시 발동, 광역·제어 연계 손실, 명시된 우선순위가 있으면 원래 선택을 유지한다.
 export function shareFinishingBlows(actor, best, scored, def, opts, minDamage, minSplash) {
   if (!best.killable || scored.length < 2 || !opts.squadControl?.pending?.length || !opts.pendingDamage
     || def.type !== 'attack_skill' || def.targetPriority !== 'auto' || def.useCondition !== 'auto') return best;
   const impact = Math.round((opts.atSec + def.castDelaySec) * 1e6) / 1e6;
-  const covered = target => opts.squadControl.pending.some(ally => {
-    const cast = ally._pendingCharacterCast;
-    return cast.targetId === idOf(target) && cast.releaseAtSec < impact && sharesLiveAttack(actor, ally, target)
-      && opts.pendingDamage(ally, target, cast) >= Number(target.hp) + getShieldValue(target);
-  });
+  const covered = target => earlierSkillDamage(actor, target, opts, impact) >= Number(target.hp) + getShieldValue(target);
   if (!covered(best.target)) return best;
   const other = scored.find(row => row.killable && row.target !== best.target && row.expectedDamage >= minDamage
     && row.clusterCount >= Math.max(best.clusterCount, minSplash) && (!best.followUp || row.followUp)

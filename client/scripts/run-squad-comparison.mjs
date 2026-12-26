@@ -1,13 +1,19 @@
-// From client: node scripts/run-squad-comparison.mjs <old-client> <output-dir> [parallelism] [--extended|--formation] [--baseline-only]
+// From client: node scripts/run-squad-comparison.mjs <old-client> <output-dir> [parallelism] [--extended|--formation] [--baseline-only] [--base-catalog]
 // The baseline may be measured during development. Resume without --baseline-only after rebuilding the engine ID.
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 
-const [old, folder, workers = '2', ...options] = process.argv.slice(2);
-assert.ok(options.every(option => ['--extended', '--formation', '--baseline-only'].includes(option)));
+const [old, folder, workers = '2', ...flags] = process.argv.slice(2);
+// A prior candidate can supply the read-only baseline once the same engine
+// and every original input, seed and lineup have been checked.
+const saved = flags.filter(flag => flag.startsWith('--previous='));
+const options = flags.filter(flag => !saved.includes(flag));
+assert.ok(saved.length <= 1 && (!saved.length || saved[0].length > '--previous='.length));
+const previous = saved.length ? resolve(saved[0].slice('--previous='.length)) : null;
+assert.ok(options.every(option => ['--extended', '--formation', '--baseline-only', '--base-catalog'].includes(option)));
 const formation = options.includes('--formation');
 const extended = formation || options.includes('--extended');
 const baselineOnly = options.includes('--baseline-only');
@@ -34,6 +40,11 @@ for (const style of ['balanced', 'attack', 'growth', 'ambush', 'avoid']) {
   for (const version of ['base', 'next']) tasks.push([2, [style], version]);
 }
 const roots = { base: resolve(old), next: resolve(current) };
+const baseCatalog = resolve(roots.base, 'src/app/simulation/_generated/guestItemCatalog.generated.js');
+if (options.includes('--base-catalog')) {
+  assert.ok(existsSync(baseCatalog), 'Expected baseline item catalog');
+  console.log('Pinning original item inputs for both engines. Catalog changes require a separate production test.');
+}
 const engine = dir => readFileSync(resolve(dir, 'src/app/simulation/_generated/simulationEngineVersion.js'), 'utf8')
   .match(/'([a-f0-9]{64})'/)[1];
 const versions = { base: engine(roots.base) };
@@ -44,7 +55,12 @@ if (!baselineOnly) {
 }
 const scheduled = baselineOnly ? tasks.filter(task => task[2] === 'base') : tasks;
 mkdirSync(out, { recursive: true });
-const filename = (index, version) => resolve(out, (formation ? 'squad-formation-' : extended ? 'squad-cohesion-' : 'squad-play-') + scripts[index] + '-' + version + '.jsonl');
+const filename = (index, version) => {
+  const prefix = formation ? 'squad-formation-' : extended ? 'squad-cohesion-' : 'squad-play-';
+  const prior = previous && version === 'base';
+  return resolve(prior ? previous : out, prefix + scripts[index] + '-' + (prior ? 'next' : version) + '.jsonl');
+};
+assert.ok(!previous || previous !== out, 'The old directory must remain read-only.');
 const key = (index, args, version) => [index, version, ...args.slice(0, index === 1 ? 3 : 2)].join('/');
 const done = new Map();
 function remember(index, version, row) {
@@ -82,11 +98,13 @@ for (const index of sources.keys()) for (const version of Object.keys(versions))
   }
 }
 const remaining = scheduled.filter(task => !done.has(key(...task)));
+if (previous) assert.ok(!remaining.some(task => task[2] === 'base'), 'Incomplete read-only baseline');
 assert.equal(done.size + remaining.length, scheduled.length);
 function run(index, args, version) {
   return new Promise((accept, reject) => {
     const env = { ...process.env, NODE_NO_WARNINGS: '1' };
     delete env.EH_SQUAD_GUEST_SKILLS;
+    env.EH_SQUAD_CATALOG_URL = options.includes('--base-catalog') && version === 'next' ? pathToFileURL(baseCatalog).href : '';
     env.EH_SQUAD_EXTENDED = extended ? '1' : '0';
     env.EH_SQUAD_FORMATION = formation ? '1' : '0';
     env.EH_SQUAD_FORMATION_URL = new URL('./lib/squad-formation-metrics.mjs', import.meta.url).href;

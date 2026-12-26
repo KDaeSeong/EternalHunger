@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { cloneReplayData, prepareReplayPreview } from './simulationReplayRuntime';
 import { readGuestCharacterProfiles } from './guestCharacterProfileRuntime';
-import { INIT_API_TIMEOUT_MS, apiGet, apiGetCached, getToken, getUser, updateStoredUser } from '../../../utils/api';
+import { INIT_API_TIMEOUT_MS, apiGet, apiGetCached, captureAuthSession, getToken, getUser, isCurrentAuthSession, updateStoredUser } from '../../../utils/api';
 import { getMatchConfig, normalizeMatchMode } from './matchRosterRuntime';
 import { applyUserEconomyProgressToState } from './marketStateRuntime';
 import {
@@ -109,6 +109,8 @@ export function useSimulationInitialData({
     const token = getToken();
     const me = getUser();
     const guestMode = forceGuest || isGuestSimulationSession(token, me);
+    const owner = guestMode ? null : captureAuthSession();
+    const changedOwner = () => owner && !isCurrentAuthSession(owner);
     const guestProfiles = guestMode && !isolatedEvaluation
       ? readGuestCharacterProfiles()
       : { ok: true, profiles: [] };
@@ -149,6 +151,10 @@ export function useSimulationInitialData({
             : settleWithin(itemsLoadPromise, SIM_INIT_ITEMS_GRACE_MS),
         ]);
         const [charRes, settingRes, meRes, mapsRes, perksRes] = criticalResults;
+        if (changedOwner()) {
+          addLog('계정이 바뀌었거나 세션이 만료되었습니다. 새로고침 후 다시 시작하세요.', 'death');
+          return;
+        }
 
         const authRejected = !guestMode && [charRes, settingRes, meRes].some((result) => {
           const status = Number(result?.reason?.response?.status || result?.reason?.status || 0);
@@ -225,7 +231,7 @@ export function useSimulationInitialData({
             apiGet('/trades?mine=true', { timeoutMs: 20000 }),
           );
           void Promise.allSettled(deferredRequests).then(([kiosksRes, droneRes, openTrades, mineTrades]) => {
-            if (runLockedRef?.current) return;
+            if (runLockedRef?.current || changedOwner()) return;
             setKiosks(getSettledArray(kiosksRes));
             setDroneOffers(getSettledArray(droneRes));
             setTradeOffers(getSettledArray(openTrades));
@@ -375,7 +381,7 @@ export function useSimulationInitialData({
         const initialCredits = Number(meValue?.credits || 0);
         setCredits(initialCredits);
         if (!guestMode) {
-          updateStoredUser((currentUser) => ({ ...currentUser, credits: initialCredits }));
+          updateStoredUser((currentUser) => ({ ...currentUser, credits: initialCredits }), { session: owner });
         }
         setPublicItems(itemsList);
         setPublicPerks(perksList);
@@ -403,7 +409,7 @@ export function useSimulationInitialData({
           addLog('⏳ 아이템 데이터 로드가 늦어져 기본 배치로 먼저 준비했습니다. 도착하면 루트 파밍을 자동 보강합니다.', 'system');
           itemsLoadPromise
             .then((loadedItems) => {
-              applyLoadedItemsToRuntime(loadedItems, 'background');
+              if (!changedOwner()) applyLoadedItemsToRuntime(loadedItems, 'background');
             })
             .catch((itemsErr) => {
               console.warn('[simulation:initItems.background]', itemsErr);

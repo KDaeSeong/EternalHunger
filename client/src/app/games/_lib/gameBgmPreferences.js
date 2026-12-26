@@ -30,7 +30,8 @@ export function writeGameBgmEnabled(enabled, storage = globalThis?.localStorage)
 
 export function readGameBgmVolume(storage = globalThis?.localStorage) {
   try {
-    return normalizeGameBgmVolume(storage?.getItem(GAME_BGM_VOLUME_KEY));
+    const value = storage?.getItem(GAME_BGM_VOLUME_KEY);
+    return value == null || value === '' ? DEFAULT_GAME_BGM_VOLUME : normalizeGameBgmVolume(value);
   } catch {
     return DEFAULT_GAME_BGM_VOLUME;
   }

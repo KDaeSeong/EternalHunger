@@ -134,7 +134,9 @@ export async function checkObserverDirector(browser, origin, open) {
   assert.ok(total > 2, `Expected at least three match highlights, found ${total}`);
   await moments.selectOption({ index: total - 1 });
   assert.match(await page.locator('.observer-review ol strong').textContent(), /우승|전원 탈락/);
-  assert.equal(await page.locator('.observer-review-table tbody tr').count(), 8);
+  assert.equal(await page.getByRole('region', { name: '팀별 전투와 제작 비교' }).locator('tbody tr').count(), 8);
+  await page.locator('.observer-review details > summary').filter({ hasText: '개인별 기여' }).click();
+  assert.equal(await page.getByRole('region', { name: '개인별 전투와 제작 비교' }).locator('tbody tr').count(), 24);
   await page.getByText('주요 장면 돌아보기 · 팀 비교', { exact: true }).click();
   await replay.click();
   await start.waitFor();

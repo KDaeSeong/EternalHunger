@@ -1,5 +1,6 @@
 import './lib/register-simulation-modules.mjs';
 import assert from 'node:assert/strict';
+import { withSimulationRandom } from '../src/utils/simulationRandom.js';
 const { createEndgamePressure, advanceEndgamePressure, pickEndgameMove, getEndgameDurationSec } = await import('../src/app/simulation/_lib/suddenDeathRuntime.js');
 const { getMatchEndState } = await import('../src/app/simulation/_lib/matchEndRuntime.js');
 const { finalizeSimulationPhase } = await import('../src/app/simulation/_lib/phaseFinalizationRuntime.js');
@@ -21,6 +22,18 @@ const lineMap = { _id: 'line', zones: ['a', 'b', 'c', 'd', 'e'].map((zoneId) => 
   zoneConnections: [['a', 'b'], ['b', 'c'], ['c', 'd'], ['d', 'e']].map(([fromZoneId, toZoneId]) => ({ fromZoneId, toZoneId })) };
 const graph = buildBaseZoneGraph(lineMap, lineMap.zones);
 const ruleset = getRuleset('ER_S11');
+
+await check('단방향 지도에서도 보조 안전구역에서 최종 안전구역으로 진입할 수 있다', () => {
+  const mapObj = { zones: [{ zoneId: 'a' }, { zoneId: 'b' }],
+    zoneConnections: [{ fromZoneId: 'a', toZoneId: 'b', bidirectional: false }] };
+  let draws = 0;
+  const endgame = withSimulationRandom(() => { draws++; return 0; }, () => createEndgamePressure({ mapObj }));
+  assert.equal(draws, 1);
+  assert.equal(endgame.finalZoneId, 'b');
+  assert.deepEqual(endgame.initialSafeZoneIds, ['b', 'a']);
+  const route = pickEndgameMove(actor('lead'), endgame, new Set(), buildBaseZoneGraph(mapObj, mapObj.zones), 70);
+  assert.equal(route.nextStep, 'b');
+});
 
 await check('pressure announces exact two-to-one-to-zero boundaries without closing safe zones early', () => {
   const blocked = new Set(['a', 'b', 'c']);

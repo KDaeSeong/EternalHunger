@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AUTH_SYNC_EVENT, getToken, getUser } from '../../../utils/api';
+import { AUTH_SYNC_EVENT, captureAuthSession, getToken, getUser, isCurrentAuthSession } from '../../../utils/api';
 import {
   buildPerkRuntimeBundle,
   applyPerkBundleToActor,
@@ -148,6 +148,8 @@ export function useSimulationMarketState({
     [viewerPerks, publicPerks]
   );
 
+  const [owner] = useState(captureAuthSession);
+  const canApply = () => isCurrentAuthSession(owner) && !evaluationMode && !replayMode && !runLockedRef?.current;
   const marketStateActions = useMemo(() => createMarketStateRuntime({
     state: {
       itemMetaById,
@@ -178,6 +180,15 @@ export function useSimulationMarketState({
   useEffect(() => {
     if (evaluationMode || typeof window === 'undefined') return undefined;
     const syncViewerProgress = () => {
+      if (!isCurrentAuthSession(owner)) {
+        setViewerLp(0);
+        setViewerPerks([]);
+        setCredits(0);
+        setTradeOffers([]);
+        setMyTradeOffers([]);
+        setMarketMessage('계정이 바뀌었습니다. 다른 계정의 잔액과 거래는 표시하지 않습니다.');
+        return;
+      }
       const user = getUser();
       setViewerLp(Math.max(0, Number(user?.lp || 0)));
       setViewerPerks(Array.isArray(user?.perks) ? user.perks.map((value) => String(value || '')).filter(Boolean) : []);
@@ -185,8 +196,12 @@ export function useSimulationMarketState({
     };
     syncViewerProgress();
     window.addEventListener(AUTH_SYNC_EVENT, syncViewerProgress);
-    return () => window.removeEventListener(AUTH_SYNC_EVENT, syncViewerProgress);
-  }, [evaluationMode]);
+    window.addEventListener('storage', syncViewerProgress);
+    return () => {
+      window.removeEventListener(AUTH_SYNC_EVENT, syncViewerProgress);
+      window.removeEventListener('storage', syncViewerProgress);
+    };
+  }, [evaluationMode, owner]);
 
   useEffect(() => {
     if (evaluationMode) return undefined;
@@ -207,12 +222,13 @@ export function useSimulationMarketState({
   }, [activeViewerPerkBundle, setDead, setSurvivors, replayMode, evaluationMode, runLockedRef]);
 
   useEffect(() => {
-    if (evaluationMode || replayMode || runLockedRef?.current || !getToken()) return;
+    if (evaluationMode || replayMode || runLockedRef?.current || !getToken() || !isCurrentAuthSession(owner)) return;
     const report = typeof fireAndReportRef.current === 'function'
       ? fireAndReportRef.current
       : (_label, job) => job();
     if (marketTab === 'trade') {
       void report('marketTab.loadTrades', () => loadTradesIntoState({
+        canApply: () => !runLockedRef?.current && isCurrentAuthSession(owner),
         setMarketMessage,
         setMyTradeOffers,
         setTradeOffers,
@@ -220,7 +236,7 @@ export function useSimulationMarketState({
     }
     if (marketTab === 'craft' || marketTab === 'kiosk' || marketTab === 'drone' || marketTab === 'perk') {
       void report('marketTab.loadMarket', () => loadMarketIntoState({
-        canApply: () => !evaluationMode && !replayMode && !runLockedRef?.current,
+        canApply: () => !evaluationMode && !replayMode && !runLockedRef?.current && isCurrentAuthSession(owner),
         setDroneOffers,
         setKiosks,
         setMarketMessage,
@@ -228,7 +244,7 @@ export function useSimulationMarketState({
         setPublicPerks,
       }));
     }
-  }, [marketTab, replayMode, evaluationMode, runLockedRef]);
+  }, [marketTab, replayMode, evaluationMode, runLockedRef, owner]);
 
   return {
     activeViewerPerkBundle,
@@ -246,8 +262,8 @@ export function useSimulationMarketState({
     itemMetaById,
     itemNameById,
     kiosks,
-    loadMarket: marketStateActions.loadMarket,
-    loadTrades: marketStateActions.loadTrades,
+    loadMarket: () => marketStateActions.loadMarket(canApply),
+    loadTrades: () => marketStateActions.loadTrades(canApply),
     marketMessage,
     marketTab,
     myTradeOffers,
@@ -287,7 +303,7 @@ export function useSimulationMarketState({
     showDevDebugDetails,
     showDevEventLog,
     showMarketPanel,
-    syncMyState: marketStateActions.syncMyState,
+    syncMyState: () => marketStateActions.syncMyState(canApply),
     tradeDraft,
     tradeOffers,
     tradeWantItemOptions,

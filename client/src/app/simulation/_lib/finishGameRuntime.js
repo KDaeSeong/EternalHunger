@@ -13,6 +13,8 @@ import {
 } from './teamRuntime';
 import { mergeStoredUserProgress, saveLocalHallOfFameBackup } from './userProgress';
 import { readTacticalEffectReceipt } from './tacticalEffectEvidenceRuntime';
+import { isCurrentSimulationOwner } from './simulationRestart';
+import { simulationRecordPolicy } from '../../../../../shared/simulationRecordPolicy.cjs';
 
 function hashRunIdentity(value) {
   const input = String(value || '');
@@ -207,6 +209,13 @@ export async function finishSimulationGame(opts = {}) {
 
   const currentUser = getUser();
   const hasAuthenticatedUser = Boolean(currentUser?.username || currentUser?.id || currentUser?._id);
+  if (!isCurrentSimulationOwner(state.runInput)) {
+    addLog?.('경기 준비 후 계정이 바뀌었습니다. 다른 계정에 기록이나 보상을 적용하지 않습니다.', 'system');
+    setResultSummary?.((prev) => ({ ...prev, projectedRewardLP: 0, rewardStatus: 'owner_changed',
+      saveStatus: { hallOfFame: 'skipped', localRun: 'skipped', userStats: 'skipped' } }));
+    return;
+  }
+  const eligibility = simulationRecordPolicy({ winnerId, participantCount: participants.length, guestMode: !hasAuthenticatedUser });
   const resultSession = captureAuthSession();
   const resultUserSnapshot = captureStoredUserSnapshot();
   try {
@@ -270,14 +279,17 @@ export async function finishSimulationGame(opts = {}) {
     killCounts: finalKills,
     assistCounts: finalAssists,
     settings,
-  });
+  }, undefined, resultSession.scope);
   setResultSummary?.((prev) => ({
     ...(prev || {}),
-    rewardStatus: hasAuthenticatedUser ? prev?.rewardStatus : 'local_unverified',
+    eligibility,
+    projectedRewardLP: eligibility.reward ? projectedRewardLP : 0,
+    rewardStatus: !hasAuthenticatedUser ? 'local_unverified' : winner ? prev?.rewardStatus : 'no_winner',
     localRunId: localRunResult?.record?.clientRunId || '',
     saveStatus: {
       ...(prev?.saveStatus || {}),
       localRun: localRunResult.ok ? 'success' : 'error',
+      ...(!winner ? { userStats: 'skipped' } : {}),
       ...(!hasAuthenticatedUser
         ? {
             hallOfFame: winner ? (localRunResult.ok ? 'local' : 'error') : 'skipped',
@@ -298,6 +310,19 @@ export async function finishSimulationGame(opts = {}) {
   }
 
   actions.onResultReady?.();
+  let retryAccountSave = null;
+  function reportAccountFailure() {
+    if (actions.isCurrentRun && !actions.isCurrentRun()) return;
+    const current = isCurrentAuthSession(resultSession);
+    addLog?.(!current ? '계정이 바뀌었거나 세션이 만료되어 정산을 확인할 수 없습니다.'
+      : localRunResult.ok ? '⚠️ 서버 경기 기록 저장 실패 · 로컬 완주 기록은 유지됩니다.'
+        : '⚠️ 서버와 로컬 경기 기록 저장에 모두 실패했습니다.', 'death');
+    setResultSummary?.((prev) => ({
+      ...prev, rewardStatus: current ? 'save_failed' : 'owner_changed',
+      retryAccountSave: current ? retryAccountSave : null,
+      saveStatus: { ...(prev?.saveStatus || {}), hallOfFame: 'error', userStats: 'error' },
+    }));
+  }
   try {
     if (winner) {
       const aliveIds = new Set(finalAlive.map((actor) => getRuntimeActorKey(actor)).filter(Boolean));
@@ -324,6 +349,8 @@ export async function finishSimulationGame(opts = {}) {
       // 서버가 전적·LP를 한 번에 반영합니다. LP 금액은 서버 규칙으로만 계산되며
       // (기본 50 + 승자 예측 성공 100), 여기서 보내는 값은 예측 대상뿐입니다.
       const applyGameEndReceipt = (res) => {
+        if (!isCurrentAuthSession(resultSession)) { reportAccountFailure(); return; }
+        if (!res || (res.clientRunId && res.clientRunId !== clientRunId)) throw new Error('경기 영수증을 확인할 수 없습니다.');
         const lpApplied = Math.max(0, Number(res?.lpEarnedApplied || 0));
         const breakdown = res?.lpBreakdown || {};
         if (res?.user && typeof res.user === 'object') {
@@ -350,6 +377,10 @@ export async function finishSimulationGame(opts = {}) {
           rewardBaseLP: Number(breakdown.base || 0),
           rewardPredictionBonusLP: Number(breakdown.predictionBonus || 0),
           rewardStatus: res?.rewardStatus || 'client_reported',
+          retryAccountSave: null,
+          eligibility: res.eligibility || eligibility,
+          receiptDuplicate: Boolean(res.duplicate),
+          receiptId: res.gameLogId || '',
           userProgress: res?.user
             ? { lp: Number(res.user.lp || 0), credits: Number(res.user.credits || 0), statistics: res.user.statistics || {} }
             : prev?.userProgress || null,
@@ -460,9 +491,10 @@ export async function finishSimulationGame(opts = {}) {
           return out;
         })
         .filter(Boolean);
-      if (!isCurrentAuthSession(resultSession)) throw new Error('The account changed before saving this run.');
-      await apiPost('/game/end', {
+      const payload = {
         clientRunId,
+        expectedUserId: currentUser.id || currentUser._id,
+        engineVersion: state.runInput?.engineVersion || '',
         winnerId,
         winnerTeamId: winningTeam?.teamId || getActorTeamId(winner),
         matchMode: matchCfgForResult.matchMode,
@@ -474,22 +506,24 @@ export async function finishSimulationGame(opts = {}) {
         participants: compactParticipants,
         predictedWinnerId: lpRewardSummary.predictedWinnerId,
         devRunTainted: false,
-      }).then(applyGameEndReceipt);
+      };
+      let busy = false;
+      let applied = false;
+      retryAccountSave = async () => {
+        if (busy || applied || (actions.isCurrentRun && !actions.isCurrentRun())) return;
+        if (!isCurrentAuthSession(resultSession)) { reportAccountFailure(); return; }
+        busy = true;
+        try {
+          const receipt = await apiPost('/game/end', payload);
+          applyGameEndReceipt(receipt);
+          applied = true;
+        } catch {
+          reportAccountFailure();
+        } finally { busy = false; }
+      };
+      await retryAccountSave();
     }
-  } catch (error) {
-    console.error(error);
-    if (actions.isCurrentRun && !actions.isCurrentRun()) return;
-    addLog?.(
-      localRunResult.ok
-        ? '⚠️ 서버 경기 기록 저장 실패 · 로컬 완주 기록은 유지됩니다.'
-        : '⚠️ 서버와 로컬 경기 기록 저장에 모두 실패했습니다.',
-      'death'
-    );
-    setResultSummary?.((prev) => ({
-      ...(prev || {}),
-      saveStatus: { ...(prev?.saveStatus || {}), hallOfFame: 'error', userStats: 'error' },
-    }));
+  } catch {
+    reportAccountFailure();
   }
-
-
 }

@@ -63,8 +63,8 @@ export function chooseObserverPace({ rows, matchSec, endgame, contact, living, f
   if (latestCue(finalFights, matchSec, 3, clashOrChase)) return { speed: 1, reason: '최종 교전' };
   if (finalProximity === 'visible') return { speed: 1, reason: '최종 조우' };
   if (endgame?.stage === 'final' || endgame?.stage === 'closed') return { speed: 1, reason: '최종 구역' };
-  if (finalProximity === 'nearby') return { speed: 2, reason: '최종 대치' };
   if (endgame?.stage === 'approach') return { speed: 2, reason: '안전구역 축소' };
+  if (finalProximity === 'nearby' && !contact?.imminent) return { speed: 2, reason: '최종 대치', standoff: true };
 
   if (living.length) {
     if (last(3, clash)) return { speed: 2, reason: '팀 교전' };
@@ -88,7 +88,18 @@ export function chooseObserverPace({ rows, matchSec, endgame, contact, living, f
 
 // Measure the hold in playback time. Pausing cannot expire it, and a new
 // match, team or manual speed never inherits a pending speed change.
-export function stabilizeObserverPace(previous, requested, matchSec, teamId) {
+export function stabilizeObserverPace(previous, requested, matchSec, teamId, standoffKey) {
+  // Adjacent final teams can spend minutes out of sight. Hold the arrival
+  // briefly, then advance the quiet time. A true encounter overrides any hold.
+  if (standoffKey && requested === 2) {
+    const continued = previous?.standoffKey === standoffKey && previous.teamId === teamId
+      && previous.lastSec <= matchSec;
+    const start = continued ? previous.start : matchSec;
+    const speed = matchSec - start >= 8 ? 8 : 2;
+    return { speed, since: continued && previous.speed === speed ? previous.since : matchSec,
+      teamId, start, lastSec: matchSec, standoffKey };
+  }
+  if (previous?.standoffKey) previous = null;
   if (!requested) return null;
   const next = { speed: requested, since: matchSec, teamId };
   if (!previous || previous.teamId !== teamId || matchSec < (previous.pending ?? previous.since) || matchSec === 0) return next;

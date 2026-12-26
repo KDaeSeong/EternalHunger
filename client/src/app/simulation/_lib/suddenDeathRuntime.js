@@ -1,5 +1,5 @@
 import { simulationRandom } from '../../../utils/simulationRandom.js';
-import { buildBaseZoneGraph } from './mapGraphRuntime';
+import { buildBaseZoneGraph, buildHyperloopZoneGraph, getHyperloopZoneIds } from './mapGraphRuntime';
 import { bfsNextStepToAnyTarget } from './pathfindingRuntime';
 
 export const ENDGAME_START = Object.freeze({ day: 6, phase: 'night' });
@@ -17,10 +17,17 @@ export function createEndgamePressure({ previous, mapObj, forbiddenIds = new Set
   if (previous) return structuredClone(previous);
   const zoneIds = (mapObj?.zones || []).map((zone) => String(zone.zoneId));
   const safe = zoneIds.filter((id) => !forbiddenIds.has(id));
-  const graph = buildBaseZoneGraph(mapObj, mapObj?.zones || []);
-  const anchor = safe[Math.floor(simulationRandom() * safe.length)] || '';
-  const neighbor = (graph[anchor] || []).find((id) => safe.includes(id));
-  const initialSafeZoneIds = [anchor, neighbor || safe.find((id) => id !== anchor)].filter(Boolean);
+  const zones = mapObj?.zones || [];
+  const roads = buildBaseZoneGraph(mapObj, zones);
+  const graph = buildHyperloopZoneGraph(roads, zones, getHyperloopZoneIds(mapObj, zones));
+  // 남은 두 지역 중 보조 지역에서 최종 지역으로 들어가는 방향이 중요하다.
+  // 일반 양방향 지도에서는 기존 후보와 추첨 순서를 보존한다.
+  const incoming = new Map(safe.map(to => [to, safe.filter(from => from !== to && graph[from]?.includes(to))]));
+  const connected = safe.filter(to => incoming.get(to).length);
+  const candidates = connected.length ? connected : safe;
+  const anchor = candidates[Math.floor(simulationRandom() * candidates.length)] || '';
+  const neighbor = roads[anchor]?.find(id => incoming.get(anchor)?.includes(id)) || incoming.get(anchor)?.[0];
+  const initialSafeZoneIds = [anchor, neighbor].filter(Boolean);
   const totalSec = getEndgameDurationSec(ruleset);
   const singleAfter = Math.max(10, Math.min(totalSec - 10, Number(ruleset.suddenDeath?.singleZoneAfterSec ?? 90)));
   return { startedAtSec: nowSec, singleZoneAtSec: nowSec + singleAfter, allClosedAtSec: nowSec + totalSec,

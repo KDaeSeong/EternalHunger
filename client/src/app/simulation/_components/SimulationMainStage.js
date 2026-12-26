@@ -23,6 +23,7 @@ import SimulationLogPanel from './SimulationLogPanel';
 import SimulationMatchStatusPanel from './SimulationMatchStatusPanel';
 import SimulationMinimapPanel from './SimulationMinimapPanel';
 import SimulationPregameRosterSetup from './SimulationPregameRosterSetup';
+import SimulationPregameBrief from './SimulationPregameBrief';
 import SimulationSponsorPerkSetup from './SimulationSponsorPerkSetup';
 import SimulationPregameMapRulesSetup from './SimulationPregameMapRulesSetup';
 import SimulationWorldSpawnToolbar from './SimulationWorldSpawnToolbar';
@@ -32,8 +33,11 @@ function getObserverActorId(actor) {
 }
 
 export default function SimulationMainStage({
+  runSeed,
   seedControl,
   observerPerformancePanel,
+  observedTeamId,
+  setObservedTeamId,
   replayMode,
   draftMode,
   evaluationMode,
@@ -120,7 +124,6 @@ export default function SimulationMainStage({
   zoneEdges,
   zonePos,
 }) {
-  const [observedTeamId, setObservedTeamId] = useState('');
   const [adaptive, setAdaptive] = useState(true);
   const paceHistory = useRef(null);
   const [observerTab, setObserverTab] = useState('team');
@@ -185,13 +188,15 @@ export default function SimulationMainStage({
     rows: cues, matchSec, endgame: spawnState?.endgame, living, contact, finalFights, finalProximity,
   }) : null;
   const requested = target?.speed;
+  const standoffKey = target?.standoff ? finalistKey : null;
   const watchedId = roster.team?.id;
   useEffect(() => {
-    const current = stabilizeObserverPace(paceHistory.current, requested, matchSec, watchedId);
+    const current = stabilizeObserverPace(paceHistory.current, requested, matchSec, watchedId, standoffKey);
     paceHistory.current = current;
     if (current && current.speed !== autoSpeed) updateAutoSpeed?.(current.speed);
-  }, [requested, matchSec, watchedId, autoSpeed, updateAutoSpeed]);
-  const pace = target && (autoSpeed === requested ? target : { speed: autoSpeed, reason: '배속 유지' });
+  }, [requested, matchSec, watchedId, autoSpeed, updateAutoSpeed, standoffKey]);
+  const pace = target && (autoSpeed === requested ? target
+    : { speed: autoSpeed, reason: standoffKey && autoSpeed === 8 ? '최종 대치 · 시야 밖' : '배속 유지' });
   const changeSpeed = (value) => {
     paceHistory.current = null;
     setAdaptive(value === 'auto');
@@ -298,7 +303,8 @@ export default function SimulationMainStage({
             {observerTab === 'team'
               ? <>
                 <SimulationPhaseHighlights model={observerModel} events={runEvents} survivors={survivors} dead={dead}
-                  day={day} phase={phase} matchSec={matchSec} zoneName={getZoneName} battle={battle} />
+                  day={day} phase={phase} matchSec={matchSec} zoneName={getZoneName} battle={battle}
+                  timeline={timeline} roster={roster} />
                 <SimulationTeamObserverPanel model={observerModel} isGameOver={isGameOver} />
               </>
               : null}
@@ -352,6 +358,8 @@ export default function SimulationMainStage({
   const pregameSettings = <>
       {seedControl}
       {!replayMode && (!evaluationMode || draftMode) ? <SimulationPregameRosterSetup
+        activeMap={activeMap}
+        transient={Boolean(draftMode || evaluationMode)}
         applyCustomParticipantRoster={applyCustomParticipantRoster}
         saveLocalCharacter={saveLocalCharacter}
         applyParticipantPresetToCurrent={applyParticipantPresetToCurrent}
@@ -365,7 +373,7 @@ export default function SimulationMainStage({
         survivors={survivors}
       /> : null}
 
-      {!replayMode && (!evaluationMode || draftMode) && day === 0 && matchSec === 0 ? <SimulationSponsorPerkSetup
+      {!replayMode && !evaluationMode && day === 0 && matchSec === 0 ? <SimulationSponsorPerkSetup
         gameplayPerks={gameplayPerks}
         withoutPerks={sponsorPerksWithoutPerks}
         onWithoutPerksChange={setSponsorPerksWithoutPerks}
@@ -396,6 +404,16 @@ export default function SimulationMainStage({
   return (
     <>
       <SimulationControlPanel
+        pregameBrief={!loading && !isGameOver && day === 0 && matchSec === 0 ? <SimulationPregameBrief
+          activeMap={activeMap} settings={settings} runSeed={runSeed} publicItems={publicItems}
+          matchMode={normalizeMatchMode(settings?.matchMode)} participantSelectionMode={participantSelectionMode}
+          survivors={survivors} teams={selection.teams} observedTeamId={selection.team?.id}
+          onTeamChange={setObservedTeamId} winnerPredictionId={winnerPredictionId}
+          sponsorTeamId={sponsorTeamId} withoutPerks={sponsorPerksWithoutPerks} gameplayPerks={gameplayPerks}
+          characterSkillsEnabled={characterSkillsEnabled} guestMode={guestMode} devRunTainted={devRunTainted}
+          evaluationMode={evaluationMode} draftMode={draftMode} replayMode={replayMode}
+          startBlocked={startBlocked} startBlockedText={startBlockedText}
+        /> : null}
         mapPreparation={mapPreparation}
         settingsContent={pregameSettings}
         observerPerformancePanel={observerPerformancePanel}

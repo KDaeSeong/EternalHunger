@@ -9,6 +9,8 @@ import { validateCustomRosterDraft } from '../_lib/customRosterRuntime';
 import { getCharacterSkillDef } from '../_lib/characterSkillDefinitionRuntime';
 import { getGuestEquipmentGoalErrors } from '../_lib/guestEquipmentGoalRuntime';
 import { SQUAD_STRATEGIES, squadStrategy } from '../_lib/squadStrategyRuntime.js';
+import { buildPregameIndex, describeTeamPlan, STRATEGY_NOTES } from '../_lib/pregameBriefRuntime.js';
+import { TeamPlan } from './SimulationPregameBrief';
 
 const SimulationLocalCharacterEditor = dynamic(() => import('./SimulationLocalCharacterEditor'), {
   loading: () => <div className="simulation-roster-modal-backdrop" role="status">캐릭터 편집기를 불러오는 중…</div>,
@@ -56,6 +58,8 @@ function initialRosterState(survivors, squadMode) {
 }
 
 function RosterSetupModal({
+  activeMap,
+  transient,
   applyCustomParticipantRoster,
   saveLocalCharacter,
   candidateSurvivors,
@@ -75,12 +79,24 @@ function RosterSetupModal({
     [actorTeamNo(actor, index), squadStrategy(actor)])));
   const [validationMessage, setValidationMessage] = useState('');
   const [editingId, setEditingId] = useState(initialEditingId);
+  const planIndex = useMemo(() => buildPregameIndex(activeMap, publicItems), [activeMap, publicItems]);
 
   const candidateById = useMemo(() => new Map(
     (Array.isArray(candidateSurvivors) ? candidateSurvivors : [])
       .map((actor) => [actorId(actor), actor])
       .filter(([id]) => id),
   ), [candidateSurvivors]);
+  const candidateLabels = useMemo(() => {
+    const counts = new Map();
+    for (const actor of candidateById.values()) {
+      const name = actorName(actor);
+      counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    return new Map([...candidateById].map(([id, actor], i) => {
+      const name = actorName(actor);
+      return [id, counts.get(name) > 1 ? `${name} (${i + 1}번)` : name];
+    }));
+  }, [candidateById]);
 
   useEffect(() => {
     const onKeyDown = (event) => {
@@ -130,6 +146,8 @@ function RosterSetupModal({
   }
 
   function loadCurrentRoster() {
+    setStrategies(Object.fromEntries((survivors || []).map((actor, index) =>
+      [actorTeamNo(actor, index), squadStrategy(actor)])));
     const ids = (Array.isArray(survivors) ? survivors : [])
       .map((actor) => actorId(actor))
       .filter(Boolean)
@@ -209,7 +227,7 @@ function RosterSetupModal({
   }
 
   const editingActor = candidateById.get(editingId);
-  if (editingActor) return <SimulationLocalCharacterEditor key={editingId} actor={editingActor} items={publicItems} onSave={saveLocalCharacter}
+  if (editingActor) return <SimulationLocalCharacterEditor key={editingId} actor={editingActor} items={publicItems} onSave={saveLocalCharacter} transient={transient}
     onClose={(notice) => { setEditingId(''); if (notice) setValidationMessage(notice); }} />;
 
   return (
@@ -281,14 +299,14 @@ function RosterSetupModal({
                   >
                     <Image src={actor.previewImage || '/Images/default_image.svg'} alt="" width={42} height={42} unoptimized />
                     <span>
-                      <strong>{actorName(actor)}</strong>
+                      <strong>{candidateLabels.get(id)}</strong>
                       <small>{actor.weaponType || '무기 미설정'}</small>
                       <small>{['q', 'w', 'e', 'r', 'passive'].filter((slot) => getCharacterSkillDef(actor, slot)).map((slot) => slot === 'passive' ? '패시브' : slot.toUpperCase()).join(' · ') || '캐릭터 스킬 없음'}</small>
                     </span>
                     {selected ? <b>{squadMode ? `${teamAssignments[id] || '-'}팀` : '선택'}</b> : null}
                   </button>
                   {actor.guestDefault && saveLocalCharacter ? <button type="button" className="simulation-roster-edit-character"
-                    aria-label={`${actorName(actor)} 이름·스킬·장비 목표 편집`} onClick={() => setEditingId(id)}>이름·스킬·장비 목표 편집</button> : null}
+                    aria-label={`${candidateLabels.get(id)} 이름·스킬·장비 목표 편집`} onClick={() => setEditingId(id)}>이름·스킬·장비 목표 편집</button> : null}
                   </article>
                 );
               })}
@@ -301,10 +319,12 @@ function RosterSetupModal({
                 <strong>스쿼드 배정</strong>
                 <span>팀당 3명</span>
               </div>
-              <p>이번 경기의 팀별 전술입니다. 공세는 유리한 교전, 장비 성장은 재료 수급, 매복은 현 위치의 목표 방어, 생존은 안전한 경로와 빠른 후퇴를 우선합니다.</p>
+              <p>전술은 선택 순서에 영향을 줍니다. 능력치와 자원은 그대로입니다. 팀 계획을 펼치면 출발지와 재료가 보입니다.</p>
               <div className="simulation-roster-team-grid">
                 {teamMembers.map((members, index) => {
                   const teamNo = index + 1;
+                  const strategy = strategies[teamNo] || 'balanced';
+                  const plan = describeTeamPlan(members, planIndex);
                   return (
                     <article className={`simulation-roster-team${members.length === 3 ? ' is-complete' : ''}`} key={teamNo}>
                       <header><strong>{teamNo}팀</strong><span>{members.length}/3</span></header>
@@ -314,14 +334,15 @@ function RosterSetupModal({
                           {Object.entries(SQUAD_STRATEGIES).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
                         </select>
                       </label>
+                      <p className="eh-strategy-note">{STRATEGY_NOTES[strategy]}</p>
                       <div>
                         {members.map((actor) => {
                           const id = actorId(actor);
                           return (
                             <label key={id}>
                               <Image src={actor.previewImage || '/Images/default_image.svg'} alt="" width={30} height={30} unoptimized />
-                              <span>{actorName(actor)}</span>
-                              <select value={teamNo} onChange={(event) => changeTeam(id, event.target.value)} aria-label={`${actorName(actor)} 팀`}>
+                              <span title={candidateLabels.get(id)}>{candidateLabels.get(id)}</span>
+                              <select value={teamNo} onChange={(event) => changeTeam(id, event.target.value)} aria-label={`${candidateLabels.get(id)} 팀`}>
                                 {Array.from({ length: 8 }, (_, teamIndex) => (
                                   <option value={teamIndex + 1} key={teamIndex + 1}>{teamIndex + 1}팀</option>
                                 ))}
@@ -333,6 +354,10 @@ function RosterSetupModal({
                           <span className="simulation-roster-empty-slot" key={slot}>빈 자리</span>
                         ))}
                       </div>
+                      {members.length > 0 && <details className="eh-plan-toggle">
+                        <summary>팀 계획 · 재료 중복 {plan.overlap.length}종{plan.rally && ` · ${plan.rally.zone} 합류 후보`}</summary>
+                        <TeamPlan members={members} index={planIndex} strategy={strategy} />
+                      </details>}
                     </article>
                   );
                 })}
@@ -359,6 +384,8 @@ function RosterSetupModal({
 }
 
 export default function SimulationPregameRosterSetup({
+  activeMap,
+  transient,
   applyCustomParticipantRoster,
   saveLocalCharacter,
   applyParticipantPresetToCurrent,
@@ -390,7 +417,7 @@ export default function SimulationPregameRosterSetup({
           <GameActionIcon action="assign" label="참가자 편성" />
           <span><small>참가자 편성</small><strong>{modeLabel(mode)}</strong></span>
           <span><small>인원</small><strong>{currentSurvivors.length}/24명</strong></span>
-          <span><small>경기 구성</small><strong>{squadMode ? '8팀 · 3명' : '24인 솔로'}</strong></span>
+          <span><small>경기 구성</small><strong>{squadMode ? `${Math.floor(currentSurvivors.length / 3)}팀 · 3명` : `${currentSurvivors.length}인 솔로`}</strong></span>
         </div>
         <div className="simulation-pregame-roster__actions">
           <button
@@ -435,6 +462,8 @@ export default function SimulationPregameRosterSetup({
 
       {open ? (
         <RosterSetupModal
+          activeMap={activeMap}
+          transient={transient}
           applyCustomParticipantRoster={applyCustomParticipantRoster}
           saveLocalCharacter={saveLocalCharacter}
           candidateSurvivors={candidateSurvivors}

@@ -90,6 +90,7 @@ export function useSimulationPhaseController({
         runEvents: fullRunEventsRef?.current || runEvents,
         runSeed,
         settings: refs.runInputRef?.current?.settings || settings,
+        runInput: originatingInput,
         replayMode: state.replayMode,
         evaluationMode: state.evaluationMode,
         winnerPredictionId,

@@ -156,11 +156,11 @@ export function prepareReplayPreview(input) {
 
 export function prepareSimulationRunInput(input) {
   const owned = prepareReplayPreview(input);
-  const map = owned.activeMap;
+  const activeMap = owned.activeMap;
   registerPreparedRecipes(owned.publicItems);
-  const zones = applyRegionDataToZones(map.zones);
-  const baseGraph = buildBaseZoneGraph(map, zones);
-  const loops = getHyperloopZoneIds(map, zones);
+  const zones = applyRegionDataToZones(activeMap.zones);
+  const baseGraph = buildBaseZoneGraph(activeMap, zones);
+  const loops = getHyperloopZoneIds(activeMap, zones);
   const cache = {};
   const state = { ...owned, zones,
     zoneGraph: buildHyperloopZoneGraph(baseGraph, zones, loops),
@@ -235,7 +235,7 @@ function compareJournalBatch(left, right, start, first) {
   return first;
 }
 
-function firstJournalDifference(left = [], right = []) {
+export function firstJournalDifference(left = [], right = []) {
   let first = -1;
   for (let start = 0; start < Math.max(left.length, right.length); start += JOURNAL_BATCH_SIZE) {
     first = compareJournalBatch(left, right, start, first);

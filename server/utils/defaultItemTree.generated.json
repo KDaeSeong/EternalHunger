@@ -1441,7 +1441,7 @@
         "qty": 1
       },
       {
-        "key": "namu:material:얼음",
+        "key": "namu:material:오일",
         "qty": 1
       }
     ]
@@ -1811,11 +1811,11 @@
     "description": "나무로 만든 활. 목궁과 궁목은 완전히 다른 것이나 표기할 때 조심하지 않으면 싸움이 날 수 있다.",
     "recipeKeys": [
       {
-        "key": "namu:활:목궁",
+        "key": "namu:활:양궁",
         "qty": 1
       },
       {
-        "key": "namu:material:못",
+        "key": "namu:material:피아노선",
         "qty": 1
       }
     ]
@@ -2255,7 +2255,17 @@
     ],
     "source": "namu",
     "lockedByAdmin": true,
-    "description": "각진 얼음을 동그랗게 깎아 만들어낸 얼음 구슬."
+    "description": "각진 얼음을 동그랗게 깎아 만들어낸 얼음 구슬.",
+    "recipeKeys": [
+      {
+        "key": "namu:아르카나:유리구슬",
+        "qty": 1
+      },
+      {
+        "key": "namu:material:얼음",
+        "qty": 1
+      }
+    ]
   },
   {
     "key": "namu:채찍:오랏줄",
@@ -3533,7 +3543,7 @@
         "qty": 1
       },
       {
-        "key": "namu:material:원석",
+        "key": "namu:material:고철",
         "qty": 1
       }
     ]
@@ -3672,7 +3682,17 @@
     ],
     "source": "namu",
     "lockedByAdmin": true,
-    "description": "존재 자체로 칭송받는 검. 영웅이 사용하였거나 귀한 재료로 만들어진 경우가 많다."
+    "description": "존재 자체로 칭송받는 검. 영웅이 사용하였거나 귀한 재료로 만들어진 경우가 많다.",
+    "recipeKeys": [
+      {
+        "key": "namu:양손검:장검",
+        "qty": 1
+      },
+      {
+        "key": "namu:material:원석",
+        "qty": 1
+      }
+    ]
   },
   {
     "key": "namu:투척:볼 라이트닝",
@@ -4617,7 +4637,17 @@
     ],
     "source": "namu",
     "lockedByAdmin": true,
-    "description": "목재와 동물의 힘줄 등 서로 다른 몆 가지 재질을 합성하여 만든 활."
+    "description": "목재와 동물의 힘줄 등 서로 다른 몆 가지 재질을 합성하여 만든 활.",
+    "recipeKeys": [
+      {
+        "key": "namu:활:목궁",
+        "qty": 1
+      },
+      {
+        "key": "namu:material:못",
+        "qty": 1
+      }
+    ]
   },
   {
     "key": "namu:암기:플럼바타",

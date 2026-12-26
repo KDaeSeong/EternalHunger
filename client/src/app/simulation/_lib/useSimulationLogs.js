@@ -195,6 +195,7 @@ export function useSimulationLogs({
       refs: { fullLogsRef, runInputRef },
       state: {
         ...exportState,
+        day, phase, matchSec,
         runEvents: fullRunEventsRef.current,
       },
     });

@@ -26,6 +26,7 @@ function getInitialParticipantSelectionMode() {
 }
 
 export function useSimulationParticipantPresets({
+  transient = false,
   activeMap,
   candidateSurvivors,
   day,
@@ -55,6 +56,7 @@ export function useSimulationParticipantPresets({
   const saveSelectedParticipantPresetId = (presetId) => {
     const nextId = String(presetId || RANDOM_PARTICIPANT_PRESET_ID);
     setSelectedParticipantPresetId(nextId);
+    if (transient) return;
     try {
       window.localStorage.setItem(PARTICIPANT_PRESET_SELECTED_KEY, nextId);
     } catch {}
@@ -63,6 +65,7 @@ export function useSimulationParticipantPresets({
   function getParticipantPresetActions() {
     return createParticipantPresetActionRuntime({
       state: {
+        transient,
         candidateSurvivors,
         day,
         isAdvancing,
@@ -102,7 +105,7 @@ export function useSimulationParticipantPresets({
 
   return {
     saveLocalCharacter: (actorId, draft) => saveGuestCharacterBeforeMatch({ actorId, draft,
-      state: { activeMap, candidateSurvivors, day, matchSec, publicItems, survivors, isAdvancing, isGameOver, isRunLocked, replayMode }, actions }),
+      state: { activeMap, candidateSurvivors, day, matchSec, publicItems, survivors, isAdvancing, isGameOver, isRunLocked, replayMode, transient }, actions }),
     applyCustomParticipantRoster,
     applyParticipantPresetToCurrent,
     deleteSelectedParticipantPreset,

@@ -120,42 +120,51 @@ function normalizeLocalSimulationRunHistory(value) {
   return Array.from(byRunId.values()).slice(0, LOCAL_SIMULATION_RUN_HISTORY_LIMIT);
 }
 
-export function readLocalSimulationRunHistory(storage) {
+function historyKey(scope) {
+  return scope && scope !== 'anon' ? LOCAL_SIMULATION_RUN_HISTORY_KEY + ':' + scope : LOCAL_SIMULATION_RUN_HISTORY_KEY;
+}
+
+export function readLocalSimulationRunHistory(storage, scope) {
   const target = getLocalStorage(storage);
   if (!target) return [];
   try {
-    const raw = target.getItem(LOCAL_SIMULATION_RUN_HISTORY_KEY);
+    const raw = target.getItem(historyKey(scope));
     return normalizeLocalSimulationRunHistory(raw ? JSON.parse(raw) : []);
   } catch {
     return [];
   }
 }
 
-function writeLocalSimulationRunHistory(target, runs) {
-  target.setItem(LOCAL_SIMULATION_RUN_HISTORY_KEY, JSON.stringify({
+function writeLocalSimulationRunHistory(target, runs, scope) {
+  target.setItem(historyKey(scope), JSON.stringify({
     schemaVersion: LOCAL_SIMULATION_RUN_SCHEMA_VERSION,
     runs,
   }));
 }
 
-export function saveLocalSimulationRunBackup(value, storage) {
+export function saveLocalSimulationRunBackup(value, storage, scope) {
   const target = getLocalStorage(storage);
   const record = normalizeLocalSimulationRun({ ...value, finishedAt: value?.finishedAt || Date.now() });
   if (!target || !record) return { ok: false, record: null, runs: [] };
 
-  const previous = readLocalSimulationRunHistory(target);
+  let previous;
+  try {
+    const raw = target.getItem(historyKey(scope));
+    const source = raw === null ? [] : JSON.parse(raw);
+    const rows = Array.isArray(source) ? source : source?.runs;
+    if (!Array.isArray(rows) || (source?.schemaVersion && source.schemaVersion !== LOCAL_SIMULATION_RUN_SCHEMA_VERSION)
+        || rows.some((row) => !normalizeLocalSimulationRun(row))) throw new Error('완주 요약 형식 오류');
+    previous = normalizeLocalSimulationRunHistory(rows);
+  } catch {
+    return { ok: false, record: null, runs: [], trimmed: false, reason: 'unreadable' };
+  }
   const runs = [record, ...previous.filter((row) => row.clientRunId !== record.clientRunId)]
     .slice(0, LOCAL_SIMULATION_RUN_HISTORY_LIMIT);
   try {
-    writeLocalSimulationRunHistory(target, runs);
+    writeLocalSimulationRunHistory(target, runs, scope);
     return { ok: true, record, runs, trimmed: false };
   } catch {
-    const compactRuns = runs.slice(0, 5);
-    try {
-      writeLocalSimulationRunHistory(target, compactRuns);
-      return { ok: true, record, runs: compactRuns, trimmed: true };
-    } catch {
-      return { ok: false, record, runs: previous, trimmed: false };
-    }
+    // 갱신에 실패하면 이전 정상 기록을 줄여서 다시 쓰지 않는다.
+    return { ok: false, record, runs: previous, trimmed: false, reason: 'write_failed' };
   }
 }

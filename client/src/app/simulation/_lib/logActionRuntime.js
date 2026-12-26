@@ -5,6 +5,7 @@ import {
   buildLogExportSummary,
   buildMarkdownLogExport,
 } from './logExportRuntime';
+import { buildSimulationDiagnostic, safeLogValue } from './simulationDiagnostic';
 
 function nowMs() {
   return Date.now();
@@ -68,6 +69,14 @@ export function exportSimulationBattleLog({
   refs = {},
   state = {},
 } = {}) {
+  if (format === 'diagnostic') {
+    const diagnostic = buildSimulationDiagnostic({
+      input: refs.runInputRef?.current, state, agent: globalThis.navigator?.userAgent || '',
+    });
+    const filename = 'eternal-hunger-diagnostic-' + diagnostic.exportedAt.replace(/[:.]/g, '-') + '.json';
+    const ok = downloadTextFile(filename, JSON.stringify(diagnostic, null, 2), 'application/json;charset=utf-8');
+    return { status: ok ? 'saved' : 'failed', ok, format, filename };
+  }
   const fmt = String(format || 'md').toLowerCase() === 'json' ? 'json' : 'md';
   const lines = getExportLogLines(refs.fullLogsRef?.current);
   if (!lines.length) {
@@ -84,6 +93,7 @@ export function exportSimulationBattleLog({
   } = state;
   const summary = buildLogExportSummary({
     lines,
+    input: refs.runInputRef?.current,
     settings,
     resultSummary,
     runEvents,
@@ -101,8 +111,8 @@ export function exportSimulationBattleLog({
         summary,
         logs: lines.map((logText, index) => ({ index: index + 1, text: logText })),
         runEvents: Array.isArray(runEvents) ? runEvents : [],
-      }, null, 2)
-    : buildMarkdownLogExport(lines, summary);
+      }, safeLogValue, 2)
+    : safeLogValue('', buildMarkdownLogExport(lines, summary));
   const ok = downloadTextFile(
     filename,
     payload,

@@ -2,6 +2,8 @@
 
 import Image from 'next/image';
 import SimulationReview from './SimulationReview';
+import SimulationRecordPanel from './SimulationRecordPanel';
+import SimulationWatchedOutcome from './SimulationWatchedOutcome';
 import { useAuthUser } from '../../../utils/client-auth';
 import { resolveCosmeticPerks } from '../../../utils/cosmeticPerks';
 import '../../../styles/PerkCosmetics.css';
@@ -204,6 +206,8 @@ export default function SimulationResultModal({
           {canVariantCurrent ? <button type="button" onClick={onVariantCurrent}>편성·전략 바꿔 새 경기</button> : null}
         </section> : null}
 
+        {review && <SimulationWatchedOutcome {...review} />}
+
         {evaluationMode ? <section className="sim-evaluation-result-callout" aria-label="5분 평가 다음 단계">
           <strong>경기 관찰이 끝났습니다.</strong>
           <p>추측으로 채우지 말고, 실제로 이해하거나 느낀 항목만 기록하세요. 미관측 항목은 비워 둘 수 있습니다.</p>
@@ -304,6 +308,7 @@ export default function SimulationResultModal({
           </ul>
         </section>
 
+        <SimulationRecordPanel resultSummary={resultSummary} onExportBattleLog={onExportBattleLog} />
         {typeof onExportBattleLog === 'function' ? (
           <div className="result-export-actions">
             <button type="button" data-game-sfx="archive" onClick={() => onExportBattleLog('md')}>

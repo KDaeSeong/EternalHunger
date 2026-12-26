@@ -60,6 +60,8 @@ export default function CharactersPage() {
 
   const {
     activeSkillSlot,
+    applySetup,
+    editLoadout,
     closeConfigModal,
     compileEditSkillDescription,
     configChar,
@@ -163,7 +165,7 @@ export default function CharactersPage() {
 
   const applyErPresetToCharacter = (targetId) => {
     const current = characters.find((char) => String(characterId(char)) === String(targetId));
-    const preset = getErSubjectPreset(current);
+    const preset = getErSubjectPreset(current, { byName: true });
     if (!preset) {
       alert('이름과 일치하는 ER 실험체 프리셋을 찾지 못했습니다.');
       return;
@@ -312,6 +314,8 @@ export default function CharactersPage() {
       />
 
       <CharacterSkillConfigModal
+        editLoadout={editLoadout}
+        onApplySetup={applySetup}
         character={configChar}
         editCharacterSkillCode={editCharacterSkillCode}
         editCharacterSkillLevels={editCharacterSkillLevels}

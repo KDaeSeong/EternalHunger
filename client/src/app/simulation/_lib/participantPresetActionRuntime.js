@@ -4,12 +4,14 @@ import {
   RANDOM_PARTICIPANT_PRESET_ID,
   normalizeParticipantPresetIds,
   normalizeParticipantPresetList,
+  participantStrategies,
   writeLocalParticipantPresets,
 } from './participantPresetRuntime';
 import {
   applyMatchTeams,
   buildCustomParticipantsForRun,
   getMatchConfig,
+  getParticipantPreset,
   pickParticipantsForRun,
 } from './matchRosterRuntime';
 import { getRuntimeActorKey } from './runtimeParticipantRuntime';
@@ -29,6 +31,7 @@ export function createParticipantPresetActionRuntime(context = {}) {
     selectedParticipantPresetId,
     settings,
     survivors,
+    transient,
   } = state;
 
   const {
@@ -74,7 +77,7 @@ export function createParticipantPresetActionRuntime(context = {}) {
       ? candidateSurvivors
       : survivors;
     const picked = pickParticipantsForRun(pool, participantPresets, presetId, settings);
-    const assigned = applyMatchTeams(picked, settings);
+    const assigned = applyMatchTeams(picked, settings, getParticipantPreset(participantPresets, presetId));
     commitParticipants(assigned);
     setParticipantSelectionMode(
       presetId === RANDOM_PARTICIPANT_PRESET_ID
@@ -109,6 +112,11 @@ export function createParticipantPresetActionRuntime(context = {}) {
     }
 
     commitParticipants(result.participants);
+    if (transient) {
+      setParticipantSelectionMode('custom');
+      setMarketMessage('이 경기의 편성을 변경했습니다. 기기에 저장된 편성은 유지됩니다.');
+      return { ...result, ok: true };
+    }
     const now = Date.now();
     const currentPresets = normalizeParticipantPresetList(participantPresets);
     const previousCustom = currentPresets.find((preset) => preset.id === CUSTOM_PARTICIPANT_PRESET_ID);
@@ -116,6 +124,7 @@ export function createParticipantPresetActionRuntime(context = {}) {
       id: CUSTOM_PARTICIPANT_PRESET_ID,
       name: '사용자 지정 24인',
       characterIds: result.orderedCharacterIds,
+      strategies: participantStrategies(result.participants),
       matchMode: getMatchConfig(settings).matchMode,
       createdAt: Number(previousCustom?.createdAt || now),
       updatedAt: now,
@@ -138,6 +147,7 @@ export function createParticipantPresetActionRuntime(context = {}) {
   }
 
   function saveCurrentParticipantPreset() {
+    if (transient) return;
     const ids = normalizeParticipantPresetIds((Array.isArray(survivors) ? survivors : []).map((actor) => getRuntimeActorKey(actor)));
     if (ids.length < 2) {
       setMarketMessage('저장할 참가자가 부족합니다.');
@@ -160,6 +170,7 @@ export function createParticipantPresetActionRuntime(context = {}) {
       id: previous?.id || `preset-${now}`,
       name: currentName || previous?.name || `프리셋 ${Math.min(list.length + 1, PARTICIPANT_PRESET_LIMIT)}`,
       characterIds: ids,
+      strategies: participantStrategies(survivors),
       matchMode: getMatchConfig(settings).matchMode,
       createdAt: Number(previous?.createdAt || now),
       updatedAt: now,
@@ -175,6 +186,7 @@ export function createParticipantPresetActionRuntime(context = {}) {
   }
 
   function deleteSelectedParticipantPreset() {
+    if (transient) return;
     if (selectedParticipantPresetId === RANDOM_PARTICIPANT_PRESET_ID) return;
     const id = String(selectedParticipantPresetId || '');
     const next = normalizeParticipantPresetList(participantPresets).filter((preset) => String(preset?.id || '') !== id);

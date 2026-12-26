@@ -2,6 +2,39 @@ import { getCombatSpaceId } from '../../../utils/combatSpaceLogic.js';
 import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic.js';
 
 const num = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
+const actorId = row => String(row._id || row.id || '');
+
+// 마지막 한 구간은 각 대원의 실제 이동 가능 시각과 통행 시간으로 계산할 수 있다.
+// 합류 확정은 다음 명단을 보아야 한다. 예상 시각을 실제 도착으로 사용하지 않는다.
+export function planRallyWindow({ members, decisions, leader, zone, now, interval, getHold, travelTime, hasWork }) {
+  if (!getHold || !travelTime || !Number.isFinite(now) || !(interval > 0)) return;
+  const ownerId = actorId(leader);
+  const arrivals = [];
+  for (const actor of members) {
+    const who = actorId(actor), plan = decisions.get(who), hold = getHold(actor);
+    if (!plan || !['waiting', 'joining'].includes(plan.stage) || plan.nextStep !== zone
+      || (hold && hold.reason !== 'action_wait')) return;
+    const here = String(actor.zoneId) === zone;
+    const ready = Math.max(now, num(hold?.readyAtSec));
+    const travel = here ? 0 : travelTime(String(actor.zoneId), zone);
+    if (!here && !(travel > 0)) return;
+    arrivals.push({ who, from: String(actor.zoneId), expectedAtSec: here ? null : ready + travel,
+      availableAtSec: here ? (hold ? ready : null) : ready + Math.max(travel, interval) });
+  }
+  const previous = leader._teamRegroup?.rallyWindow;
+  const same = previous?.ownerId === ownerId && previous.targetZoneId === zone
+    && arrivals.length === previous.arrivals.length && arrivals.every((row, i) => row.who === previous.arrivals[i].who);
+  const issuedAtSec = same ? previous.issuedAtSec : now;
+  const deadlineSec = issuedAtSec + interval;
+  const expectedAtSec = Math.max(...arrivals.map(row => row.expectedAtSec || 0));
+  const reason = now >= deadlineSec ? 'expired' : expectedAtSec > deadlineSec ? 'too_late' : '';
+  const rallyWindow = { ownerId, targetZoneId: zone, issuedAtSec, deadlineSec, expectedAtSec, arrivals, reason };
+  for (const actor of members) {
+    const plan = decisions.get(actorId(actor));
+    plan.rallyWindow = rallyWindow;
+    if (!reason && plan.stage === 'waiting' && !hasWork(actor)) plan.waitForRally = true;
+  }
+}
 
 export function describeTeamRegroupDecision(evidence, zoneName = String) {
   if (evidence?.version !== 1 || evidence.cleared) return '';
@@ -22,6 +55,11 @@ export function describeTeamRegroupDecision(evidence, zoneName = String) {
   };
   const parts = [labels[evidence.status] || '합류 판단 기록', evidence.status === 'together' ? '' : goal];
   if (evidence.status === 'joining' && evidence.distance != null) parts.push(`결정 당시 ${evidence.distance}구역 거리`);
+  const window = evidence.rallyWindow;
+  if (window) {
+    parts.push(window.reason ? '예상 도착이 늦어 합류 대기 해제'
+      : `마지막 대원 도착 예상 ${window.expectedAtSec}초 · ${window.deadlineSec}초까지 대기 가능`);
+  }
   if (evidence.status === 'growing' && evidence.growth) {
     const growth = evidence.growth;
     parts.push(`${growth.targetName || '목표 장비'} · 확보 ${growth.completedSlots}/${growth.totalSlots}`);
@@ -63,6 +101,7 @@ export function publishTeamRegroupDecision(actor, planned, { from = actor?.zoneI
   // Ordinary travel/action cooldown is already shown by the actor's timer.
   // Do not alternate "joining" and "waiting" logs every scheduler tick.
   if (status === 'action_wait' && previous && previous.targetZoneId === planned.targetZoneId
+    && !planned.rallyWindow && !previous.rallyWindow
     && previous.to === String(to) && previous.combatSpaceId === getCombatSpaceId(actor)
     && ['joining', 'arrived', 'waiting', 'growing', 'growth_wait', 'recovery', 'threat', 'forbidden', 'endgame', 'reentry'].includes(previous.status)
     // A timer can hold the actor, not an obsolete companion progress snapshot.
@@ -99,12 +138,13 @@ export function publishTeamRegroupDecision(actor, planned, { from = actor?.zoneI
     hp: Math.max(0, num(actor.hp)), maxHp: Math.max(1, num(actor.maxHp)), recoverHpBelow,
     ...(['rotation_wait', 'growth_wait'].includes(outcome) ? { waitingFor: structuredClone(planned.waitingFor || []) } : {}),
     ...(planned.rallySelection ? { rallySelection: structuredClone(planned.rallySelection) } : {}),
+    ...(planned.rallyWindow ? { rallyWindow: structuredClone(planned.rallyWindow) } : {}),
   };
   const semanticKey = (row) => JSON.stringify(row && { teamId: row.teamId, combatSpaceId: row.combatSpaceId,
     status: row.status, memberCount: row.memberCount,
     ...(row.status !== 'together' ? { targetZoneId: row.targetZoneId, companionsAtTarget: row.companionsAtTarget,
       from: row.from, to: row.to, distance: row.distance, growth: row.growth, rallySelection: row.rallySelection,
-      waitingFor: row.waitingFor } : {}) });
+      waitingFor: row.waitingFor, rallyWindow: row.rallyWindow } : {}) });
   if ((!previous && outcome === 'together') || semanticKey(previous) === semanticKey(evidence)) return;
   actor._teamRegroup = { ...evidence, at: at ? { ...at } : null };
   emitRunEvent('team_regroup', { who: String(actor._id || actor.id || ''), regroupEvidence: structuredClone(actor._teamRegroup) }, at);

@@ -100,6 +100,26 @@ async function exercise({ evaluationMode = true, replayMode = false, authenticat
     firstWarning: after.firstWarning, viewerCredits: hook.credits, viewerLp: hook.viewerLp,
     viewerPerks: hook.viewerPerks, actorAttackBefore: beforeAttack, actorAttackAfter: afterMarketAttack,
     beforeAuthSync, authSyncSubscribed: listeners.has('eh:auth-sync'), survivorWrites };
+  if (!baseline && authenticated && !evaluationMode && !replayMode) {
+    const click = { type: 'click', target: {} };
+    hook.setPublicItems(items);
+    hook = harness.flush();
+    const late = [hook.loadMarket(click), hook.loadTrades(click)];
+    props.runLockedRef.current = true;
+    await Promise.all(late);
+    hook = harness.flush();
+    assert.equal(hook.publicItems, items, '시작 전에 요청한 시장 응답이 잠금 뒤의 카탈로그를 덮지 않는다.');
+    const requests = { market: globalThis.__initialGoalRace.requests, trades: globalThis.__initialGoalRace.tradeRequests };
+    for (const name of ['loadMarket', 'loadTrades', 'syncMyState']) {
+      assert.equal(await hook[name](click), false, name + ' 클릭 이벤트가 잠금 검사 콜백으로 사용되면 안 된다.');
+    }
+    assert.deepEqual({ market: globalThis.__initialGoalRace.requests, trades: globalThis.__initialGoalRace.tradeRequests }, requests);
+    props.runLockedRef.current = false;
+    storedUser = { id: 'synthetic-second-owner', username: 'synthetic-second-owner' };
+    for (const name of ['loadMarket', 'loadTrades', 'syncMyState']) {
+      assert.equal(await hook[name](click), false, name + ' 계정 전환 뒤 이전 화면에서 요청하면 안 된다.');
+    }
+  }
   harness.unmount(); assert.equal(listeners.size, 0); assert.equal(timers.size, 0);
   return result;
 }

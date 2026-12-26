@@ -21,6 +21,7 @@ import {
 } from './simulationEngine';
 import {
   applyMatchTeams,
+  getParticipantPreset,
   pickParticipantsForRun,
 } from './matchRosterRuntime';
 
@@ -295,7 +296,8 @@ export function buildInitialSimulationRoster({
     selectedParticipantPresetId,
     loadedSettings
   );
-  const shuffledChars = applyMatchTeams(selectedChars, loadedSettings);
+  const shuffledChars = applyMatchTeams(selectedChars, loadedSettings,
+    getParticipantPreset(participantPresets, selectedParticipantPresetId));
 
   return {
     candidateChars,

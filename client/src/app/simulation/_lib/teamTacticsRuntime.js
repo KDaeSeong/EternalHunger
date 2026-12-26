@@ -8,7 +8,8 @@ import { chooseTeamResourceMove } from './teamResourceGoalRuntime.js';
 import { chooseTeamPurchaseMove } from './teamPurchaseGoalRuntime.js';
 import { getRetreatAvoidZoneId, getRetreatExit } from './retreatDecisionMemoryRuntime.js';
 import { preferRetreatLanding, reviewRetreatDeparture } from './squadWithdrawalRuntime.js';
-import { alignOpeningRoutes } from './squadFormationRuntime.js';
+import { alignOpeningRoutes, distributeOpeningSupply } from './squadFormationRuntime.js';
+import { planRallyWindow } from './teamRegroupRuntime.js';
 
 const idOf = (actor) => String(actor?._id || actor?.id || '');
 const alive = (actor) => actor && Number(actor.hp || 0) > 0 && !isDimensionRiftDefeated(actor);
@@ -249,7 +250,7 @@ function openingRendezvous({ members, farmer, roster, zoneGraph, forbiddenIds, g
   let zone = String(step.nextStep);
   if (!lastSlot && (zone === from || step.pending)) return null;
   if (zone === from || (step.pending && together)) return { zone: from };
-  let changes;
+  let changes, assignments;
   if (workers.length > 1) {
     const steps = new Set([zone]);
     for (const actor of workers) {
@@ -260,15 +261,23 @@ function openingRendezvous({ members, farmer, roster, zoneGraph, forbiddenIds, g
       if (!other?.nextStep || other.pending || other.nextStep === from || other.nextStep !== work.nextStep) return null;
       steps.add(other.nextStep);
     }
+    if (zone !== plan.nextStep) return null;
+    const occupied = liveRoster(farmer, roster).filter(row => shareCombatSpace(farmer, row)
+      && !areSameTeam(farmer, row)).map(row => String(row.zoneId));
     if (steps.size > 1) {
-      if (zone !== plan.nextStep) return null;
-      const occupied = liveRoster(farmer, roster).filter(row => shareCombatSpace(farmer, row)
-        && !areSameTeam(farmer, row)).map(row => String(row.zoneId));
       const joint = alignOpeningRoutes(workers, zoneGraph, forbiddenIds, occupied, fieldResources);
-      if (!joint) return null;
-      zone = joint.zone;
-      changes = joint.changes;
-    } else if (workers.length === members.length) return null;
+      if (joint) {
+        zone = joint.zone;
+        changes = joint.changes;
+      }
+    }
+    if (!changes) {
+      const supply = distributeOpeningSupply(workers, zoneGraph, forbiddenIds, occupied, fieldResources);
+      if (supply) {
+        ({ changes, assignments } = supply);
+        zone = assignments.get(farmer).zoneId;
+      } else if (steps.size > 1 || workers.length === members.length) return null;
+    }
   }
   if (forbiddenIds.has(zone) || !(zoneGraph[from] || []).map(String).includes(zone)
     || getRetreatAvoidZoneId(farmer) === zone || getLocalTeamCombatants(farmer, roster, zone).enemies.length) return null;
@@ -277,8 +286,9 @@ function openingRendezvous({ members, farmer, roster, zoneGraph, forbiddenIds, g
   for (const actor of members) {
     if (actor === farmer) continue;
     if (!actor._growthPlan?.openingComplete) {
-      if (getRetreatAvoidZoneId(actor) === zone) return null;
-      routes.set(actor, { nextStep: zone });
+      const nextStep = assignments?.get(actor)?.zoneId || zone;
+      if (getRetreatAvoidZoneId(actor) === nextStep) return null;
+      routes.set(actor, { nextStep });
       continue;
     }
     // Preserve a split escort on both ends of the link during paid travel.
@@ -288,7 +298,7 @@ function openingRendezvous({ members, farmer, roster, zoneGraph, forbiddenIds, g
     if (!route) return null;
     routes.set(actor, route);
   }
-  return { zone, routes, changes, waitingAt: step.pending ? from : '' };
+  return { zone, routes, changes, assignments, waitingAt: step.pending ? from : '' };
 }
 
 function hasOpeningStopWork(actor, spawnState) {
@@ -356,7 +366,7 @@ export function* buildTeamCoordinationSteps({
   estimatePower = estimateMovePower, chooseLeaderMove = () => null, maxDepth = 3, isSoloMatch = false,
   spawnState, ruleset, publicItems = [], getRotationHold = null, getOpeningStep = null, chooseRoamStep = null,
   getRecoveryStep = null,
-  mapObj, kiosks = [],
+  mapObj, kiosks = [], nowSec, actionIntervalSec, travelTime,
 } = {}) {
   const plans = new Map();
   const regroupDecisions = new Map();
@@ -537,7 +547,7 @@ export function* buildTeamCoordinationSteps({
         if (forbiddenIds.has(candidate)) { rejectedReason ||= 'forbidden_path'; continue; }
         const captured = captureMovementObjective(proposed, candidate, { spawnState, ruleset, publicItems });
         if ((requiresSource && !captured) || (captured && !members.every(actor =>
-          isMovementObjectiveAvailable(captured, { spawnState, forbiddenIds, actor, roster, publicItems,
+          isMovementObjectiveAvailable(captured, { spawnState, forbiddenIds, actor, roster, publicItems, nowSec,
             teamId: getActorTeamId(actor) })))) {
           rejectedReason ||= 'replanned'; continue;
         }
@@ -606,6 +616,10 @@ export function* buildTeamCoordinationSteps({
       if (stillGrowing(actor)) {
         decision.stage = 'growing';
         if (opening?.changes?.has(actor)) decision.openingRoute = opening.changes.get(actor);
+        if (opening?.assignments?.has(actor)) {
+          decision.openingSupply = { ...opening.assignments.get(actor), rallyZoneId: rallyZone,
+            split: [...opening.assignments.values()].some(row => row.zoneId !== rallyZone) };
+        }
         regroupDecisions.set(idOf(actor), decision);
         continue;
       }
@@ -666,6 +680,13 @@ export function* buildTeamCoordinationSteps({
         objective,
         contestPressure: Math.max(0, Number(proposed?.contestPressure || 0)),
       });
+    }
+    if (separated && healthy && !opening && !spawnState?.endgame && ruleset?.pvp?.teamCombatEnabled !== false
+      && safeMembers.length === members.length && !members.some(stillGrowing)
+      && getCombatSpaceId(leader) === WORLD_COMBAT_SPACE && !getLocalTeamCombatants(leader, roster).enemies.length) {
+      planRallyWindow({ members: ordered, decisions: regroupDecisions, leader, zone: rallyZone, now: nowSec,
+        interval: actionIntervalSec, getHold: getRotationHold, travelTime,
+        hasWork: actor => hasOpeningStopWork(actor, spawnState) || actor._growthPlan?.targetId });
     }
   }
   return result;

@@ -1,5 +1,5 @@
 import { areSameTeam } from './teamRuntime.js';
-import { canMoveByStatus, canUseSkillByStatus, isTargetableByStatus } from '../../../utils/statusLogic.js';
+import { canActVoluntarilyByStatus, canMoveByStatus, canUseSkillByStatus, isTargetableByStatus } from '../../../utils/statusLogic.js';
 import { ACTIVE_CHARACTER_SKILL_SLOTS, areCharacterSkillsEnabled, getCharacterSkillDef, getCharacterSkillLevel } from './characterSkillDefinitionRuntime.js';
 import { canApproachForHeal } from './characterSkillAiRuntime.js';
 import { getCharacterCastInvalidReason } from './characterCastRuntime.js';
@@ -162,14 +162,18 @@ export function keepPendingHealInRange(medic, roster, nowSec, settings) {
   motion.stopRange = length - within;
 }
 
-// Only the first two movement ticks of an actual basic cooldown are usable.
-// Stop before the next shot, retain sight and reach, and let the normal
-// movement integrator enforce speed, crowd control and elapsed time.
+// 첫 타격 직전 이미 기다려야 하는 시간과 실제 공격 직후 두 이동 간격만 사용한다.
+// 추가 대기나 즉시 좌표 변경 없이 공용 이동 처리기가 속도와 제어 상태를 적용한다.
 export function planSquadSpacing(actor, target, roster, stats, nowSec, settings) {
   const fired = actor._lastBasicAttackAtSec;
-  if (!Number.isFinite(fired) || fired > nowSec || actor._basicAttackReadyAtSec <= nowSec
-    || nowSec - fired >= 2 * SPATIAL_STEP_SEC || !canMoveByStatus(actor)
+  const until = Number(actor._basicAttackReadyAtSec) - nowSec;
+  if (!(until > 1e-6) || !canMoveByStatus(actor)
     || getSpatialMoveDelay(actor, nowSec) > 0 || !isTargetableByStatus(target)) return null;
+  if (!Number.isFinite(fired)) {
+    if (until > 2 * SPATIAL_STEP_SEC || !canActVoluntarilyByStatus(actor)) return null;
+    return planSquadBattleLine(actor, target, roster, stats, nowSec, Math.min(SPATIAL_STEP_SEC, until), settings);
+  }
+  if (fired > nowSec || nowSec - fired >= 2 * SPATIAL_STEP_SEC) return null;
   const span = Math.min(SPATIAL_STEP_SEC, actor._basicAttackReadyAtSec - nowSec, fired + 2 * SPATIAL_STEP_SEC - nowSec);
   if (!(span > 1e-6)) return null;
   const stride = stats.moveSpeed * span;

@@ -138,6 +138,7 @@ export function useSimulationPageController({
   }
 
   const settingsControls = useSimulationSettingsControls({
+    transient: Boolean(sourceRecord || evaluationMode),
     runLockedRef,
     mapPreparationRef,
     day,
@@ -155,7 +156,7 @@ export function useSimulationPageController({
   const isFinishingRef = useRef(false);
   // ✅ 시작(1일차 낮) 기본 장비 세팅이 1회만 적용되도록 플래그
   const startStarterLoadoutAppliedRef = useRef(false);
-  const persistSimEquipmentsFromChars = useSimEquipmentPersistence({ replayMode });
+  const persistSimEquipmentsFromChars = useSimEquipmentPersistence({ replayMode: replayMode || evaluationMode });
 
   // 최종 안전구역 축소의 단계와 시각을 페이즈 사이에도 보존한다.
   const suddenDeathActiveRef = useRef(false);
@@ -295,6 +296,7 @@ export function useSimulationPageController({
   } = runSeedState;
 
   const participantPresetState = useSimulationParticipantPresets({
+    transient: Boolean(sourceRecord || evaluationMode),
     activeMap,
     candidateSurvivors,
     publicItems,

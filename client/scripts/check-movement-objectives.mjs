@@ -201,7 +201,28 @@ try {
       const first = remember(actor('a'), corePlan); const spawnState = world(); if (kind === 'picked') spawnState.coreNodes[1].picked = true;
       const next = remember(first.actor, { targets: ['b'], reason: 'wander' }, { spawnState, forbiddenIds: new Set(kind === 'forbidden' ? ['c'] : []) });
       assert.equal(next.holdTarget, 'b'); assert.equal(next.moveObjective, null); assert.equal(next.moveObjectiveType, '');
+      assert.equal(next.replan.reason, kind === 'picked' ? 'source_changed' : 'forbidden');
     }
+  });
+  check('목표가 열려 있어도 마지막 경유지가 닫히면 도달 가능한 대안을 채택한다', () => {
+    const first = remember(actor('a'), corePlan);
+    const next = remember(first.actor, { targets: ['c', 'd'], reason: 'wander' }, {
+      zoneGraph: { a: ['b', 'd'], b: ['c'], c: ['d'], d: [] }, forbiddenIds: new Set(['b']),
+    });
+    assert.equal(next.replan.reason, 'no_route');
+    assert.equal(next.replan.previousZoneId, 'c');
+    assert.equal(next.replan.replacementZoneId, 'd');
+    assert.equal(next.holdTarget, 'd');
+    assert.equal(next.moveObjective, null);
+  });
+  check('우회할 수 있으면 기존 목표와 출처를 유지한다', () => {
+    const first = remember(actor('a'), corePlan);
+    const next = remember(first.actor, { targets: ['d'], reason: 'wander' }, {
+      zoneGraph: { a: ['b', 'd'], b: ['c'], c: [], d: ['c'] }, forbiddenIds: new Set(['b']),
+    });
+    assert.equal(next.replan, undefined);
+    assert.equal(next.holdTarget, 'c');
+    assert.deepEqual(next.moveObjective.sourceIds, ['tree-c']);
   });
   const squad = [actor('a'), actor('b'), actor('c')];
   const plans = () => buildTeamMovementPlans({ roster: squad, zoneGraph: graph, day: 3, phase: 'night',

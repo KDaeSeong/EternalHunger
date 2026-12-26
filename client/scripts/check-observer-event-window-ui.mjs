@@ -10,7 +10,7 @@ const sourceRootUrl = new URL('../src/', import.meta.url).href;
 const harnessUrl = new URL('./lib/hook-handler-harness.mjs', import.meta.url).href;
 const childNames = ['SimulationTeamObserverPanel', 'SimulationObserverBrief', 'SimulationPhaseHighlights', 'SimulationControlPanel',
   'SimulationLogPanel', 'SimulationMatchStatusPanel', 'SimulationMinimapPanel', 'SimulationPregameRosterSetup',
-  'SimulationPregameMapRulesSetup', 'SimulationWorldSpawnToolbar'];
+  'SimulationPregameBrief', 'SimulationPregameMapRulesSetup', 'SimulationWorldSpawnToolbar'];
 const childUrls = new Map(childNames.map((name) => [new URL(`../src/app/simulation/_components/${name}.js`, import.meta.url).href, name]));
 const measurements = { 'observer.eventWindow': 0, 'observer.teamModel': 0 };
 globalThis.__observerWindowBuilds = 0;
@@ -56,6 +56,11 @@ const actor = (id, teamId, hp = 100) => ({ _id: id, name: id, teamId, hp, maxHp:
 const event = (kind, sec, who, itemName) => ({ kind, at: { sec, day: 1, phase: 'morning' }, who, itemName });
 const runEvents = [event('craft', 1, 'a', '이전 경기 제작'), event('craft', 2, 'c', '팀원 제작')];
 const props = {
+  observedTeamId: 'team:1',
+  setObservedTeamId(id) {
+    props.observedTeamId = id;
+    harness.dirty = true;
+  },
   day: 1, phase: 'morning', matchSec: 2, survivors: [actor('a', 'team:1'), actor('c', 'team:1'), actor('b', 'team:2')], dead: [],
   runEvents, settings: {}, publicItems: [], killCounts: {}, assistCounts: {}, isGameOver: false, getZoneName: (id) => String(id),
   spawnState: { coreNodes: [] }, forbiddenNow: new Set(), zones: [], zoneEdges: [], zonePos: {}, activeMap: null,

@@ -1598,6 +1598,11 @@ function createGameBgmController() {
     const now = graph.ctx.currentTime;
     const target = visible ? MASTER_GAIN * volume * duckMultiplier : 0;
     graph.master.gain.cancelScheduledValues(now);
+    if (target === 0) {
+      graph.master.gain.setValueAtTime(graph.master.gain.value, now);
+      graph.master.gain.linearRampToValueAtTime(0, now + fadeSeconds);
+      return;
+    }
     graph.master.gain.setValueAtTime(Math.max(0.0001, graph.master.gain.value), now);
     graph.master.gain.exponentialRampToValueAtTime(Math.max(0.0001, target), now + fadeSeconds);
   };
@@ -1628,7 +1633,19 @@ function createGameBgmController() {
   const start = (theme, forceSynth = false) => {
     const nextTheme = String(theme || '').trim();
     if (!nextTheme) return false;
-    if (session?.theme === nextTheme || pendingTheme === nextTheme) return true;
+    if (pendingTheme === nextTheme) return true;
+    if (session?.theme === nextTheme) {
+      if (!pendingTheme) return true;
+      // 현재 곡으로 돌아오면 늦게 도착한 다른 장면의 응답을 무효화한다.
+      // 첫 음원이 아직 준비 중이면 아래에서 기존 요청을 다시 구독한다.
+      if (session.rendered) {
+        startRequestId += 1;
+        pendingTheme = '';
+        document.documentElement.dataset.gameBgmAssetStatus = 'ready';
+        delete document.documentElement.dataset.gameBgmPendingTheme;
+        return true;
+      }
+    }
     if (!graph || graph.ctx.state === 'closed') {
       try {
         graph = createAudioGraph(volume);
@@ -1829,7 +1846,7 @@ function createGameBgmController() {
       }, Math.max(100, Number(durationMs || 260)));
     },
     hasAudioGraph: () => Boolean(graph && graph.ctx.state !== 'closed'),
-    isPlayingTheme: (theme) => session?.theme === theme || pendingTheme === theme,
+    isPlayingTheme: (theme) => (pendingTheme || session?.theme) === theme,
     setMasterVolume,
     setVisible(nextVisible) {
       visible = Boolean(nextVisible);
@@ -1955,6 +1972,7 @@ export default function GameBgmProvider({ children }) {
     const handleVisibility = () => {
       controller.setVisible(!document.hidden && enabled);
     };
+    handleVisibility();
     document.addEventListener('visibilitychange', handleVisibility);
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, [controller, enabled]);

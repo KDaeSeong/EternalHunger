@@ -16,6 +16,8 @@ import { classifySimulationReplayDeletionError, deleteSimulationReplay } from '.
 import { createReplayHistoryRequests, replayHistoryMetadata } from './simulationReplayHistoryLifetime';
 import { useObserverMemoryLifetime } from './useObserverMemoryLifetime';
 import { downloadTextFile } from '../_lib/logExportRuntime.js';
+import { readRestartInput, RESTART_CHANGE, restartScope } from '../_lib/simulationRestart';
+import { AUTH_SYNC_EVENT } from '../../../utils/api';
 
 function recordTitle(record) {
   return record ? `${record.summary?.winnerTeamName || record.summary?.winnerName || '전원 탈락'} · ${new Date(record.finishedAt).toLocaleString('ko-KR')}` : '선택 안 함';
@@ -65,6 +67,8 @@ function evaluationStatusClass(record) {
 
 export default function SimulationReplayHistory({
   disabled,
+  running = false,
+  onExportBattleLog,
   onReplay,
   onVariant,
   replayMode,
@@ -86,6 +90,71 @@ export default function SimulationReplayHistory({
   const [evaluationFields, setEvaluationFields] = useState({});
   const [pendingDeleteId, setPendingDeleteId] = useState(null);
   const [requests] = useState(createReplayHistoryRequests);
+  const [restart, setRestart] = useState(null);
+  const [restartNotice, setRestartNotice] = useState('');
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.addEventListener) return undefined;
+    let scope = restartScope();
+    function discardPreviousAccount() {
+      const next = restartScope();
+      if (scope === next) return;
+      scope = next;
+      requests.cancel();
+      setOpen(false);
+      setBusy(false);
+      setPendingDeleteId(null);
+      setRuns([]);
+      setBaseline(null);
+      setCandidate(null);
+      setEvaluation(null);
+      setEvaluationRun(null);
+      setEvaluationRecords([]);
+      setEvaluationFields({});
+    }
+    window.addEventListener(AUTH_SYNC_EVENT, discardPreviousAccount);
+    window.addEventListener('storage', discardPreviousAccount);
+    return () => {
+      window.removeEventListener(AUTH_SYNC_EVENT, discardPreviousAccount);
+      window.removeEventListener('storage', discardPreviousAccount);
+    };
+  }, [requests]);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.addEventListener || evaluationMode || replayMode) return undefined;
+    function refresh(event) {
+      if (event?.type === 'storage' && event.key && event.key !== 'user') return;
+      setRestart(null);
+      if (event?.type === RESTART_CHANGE) {
+        setRestartNotice(event.detail?.saved
+          ? '새로고침 후 같은 탭에서 처음부터 다시 관전할 수 있습니다.'
+          : '이 탭에 시작 조건을 저장하지 못했습니다. 새로고침하면 현재 경기와 시작 조건을 잃습니다.');
+        return;
+      }
+      if (running) return;
+      setRestartNotice('');
+      try {
+        const saved = readRestartInput(restartScope());
+        if (saved) setRestart({ id: saved.id, startedAt: saved.startedAt });
+      } catch (error) {
+        setRestartNotice(error.name === 'Error' ? error.message : '이 탭에서 재시작 저장소를 사용할 수 없습니다.');
+      }
+    }
+    if (!running) refresh();
+    window.addEventListener(RESTART_CHANGE, refresh);
+    window.addEventListener(AUTH_SYNC_EVENT, refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener(RESTART_CHANGE, refresh);
+      window.removeEventListener(AUTH_SYNC_EVENT, refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, [evaluationMode, replayMode, running]);
+  function restartFromBeginning() {
+    try {
+      const saved = readRestartInput(restartScope());
+      if (!saved || saved.id !== restart?.id) throw new Error('시작 조건 또는 계정이 변경되었습니다.');
+      onReplay?.(saved);
+    } catch (error) { setRestartNotice(error.message || '시작 조건을 불러올 수 없습니다.'); }
+  }
   useEffect(() => () => requests.cancel(), [requests]);
   useObserverMemoryLifetime('history', { baseline, candidate }, open);
   const evaluationPanelRef = useRef(null);
@@ -152,7 +221,7 @@ export default function SimulationReplayHistory({
       if (!requests.isCurrent(request)) return;
       setRuns(records);
       setEvaluationRecords(listSimulationEvaluations());
-      const legacyCount = readLocalSimulationRunHistory().length;
+      const legacyCount = readLocalSimulationRunHistory(undefined, restartScope()).length;
       setMessage(records.length ? '' : legacyCount
         ? '이전 완주 요약에는 시작 조건이 없습니다. 이번 경기부터 동일 재경기를 보관합니다.'
         : '아직 보관된 경기가 없습니다. 경기를 끝내면 자동으로 저장합니다.');
@@ -306,6 +375,14 @@ export default function SimulationReplayHistory({
   function downloadEvaluationResult() { return exportEvaluationResult('download'); }
 
   return <div className="sim-replay-toolbar">
+    {running ? <span>이탈하면 중간 시점은 사라집니다.</span> : null}
+    {restartNotice ? <span role="status">{restartNotice}</span> : null}
+    {!running && restart ? <>
+      <span>{new Date(restart.startedAt).toLocaleString('ko-KR')} 시작 · 첫 장면부터 다시 관전합니다. 전적·보상은 추가되지 않습니다. 새 경기를 시작하면 이 조건이 교체됩니다.</span>
+      <button type="button" disabled={disabled || busy} onClick={restartFromBeginning}>중단한 경기 처음부터</button>
+    </> : null}
+    {running && onExportBattleLog ? <button type="button" title="시드와 최근 사건을 포함합니다. 저장 후 공유 전 파일을 확인하세요."
+      onClick={() => onExportBattleLog('diagnostic')}>문제 진단 JSON 저장</button> : null}
     {replayMode ? <span>동일 재경기 · 원본 조건으로 관전 · 승수와 보상은 추가되지 않음</span> : null}
     {draftMode ? <span>변경 경기 준비 · 보관된 조건을 복사했으며 시작 전 편집 가능</span> : null}
     {evaluationMode ? <span>평가 결과는 이 브라우저에만 저장됨</span> : null}
@@ -313,7 +390,8 @@ export default function SimulationReplayHistory({
     {open ? <div className="sim-replay-backdrop">
       <section className="sim-replay-history" role="dialog" aria-modal="true" aria-label="경기 보관함">
         <h2>경기 보관함</h2>
-        <p>이 브라우저에 최근 {REPLAY_HISTORY_LIMIT}경기를 보관합니다. 참가자·지도·규칙과 같은 시드로 다시 관전할 수 있습니다.</p>
+        <p>이 브라우저에서 손님과 각 계정별로 최근 {REPLAY_HISTORY_LIMIT}경기를 보관합니다. 한도를 넘기면 가장 오래된 경기부터 교체합니다. 엔진 버전이 다르면 동일 재경기를 실행할 수 없습니다. 이전 공용 보관함은 손님 상태에서 확인할 수 있습니다.</p>
+        <p>진행 중에는 이 탭의 마지막 시작 조건만 임시 보관합니다. 새로고침 후 같은 계정으로 처음부터 다시 관전할 수 있습니다. 중간 시점 복원은 지원하지 않으며 탭을 닫으면 시작 조건이 사라질 수 있습니다.</p>
         <p>두 경기를 골라 편성·전략·시드 차이와 실제 생존·성장·교전 결과를 함께 비교할 수 있습니다.</p>
         <p>보관함을 닫으면 비교 선택은 해제됩니다. 저장된 경기와 평가 기록은 유지됩니다.</p>
         {disabled ? <p>진행 중인 경기를 마치면 보관된 경기를 불러올 수 있습니다.</p> : null}
@@ -340,6 +418,14 @@ export default function SimulationReplayHistory({
           <div className="sim-run-comparison-selection"><span>기준: {recordTitle(baseline)}</span><span>대상: {recordTitle(candidate)}</span></div>
           {!comparison ? <p>서로 다른 두 경기를 선택하면 조건과 결과 차이를 표시합니다.</p> : <>
             <p className="sim-run-comparison-warning">{comparison.interpretation}</p>
+            {comparison.firstDifference ? <details open>
+              <summary>처음 달라진 사건 · {comparison.firstDifference.number}번째</summary>
+              <p>기준 경기　{comparison.firstDifference.before}</p>
+              <p>변경 경기　{comparison.firstDifference.after}</p>
+              <small>{comparison.firstDifference.fields.length > 0 &&
+                '변경 필드 ' + comparison.firstDifference.fields.join(', ') + ' · '}
+                기록 순서상 첫 차이입니다. 이후 승패의 원인은 장비·교전·생존 결과와 함께 확인하세요.</small>
+            </details> : <p>두 경기의 사건 기록이 같습니다.</p>}
             <p><strong>승리 결과:</strong> {comparison.winnerBefore} → {comparison.winnerAfter}</p>
             <p><strong>종료 판정:</strong> {comparison.endingBefore} → {comparison.endingAfter}</p>
             <details open>

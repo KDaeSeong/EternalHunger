@@ -113,4 +113,36 @@ Object.assign(protectedMark[3]._combatIntent, { focusTargetId: 'other', focusExp
 const switched = await play(protectedMark);
 assert.equal(hits(switched)[0][1], 'front');
 assert.equal(switched.events.find(e => e.kind === 'team_strike').focusReason, 'protected_switch');
+for (const mode of ['sum', 'cancel', 'same_time', 'shield', 'reduced']) {
+  const rows = paired('balanced');
+  const [lead, front, other, ally] = rows;
+  lead.characterSkills.q = shot({ flatDamage: [12] });
+  const second = { ...structuredClone(lead), _id: 'second' };
+  second.characterSkills.q.castDelaySec = mode === 'same_time' ? .3 : .25;
+  if (mode === 'shield') front.activeEffects = [effect('보호막', 2, { shieldValue: 10 })];
+  if (mode === 'reduced') second.characterSkills.q = shot({ flatDamage: [0],
+    currentHpPct: [50], hpDamagePercentUnit: 'percent', castDelaySec: .25 });
+  rows.push(second);
+  for (const shooter of [lead, second]) {
+    const choice = findCharacterSkillChoice(shooter, [front], rows, 100, settings);
+    assert.ok(startCharacterCast(shooter, choice, 100, settings), mode);
+  }
+  if (mode === 'cancel') second._pendingCharacterCast.statusInterrupt = '기절';
+  Object.assign(ally._combatIntent, { focusTargetId: 'front', focusExpiresAtSec: 101 });
+  const choice = withSimulationRandom(() => { throw Error('시전 후보 판단이 난수를 소비했다.'); },
+    () => findCharacterSkillChoice(ally, [front, other], rows, 100.1, settings));
+  assert.equal(choice.targetId, mode === 'sum' ? 'other' : 'front', mode);
+  let decision;
+  assert.ok(startCharacterCast(ally, choice, 100.1, settings, { emitRunEvent: (kind, row) => {
+    if (kind === 'skill_cast') decision = row;
+  } }));
+  assert.equal(decision.targetOptions.length, 2);
+  const prior = decision.targetOptions.find(row => row.who === 'front');
+  assert.equal(prior.killable, true);
+  assert.equal(prior.priorDamage, ['sum', 'shield'].includes(mode) ? 24 : mode === 'reduced' ? 16 : 12);
+  assert.equal(decision.targetOptions.find(row => row.who === 'other').priorDamage, 0);
+  assert.equal(ally._pendingCharacterCast.decision.targetOptions, undefined);
+  front.hp = 0;
+  assert.equal(prior.hp, 20);
+}
 console.log('PASS 전술 5종의 협공 마무리, 중복 처치 방지, 면역 전환, 시각·시야·사거리·도발과 재현성');

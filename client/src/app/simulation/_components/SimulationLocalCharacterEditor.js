@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { CHARACTER_SKILL_SLOTS, CHARACTER_SKILL_SLOT_LABELS, compileNaturalSkillDescription } from '../../../utils/characterSkillCompiler';
 import { CharacterActiveSkillFields, CharacterPassiveSkillFields } from '../../characters/_components/CharacterSkillConfigFields';
+import CharacterQuickSetup, { CharacterSkillSupport } from '../../characters/_components/CharacterQuickSetup';
 import { TACTICAL_SKILL_OPTIONS_KO } from '../tacticalSkillTable';
 import { normalizeGuestCharacterProfile } from '../_lib/guestCharacterProfileRuntime';
 import SimulationGuestEquipmentGoals from './SimulationGuestEquipmentGoals';
 
-export default function SimulationLocalCharacterEditor({ actor, items = [], onClose, onSave }) {
+export default function SimulationLocalCharacterEditor({ actor, items = [], onClose, onSave, transient = false }) {
   const [draft, setDraft] = useState(() => normalizeGuestCharacterProfile({ ...actor, id: actor._id || actor.id }));
   const [slot, setSlot] = useState('q');
   const [message, setMessage] = useState('');
@@ -55,7 +56,9 @@ export default function SimulationLocalCharacterEditor({ actor, items = [], onCl
 
   function save() {
     const result = onSave(actor._id || actor.id, draft);
-    if (result?.ok) onClose(`${result.profile.name}: 캐릭터 설정을 이 기기에 저장하고 현재 편성에 반영했습니다.`);
+    if (result?.ok) onClose(result.transient
+      ? `${result.profile.name} 설정을 이 경기에만 반영했습니다.`
+      : `${result.profile.name}: 캐릭터 설정을 이 기기에 저장하고 현재 편성에 반영했습니다.`);
     else setMessage(result?.errors?.[0] || '저장하지 못했습니다.');
   }
 
@@ -73,17 +76,22 @@ export default function SimulationLocalCharacterEditor({ actor, items = [], onCl
       <section className="simulation-roster-modal simulation-local-character-editor" role="dialog" aria-modal="true"
         aria-labelledby="local-character-title" ref={panel} onKeyDown={containFocus}>
         <header className="simulation-roster-modal__header">
-          <div><span>로그인 없이 · 이 기기에 저장</span><h2 id="local-character-title">이름·스킬·장비 목표 편집</h2></div>
+          <div><span>{transient ? '변경 경기 · 이번에만 적용' : '로그인 없이 · 이 기기에 저장'}</span><h2 id="local-character-title">이름·스킬·장비 목표 편집</h2></div>
           <button type="button" onClick={() => onClose()} aria-label="편집 취소">닫기</button>
         </header>
         <div className="simulation-local-character-editor__body">
-          <p className="simulation-local-character-editor__notice">사용자가 작성하는 설정입니다. 원작 스킬을 자동 제공하지 않으며, 이름만 바꿔도 능력치·스킬·숨은 원작 보정은 추가하지 않습니다. 무기와 장비 목표는 아래에서 선택할 수 있으며, 비워 두면 기존 자동 추천을 사용합니다. 저장하면 이 캐릭터의 이후 새 경기에도 사용됩니다.</p>
+          <p className="simulation-local-character-editor__notice">이름만 바꿔도 능력치·스킬·숨은 원작 보정은 추가하지 않습니다. 무기와 장비 목표는 아래에서 선택할 수 있으며, 비워 두면 기존 자동 추천을 사용합니다. {transient ? '이번 경기에만 적용되며 기기의 원본은 유지됩니다.' : '저장하면 이 캐릭터의 이후 새 경기에도 사용됩니다.'}</p>
           <div className="character-skill-inline-grid">
             <label>캐릭터 이름<input value={draft.name} maxLength={80} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
             <label>전술 스킬<select value={draft.tacticalSkill} onChange={(event) => setDraft({ ...draft, tacticalSkill: event.target.value })}>
               {TACTICAL_SKILL_OPTIONS_KO.map((value) => <option key={value}>{value}</option>)}
             </select></label>
           </div>
+          <CharacterQuickSetup draft={draft} items={items} onApply={patch => {
+            setDraft(previous => ({ ...previous, ...patch }));
+            setMessage('');
+            setCompileNotice('');
+          }} />
           <SimulationGuestEquipmentGoals actor={actor} draft={draft} items={items} onChange={(patch) => {
             setDraft((previous) => ({ ...previous, ...patch }));
             setMessage('');
@@ -122,6 +130,7 @@ export default function SimulationLocalCharacterEditor({ actor, items = [], onCl
             }}><option value="auto">성장에 따라 자동 (1→5)</option>
               {[1, 2, 3, 4, 5].map((level) => <option key={level} value={level}>{level}레벨 고정</option>)}
             </select></label>}
+          <CharacterSkillSupport skill={skill} slot={slot} resource={draft.uniqueResource} />
           <details className="simulation-local-character-editor__description">
             <summary>설명에서 수치 입력 보조</summary>
             <p>지원되는 피해·회복·보호막·패시브 수치를 변환합니다. 상태 효과는 아래에서 직접 선택하며, 상태가 있는 스킬의 타입은 자동 변경하지 않습니다. 입력과 충돌하면 기존 내용을 유지합니다. 설명만으로 임의의 CC·이동 동작을 만들지는 않습니다.</p>
@@ -151,7 +160,7 @@ export default function SimulationLocalCharacterEditor({ actor, items = [], onCl
         <footer className="simulation-roster-modal__footer">
           <p role="status">{message || '저장 전 변경은 편집 취소 시 버립니다. 경기 기록의 과거 입력은 바뀌지 않습니다.'}</p>
           <div><button type="button" onClick={() => onClose()}>편집 취소</button>
-            <button type="button" className="is-primary" onClick={save}>기기에 저장하고 반영</button></div>
+            <button type="button" className="is-primary" onClick={save}>{transient ? '이번 경기에만 반영' : '기기에 저장하고 반영'}</button></div>
         </footer>
       </section>
     </div>

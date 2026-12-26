@@ -29,14 +29,21 @@ export function getFullRosterLimit(count, cfg) {
   return Math.floor(capped / teamSize) * teamSize;
 }
 
-export function applyMatchTeams(list, src = {}) {
+export function applyMatchTeams(list, src = {}, preset = null) {
   const cfg = getMatchConfig(src);
   const normalized = normalizeRuntimeSurvivorList(Array.isArray(list) ? list : []);
   const limit = getFullRosterLimit(normalized.length, cfg);
-  return assignSimulationTeams(
+  const assigned = assignSimulationTeams(
     normalized.slice(0, limit),
     { teamSize: cfg.teamSize, maxTeams: cfg.maxTeams, preserveExisting: false }
   ).map((c) => normalizeRuntimeSurvivor(c));
+  if (cfg.teamSize === 1) return assignStrategies(assigned, null);
+  if (!preset) return assigned;
+  // A removed member can shift every following team. Never attach a saved
+  // tactic to a different trio just because it inherited the team number.
+  const sameRoster = preset.matchMode === 'squad' && assigned.length === preset.characterIds?.length
+    && assigned.every((actor, index) => getRuntimeActorKey(actor) === preset.characterIds[index]);
+  return assignStrategies(assigned, sameRoster ? preset.strategies : null);
 }
 
 export function getParticipantPreset(participantPresets, presetId) {
@@ -105,7 +112,9 @@ export function buildCustomParticipantsForRun(list, draft = {}, src = {}) {
 
 export function getMatchStartInfo(list, src = {}) {
   const cfg = getMatchConfig(src);
-  const normalized = normalizeRuntimeSurvivorList(Array.isArray(list) ? list : []);
+  const source = Array.isArray(list) ? list : [];
+  const ids = source.map((actor) => String(actor?._id || actor?.id || '').trim());
+  const normalized = normalizeRuntimeSurvivorList(source);
   const limit = getFullRosterLimit(normalized.length, cfg);
   const assigned = assignSimulationTeams(
     normalized.slice(0, limit),
@@ -113,10 +122,16 @@ export function getMatchStartInfo(list, src = {}) {
   );
   const teams = getAliveTeams(assigned);
   const minReadyCount = cfg.teamSize <= 1 ? 2 : cfg.teamSize * 2;
+  const issue = ids.includes('') ? '식별자가 없는 대원이 있습니다. 명단에서 다시 선택해 주세요.'
+    : new Set(ids).size !== ids.length ? '참가자가 중복됐습니다. 중복 대원을 다른 대원으로 바꿔 주세요.'
+    : ids.length !== limit ? (ids.length > cfg.maxParticipants
+      ? '참가자를 24명 이하로 줄여 주세요.' : '스쿼드는 팀마다 3명씩 배정해 주세요.')
+    : '';
   return {
     ...cfg,
     participantCount: assigned.length,
     teamCount: teams.length,
-    ready: assigned.length >= minReadyCount && teams.length >= 2 && (cfg.teamSize <= 1 || assigned.length % cfg.teamSize === 0),
+    issue,
+    ready: !issue && assigned.length >= minReadyCount && teams.length >= 2,
   };
 }

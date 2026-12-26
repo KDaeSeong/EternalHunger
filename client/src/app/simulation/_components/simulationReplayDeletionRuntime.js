@@ -1,6 +1,4 @@
-import { classifySimulationReplayStorageError } from '../_lib/simulationReplayStorage.js';
-
-const DATABASE_NAME = 'eh_simulation_replays_v1';
+import { classifySimulationReplayStorageError, replayDatabaseName } from '../_lib/simulationReplayStorage.js';
 
 export function classifySimulationReplayDeletionError(error) {
   const classified = classifySimulationReplayStorageError(error);
@@ -24,7 +22,7 @@ function openReplayDatabase(factory = globalThis.indexedDB) {
       reject(error);
       return;
     }
-    const request = factory.open(DATABASE_NAME, 1);
+    const request = factory.open(replayDatabaseName(), 1);
     let blocked = false;
     request.onupgradeneeded = () => {
       const store = request.result.createObjectStore('runs', { keyPath: 'id' });

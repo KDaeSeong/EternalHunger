@@ -1,0 +1,38 @@
+.eh-pregame-brief { min-width: 0; font-size: 13px; line-height: 1.45; }
+.eh-pregame-brief > summary { cursor: pointer; padding: 5px 9px; border-radius: 5px; border: 1px solid #508982; color: #caf8ed; background: #11353b; }
+.eh-pregame-brief > summary span { margin-left: 9px; color: #edfaf7; font-size: 12px; }
+.eh-pregame-brief[open] > summary { border-color: #91e4ce; }
+.eh-pregame-body {
+  position: absolute; z-index: 18; right: 0; top: calc(100% + 5px);
+  width: min(620px, calc(100vw - 26px)); max-height: min(72dvh, calc(100dvh - 155px));
+  overflow: auto; overscroll-behavior: contain; box-sizing: border-box; padding: 14px;
+  color: #e8f2f5; background: #102434; border: 1px solid #5c979a; border-radius: 8px;
+  box-shadow: 0 12px 30px #000b; overflow-wrap: anywhere; text-align: left;
+}
+@media (max-width: 999px) {
+  /* 조작줄이 여러 줄로 늘어나면 그 높이(100%)와 상단 제목·여백을 함께 뺀다. */
+  .eh-pregame-body { max-height: min(72dvh, calc(100dvh - 100% - 128px)); }
+}
+.eh-pregame-body p, .eh-team-plan p { margin: 5px 0; }
+.eh-pregame-body > strong { color: #adecd9; }
+.eh-pregame-body dl { margin: 10px 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; align-items: center; }
+.eh-pregame-body dt { color: #a3c3d6; }
+.eh-pregame-body dd { margin: 0; }
+.eh-pregame-body dd select { width: 100%; padding: 6px; background: #193d51; color: #fff; border: 1px solid #66889c; border-radius: 5px; font-size: inherit; }
+.eh-start-guide { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px; margin: 0 0 12px; padding: 0; list-style-position: inside; }
+.eh-start-guide li { background: #1c4050; padding: 8px; border-radius: 5px; word-break: keep-all; }
+.eh-start-guide li::marker { color: #88e1c4; font-weight: 800; }
+.eh-team-plan { margin: 8px 0; padding: 9px; background: #19374a; color: #ecf6fb; font-size: 12px; line-height: 1.55; border-radius: 6px; }
+.eh-team-plan .eh-plan-member { padding: 4px 0; border-bottom: 1px solid #ffffff21; }
+.eh-plan-member > span { display: block; color: #a3e4d9; }
+.eh-team-plan small, .eh-pregame-body > small { color: #c3d6e1; font-size: 12px; }
+.simulation-roster-team .eh-plan-toggle { margin-top: 3px; padding: 6px; overflow-wrap: anywhere; }
+.simulation-roster-workspace .simulation-roster-teams { grid-template-rows: auto auto minmax(0, 1fr); }
+.simulation-roster-workspace .simulation-roster-teams > p { margin: 4px 0 8px; font-size: 12px; line-height: 1.4; }
+.simulation-roster-workspace .simulation-roster-team .observer-team-strategy { color: #1c465f; }
+.eh-plan-toggle > summary { cursor: pointer; font-size: 12px; font-weight: 700; }
+.simulation-roster-team .eh-strategy-note { margin: 3px 7px 6px; font-size: 12px; line-height: 1.4; }
+@media (max-width: 680px) {
+  .eh-pregame-brief > summary span { display: none; }
+  .eh-start-guide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
