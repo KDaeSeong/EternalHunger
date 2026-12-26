@@ -1,6 +1,8 @@
 - 완료: 시뮬 종료 후 LP/랭킹/유저 저장 흐름과 결과 화면 반영 1차 정리
 # Eternal Hunger 남은 작업 목록
 
+> 게임 전체 범위와 상태는 [이터널 헝거 완성 기준표](docs/eternal-hunger-completion.md)에서 확인한다. 아래는 이전 작업 기록이다.
+
 ## 최근 반영
 - stepA128: simulation/page.js shadow 계열 runtime risk 10건 정리, strict runtime eslint(no-shadow/no-redeclare 포함) error 0, client build 통과
 - strict runtime risk 체크(no-undef/no-use-before-define/build)는 stepA127 기준 0 error
