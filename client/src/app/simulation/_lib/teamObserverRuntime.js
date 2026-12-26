@@ -176,6 +176,8 @@ export function describeObserverReason(event = {}) {
   const recordsMove = event.moved === true || event.kind === 'move';
   const labels = {
     'flee:low_hp': '체력이 낮아 후퇴', 'flee:forbidden': '금지구역에서 이탈',
+    'flee:pursuit': '전투 복귀 전 추격자를 피해 후퇴', pursuit: '전투 복귀 전 추격자 접근',
+    'flee:lethal_contact': '도착지에서 치명적인 기본 공격을 피해 후퇴', lethal_contact: '도착지에서 엄호 없이 공격에 노출',
     'flee:team_outnumbered': '현장 인원·전력 열세로 후퇴', 'flee:team_power_gap': '현장 팀 전력 열세로 후퇴',
     'flee:power_gap': '전력 열세로 후퇴', low_hp: '체력이 낮아 후퇴', forbidden: '금지구역에서 이탈',
     power_gap: '전력 열세로 후퇴', team_outnumbered: '현장 인원·전력 열세로 후퇴',
@@ -183,6 +185,7 @@ export function describeObserverReason(event = {}) {
     avoid_low_hp: '체력을 보존하며 교전 회피', escape: '위험에서 이탈',
     chase: '상대 추격', tac_blink_escape: '블링크로 이탈', knockback: '넉백으로 밀려남',
     retreat_cooldown: '직전 위험 지역 즉시 복귀 보류',
+    guard_recovery: '동료가 다시 움직일 때까지 엄호',
     team_regroup: event.moved === false ? '팀원 합류 대기' : recordsMove ? '팀원에게 합류 이동' : '팀 합류 목표',
     team_regroup_wait: '안전한 합류 경로를 기다림',
     team_rotate: event.moved === false ? '팀 공동 목표 지역 유지' : recordsMove ? '팀 공동 목표로 이동' : '팀 공동 목표',

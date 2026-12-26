@@ -3,12 +3,13 @@ import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic
 import { getActiveStatusEffects, getStoredActiveStatusEffects, getForcedControlEffect, canBasicAttackByStatus } from '../../../utils/statusLogic.js';
 import { areSameTeam, getActorTeamId } from './teamRuntime.js';
 import { isAiRecoveryLocked } from './survivorLifecycleRuntime.js';
-import { findCharacterSkillChoice, getCharacterCastInvalidReason } from './characterCastRuntime.js';
+import { findAfterBattleHeal, findCharacterSkillChoice, getCharacterCastInvalidReason } from './characterCastRuntime.js';
 import { simulationRandom } from '../../../utils/simulationRandom.js';
 import { getCombatSpaceId, shareCombatSpace, WORLD_COMBAT_SPACE } from '../../../utils/combatSpaceLogic.js';
 import { observeCombatParticipation } from './combatParticipationObservationRuntime.js';
 import { activeFocusId, chooseBasicFocus, compareTeamTargets, FOCUS_DURATION_SEC, imminentBasicFocus, setTeamFocus, sharedTargetId } from './squadFocusRuntime.js';
 import { chooseSquadApproach, keepPendingHealInRange, planSquadAssist, planSquadSpacing, steerSquadPursuit } from './squadPositioningRuntime.js';
+import { alignSpatialPatrols } from './squadPatrolRuntime.js';
 import { canObserveActor, spatialDistance, getSpatialStats, planSpatialApproach, planSpatialPatrol, rememberSpatialContact,
   getForcedControlMotion, isInBasicAttackRange, SPATIAL_STEP_SEC } from './combatSpatialRuntime.js';
 
@@ -96,6 +97,13 @@ export function findNextCombatAction(survivorMap, nowSec, newDeadIds = [], setti
     if (observing && precedes(candidate, actorCandidate)) actorCandidate = candidate;
     if (precedes(candidate, next)) next = candidate;
   };
+  const patrols = [];
+  const patrol = (actor) => {
+    const step = planSpatialPatrol(actor, nowSec);
+    if (step && settings.teamCombatEnabled !== false && !isAiRecoveryLocked(actor, nowSec)
+      && Number(actor._actionReadyAtSec || 0) <= nowSec && step.atSec <= roundCombatTime(nowSec + SPATIAL_STEP_SEC)) patrols.push(actor);
+    consider(step, actor);
+  };
   for (const actor of roster) {
     actorCandidate = null;
     // Capture the candidates already considered by this one production pass.
@@ -139,7 +147,7 @@ export function findNextCombatAction(survivorMap, nowSec, newDeadIds = [], setti
       continue;
     }
     if (actor._pendingCharacterCast) {
-      if (actor._pendingCharacterCast.def?.type === 'heal_skill') healing.push(actor);
+      if (['heal_skill', 'shield_skill'].includes(actor._pendingCharacterCast.def?.type)) healing.push(actor);
       consider({ actorId: idOf(actor), targetId: actor._pendingCharacterCast.targetId,
         atSec: Math.max(nowSec, actor._pendingCharacterCast.releaseAtSec), actionType: 'skill_release' }, actor);
       record?.('pending_cast');
@@ -159,7 +167,14 @@ export function findNextCombatAction(survivorMap, nowSec, newDeadIds = [], setti
       record?.('recovery_locked');
       continue;
     }
-    if (!actor._combatIntent) { consider(planSpatialPatrol(actor, nowSec), actor); record?.('no_intent_patrol'); continue; }
+    if (!actor._combatIntent) {
+      const care = findAfterBattleHeal(actor, roster, nowSec, settings);
+      if (care) consider({ actorId: idOf(actor), targetId: care.targetId, atSec: nowSec,
+        choice: care, actionType: 'skill_start', afterBattle: true }, actor);
+      else patrol(actor);
+      record?.(care ? 'after_battle_heal' : 'no_intent_patrol');
+      continue;
+    }
     const opponents = getCombatIntentOpponents(actor, roster, nowSec);
     if (intent.focusTargetId) {
       const mark = activeFocusId(actor, nowSec);
@@ -169,7 +184,7 @@ export function findNextCombatAction(survivorMap, nowSec, newDeadIds = [], setti
     if (!opponents.length) {
       const searching = planSpatialApproach(actor, null, nowSec, roster);
       if (searching) consider(searching, actor);
-      else { actor._combatIntent = null; consider(planSpatialPatrol(actor, nowSec), actor); }
+      else { actor._combatIntent = null; patrol(actor); }
       record?.(searching ? 'no_opponents_last_seen' : 'no_opponents_patrol');
       continue;
     }
@@ -217,6 +232,7 @@ export function findNextCombatAction(survivorMap, nowSec, newDeadIds = [], setti
     }
     record?.('basic_in_range', opponents);
   }
+  if (patrols.length) alignSpatialPatrols(patrols, roster, nowSec, settings.guardRetreatLanding);
   for (const medic of healing) keepPendingHealInRange(medic, roster, nowSec, settings);
   if (observing) observeCombatParticipation(observeCombatRuntime, { stage: 'actor_schedule', nowSec,
     roster: [...survivorMap.values()], newDeadIds, wildlifeAssistIds, scheduled: next, actorCandidates });

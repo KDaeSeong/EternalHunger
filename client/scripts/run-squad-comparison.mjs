@@ -1,4 +1,4 @@
-// From client: node scripts/run-squad-comparison.mjs <old-client> <output-dir> [parallelism] [--extended|--formation] [--baseline-only] [--base-catalog]
+// From client: node scripts/run-squad-comparison.mjs <old-client> <output-dir> [parallelism] [--extended|--formation] [--baseline-only] [--base-catalog|--catalog-file=path] [--previous=folder]
 // The baseline may be measured during development. Resume without --baseline-only after rebuilding the engine ID.
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -10,7 +10,11 @@ const [old, folder, workers = '2', ...flags] = process.argv.slice(2);
 // A prior candidate can supply the read-only baseline once the same engine
 // and every original input, seed and lineup have been checked.
 const saved = flags.filter(flag => flag.startsWith('--previous='));
-const options = flags.filter(flag => !saved.includes(flag));
+const pinned = flags.filter(flag => flag.startsWith('--catalog-file='));
+const options = flags.filter(flag => !saved.includes(flag) && !pinned.includes(flag));
+assert.ok(pinned.length <= 1 && (!pinned.length || (pinned[0].length > '--catalog-file='.length
+  && !options.includes('--base-catalog'))), 'Use one shared catalog source');
+const sharedCatalog = pinned.length ? resolve(pinned[0].slice('--catalog-file='.length)) : '';
 assert.ok(saved.length <= 1 && (!saved.length || saved[0].length > '--previous='.length));
 const previous = saved.length ? resolve(saved[0].slice('--previous='.length)) : null;
 assert.ok(options.every(option => ['--extended', '--formation', '--baseline-only', '--base-catalog'].includes(option)));
@@ -41,6 +45,12 @@ for (const style of ['balanced', 'attack', 'growth', 'ambush', 'avoid']) {
 }
 const roots = { base: resolve(old), next: resolve(current) };
 const baseCatalog = resolve(roots.base, 'src/app/simulation/_generated/guestItemCatalog.generated.js');
+// Historical samples may already have pinned the item definitions from a third
+// revision. Apply those inputs to both runs, including a fresh baseline run.
+if (sharedCatalog) {
+  assert.ok(existsSync(sharedCatalog), 'Missing shared item catalog');
+  console.log('Using the supplied item catalog for both engines. All input checks still apply.');
+}
 if (options.includes('--base-catalog')) {
   assert.ok(existsSync(baseCatalog), 'Expected baseline item catalog');
   console.log('Pinning original item inputs for both engines. Catalog changes require a separate production test.');
@@ -104,7 +114,8 @@ function run(index, args, version) {
   return new Promise((accept, reject) => {
     const env = { ...process.env, NODE_NO_WARNINGS: '1' };
     delete env.EH_SQUAD_GUEST_SKILLS;
-    env.EH_SQUAD_CATALOG_URL = options.includes('--base-catalog') && version === 'next' ? pathToFileURL(baseCatalog).href : '';
+    env.EH_SQUAD_CATALOG_URL = sharedCatalog ? pathToFileURL(sharedCatalog).href
+      : options.includes('--base-catalog') && version === 'next' ? pathToFileURL(baseCatalog).href : '';
     env.EH_SQUAD_EXTENDED = extended ? '1' : '0';
     env.EH_SQUAD_FORMATION = formation ? '1' : '0';
     env.EH_SQUAD_FORMATION_URL = new URL('./lib/squad-formation-metrics.mjs', import.meta.url).href;

@@ -9,7 +9,8 @@ const { getCombatSpaceId } = await import('../src/utils/combatSpaceLogic.js');
 const { assignStrategies, SQUAD_STRATEGIES } = await import('../src/app/simulation/_lib/squadStrategyRuntime.js');
 const { SIMULATION_ENGINE_VERSION } = await import('../src/app/simulation/_generated/simulationEngineVersion.js');
 // Both versions must use the same observer, even if the baseline predates these counters.
-const { auditDisengagement } = await import(process.env.EH_SQUAD_METRICS_URL || './lib/squad-disengagement-metrics.mjs');
+const { auditDisengagement, countRetreatWindows, isRetreatMove } =
+  await import(process.env.EH_SQUAD_METRICS_URL || './lib/squad-disengagement-metrics.mjs');
 const formation = process.env.EH_SQUAD_FORMATION === '1';
 const { createFormationAudit } = formation ? await import(process.env.EH_SQUAD_FORMATION_URL || './lib/squad-formation-metrics.mjs') : {};
 const { isInBasicAttackRange, isInSpatialSkillRange } = await import('../src/app/simulation/_lib/combatSpatialRuntime.js');
@@ -69,6 +70,7 @@ async function measure(fixture, index, rotation) {
   for (const t of teams) assert.equal(survivors.filter(a => a.teamId === t.id).length, 3);
   const alone = new Set(), groups = teams.map(() => []);
   const contacts = new Map(), formations = new Map(), retreats = [];
+  const retreatPositions = new Map();
   let prevSec = 0, cursor = 0, prevDay = 0;
   function onFrame(frame, { events }) {
     audit?.frame(frame, events);
@@ -95,12 +97,8 @@ async function measure(fixture, index, rotation) {
     for (; cursor < events.length; cursor++) {
       const e = events[cursor];
       if (e.kind === 'elimination' && alone.has(e.victimId)) owner.get(e.victimId).isolatedDeaths++;
-      if (e.kind === 'elimination') {
-        for (const r of retreats) if (r.id === e.victimId && e.at.sec <= r.until) r.dead = true;
-      }
-      if ((e.kind === 'move' || e.kind === 'retreat') && e.retreatOutcome === 'moved' && owner.has(e.who)) {
-        owner.get(e.who).retreatMoves++;
-        retreats.push({ id: e.who, until: e.at.sec + 20 });
+      if (isRetreatMove(e) && owner.has(e.who)) {
+        retreats.push({ id: e.who, index: cursor, until: e.at.sec + 20 });
       }
       if (e.kind === 'battle') {
         const a = owner.get(e.a), b = owner.get(e.b);
@@ -148,23 +146,28 @@ async function measure(fixture, index, rotation) {
     }
     for (let i = retreats.length - 1; i >= 0; i--) {
       const r = retreats[i], t = owner.get(r.id);
-      if (r.dead) t.retreatDeaths++;
-      else if (frame.matchSec < r.until) continue;
-      else {
-        const rows = groups[Number(t.id.slice(5)) - 1];
-        if (rows.length > 1 && rows.some(a => a._id === r.id)) {
-          if (alone.has(r.id)) t.retreatAlone++;
-          else t.retreatJoined++;
-        }
+      if (frame.matchSec < r.until) continue;
+      const rows = groups[Number(t.id.slice(5)) - 1];
+      if (rows.length > 1 && rows.some(a => a._id === r.id)) {
+        retreatPositions.set(r.index, alone.has(r.id) ? 'alone' : 'joined');
       }
       retreats.splice(i, 1);
     }
   }
   const { events, finalFrame, evidence } = await runRandomIsolationMatch(input, { onFrame });
+  countRetreatWindows(events, owner, retreatPositions);
   audit?.finish(events);
   const previous = new Map();
+  const careCounts = () => ({ casts: 0, heals: 0, cancelled: 0, restored: 0, overheal: 0 });
+  const healingByContext = { combat: careCounts(), afterBattle: careCounts(), revival: careCounts() };
+  const careByCast = new Map();
+  const untreatedRevivals = new Set();
+  const woundCasts = new Set();
+  let woundHeals = 0;
   for (const e of events) {
     const team = owner.get(e.who);
+    if (e.kind === 'revive') untreatedRevivals.add(e.who);
+    if (e.kind === 'elimination') untreatedRevivals.delete(e.victimId);
     if (e.kind === 'battle') {
       const a = owner.get(e.a), b = owner.get(e.b);
       if (!a || !b || a === b) continue;
@@ -183,15 +186,36 @@ async function measure(fixture, index, rotation) {
       && owner.get(e.targetId) === team && e.targetId !== e.who && kits.get(e.who)?.[e.slot]?.type === 'heal_skill';
     if (e.kind === 'skill_cast') {
       team.casts++;
-      if (allyHeal) team.healStarts++;
+      if (allyHeal) {
+        team.healStarts++;
+        const context = e.aiReason === 'revival_aid' ? 'revival' : e.afterBattle ? 'afterBattle' : 'combat';
+        assert.ok(e.castId && !careByCast.has(e.castId));
+        if (context === 'revival') assert.ok(untreatedRevivals.delete(e.targetId), 'Only one cast per revived life');
+        const bucket = healingByContext[context];
+        careByCast.set(e.castId, bucket);
+        bucket.casts++;
+        if (e.aiReason === 'recent_wound') woundCasts.add(e.castId);
+      }
       if (e.aiReason === 'preemptive_heal') team.earlyHealStarts++;
     }
     if (e.kind === 'skill_cancel') {
       team.cancelled++;
-      if (allyHeal) team.healStops++;
+      if (allyHeal) {
+        team.healStops++;
+        careByCast.get(e.castId).cancelled++;
+      }
       if (allyHeal && e.reason === 'out_of_range') team.healRangeStops++;
     }
-    if (e.kind === 'skill' && e.heal > 0 && owner.get(e.targetId) === team && e.targetId !== e.who) team.allyHeals++;
+    if (e.kind === 'skill' && careByCast.has(e.castId) && Number.isFinite(e.overheal)) {
+      careByCast.get(e.castId).overheal += e.overheal;
+    }
+    if (e.kind === 'skill' && e.heal > 0 && owner.get(e.targetId) === team && e.targetId !== e.who) {
+      team.allyHeals++;
+      const bucket = careByCast.get(e.castId);
+      bucket.heals++;
+      bucket.restored += e.heal;
+      if (woundCasts.has(e.castId)) woundHeals++;
+    }
     if (['team_strike', 'skill_cast'].includes(e.kind) && e.previousFocusId && e.previousFocusId !== e.targetId) team.switches++;
     if (e.kind === 'elimination') team.kills++;
     if (e.kind === 'damage' && owner.has(e.targetId) && owner.get(e.targetId) !== team) team.damage += Number(e.hpDamage || 0);
@@ -223,7 +247,18 @@ async function measure(fixture, index, rotation) {
     assert.ok(t.pursuits >= t.caught && t.pursuits >= t.pursuitDeaths && t.pursuits >= t.pursuitKills);
     for (const k of ['isolated', 'member', 'postGrowthAlone', 'postGrowth', 'dayOneAlone', 'dayOneMember', 'damage']) t[k] = +t[k].toFixed(3);
   }
+  const buckets = Object.values(healingByContext);
+  for (const bucket of buckets) assert.ok(bucket.heals + bucket.cancelled <= bucket.casts);
+  for (const [key, total] of [['casts', 'healStarts'], ['heals', 'allyHeals'], ['cancelled', 'healStops']]) {
+    assert.equal(buckets.reduce((n, bucket) => n + bucket[key], 0), teams.reduce((n, team) => n + team[total], 0));
+  }
+  // 기존 비교기의 비전투 합계는 유지하고, 일반 교전 후와 부활 치료는 별도로 공개한다.
+  const field = key => healingByContext.afterBattle[key] + healingByContext.revival[key];
+  assert.ok(woundHeals <= woundCasts.size);
   return { engine: SIMULATION_ENGINE_VERSION, seed, index, rotation, lineup: digest(fixture.survivors), input: digest(input),
+    afterBattle: { casts: field('casts'), heals: field('heals'), restored: field('restored') },
+    healingByContext,
+    recentWounds: { casts: woundCasts.size, heals: woundHeals },
     winner, end: evidence.ending.atSec, count: events.length, events: evidence.eventDigest, frames: evidence.frameDigest,
     final: digest(finalFrame), rng: digest(evidence.random), teams, ...(traceTeam ? { losses } : {}) };
 }

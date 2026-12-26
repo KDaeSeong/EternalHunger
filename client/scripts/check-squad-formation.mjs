@@ -11,10 +11,10 @@ const { getRuleset } = await import('../src/utils/rulesets.js');
 const graph = { a: ['b', 'c'], b: ['a', 'd'], c: ['a', 'd'], d: ['b', 'c'] };
 const actor = (_id, teamSlot, extra = {}) => ({ _id, name: _id, teamId: 't', teamSlot, zoneId: 'a',
   hp: 100, maxHp: 100, inventory: [], simCredits: 400, stats: { attackPower: 20, defense: 10 }, ...extra });
-function world(publicItems = []) {
+function world(publicItems = [], zoneGraph = graph) {
   const ruleset = structuredClone(getRuleset('ER_S11'));
-  const zones = Object.keys(graph).map(zoneId => ({ zoneId, name: zoneId })), mapObj = { zones };
-  return { mapObj, zones, zoneGraph: graph, publicItems, ruleset, forbiddenIds: new Set(),
+  const zones = Object.keys(zoneGraph).map(zoneId => ({ zoneId, name: zoneId })), mapObj = { zones };
+  return { mapObj, zones, zoneGraph, publicItems, ruleset, forbiddenIds: new Set(),
     nextSpawn: { fieldResources: createFieldResources(mapObj, publicItems, ruleset) },
     craftables: buildCraftableItems(publicItems), itemMetaById: buildItemMetaById(publicItems),
     itemNameById: buildItemNameById(publicItems), itemKeyById: buildItemKeyById(publicItems),
@@ -176,6 +176,71 @@ for (const kind of ['direct', 'distant', 'shared']) for (const reverse of [false
     }
   });
 }
+for (const reverse of [false, true]) check('같은 재료 공급지로 갈 수 있으면 남은 1초만 기다린 뒤 각자 이동 비용을 낸다', () => {
+  const { state, one, two } = early('direct');
+  two._actionReadyAtSec = 11;
+  const first = tick(state, reverse ? [two, one] : [one, two], 10, .01);
+  assert.equal(first.moves.length, 0);
+  assert.equal(first.byId.two._actionReadyAtSec, 11);
+  const next = tick(state, first.rows, 11, .01);
+  assert.equal(next.moves.length, 2);
+  assert.ok(next.rows.every(row => row.zoneId === 'c' && row._growthReadyAtSec === 14));
+});
+function stagedSupply() {
+  const catalog = structuredClone(items);
+  catalog.push({ ...catalog[0], _id: 'here', name: '현장 재료', spawnZones: ['a'] },
+    { ...catalog[5], _id: 'second', name: '두 번째 모자',
+      recipe: { ingredients: [{ itemId: 'here', qty: 1 }, { itemId: 'raw', qty: 1 }] } });
+  const state = { ...world(catalog), nextDay: 1, nextPhase: 'morning', phaseIdxNow: 0 };
+  const one = equipped('one', 1, 1), two = equipped('two', 2, 2);
+  two.routePlanTargetItemIds[4] = 'second';
+  return { state, one, two };
+}
+for (const reverse of [false, true]) check('첫날 채집을 마치면 바로 같은 공급지로 이동하고 실제 재고만 소진한다', () => {
+  const { state, one, two } = stagedSupply();
+  const others = ['a', 'b'].map(zoneId => actor('enemy-' + zoneId, 1, { zoneId, teamId: 'other', _growthReadyAtSec: 60 }));
+  const { a, b } = state.nextSpawn.fieldResources.byZone;
+  b.raw.initial = b.raw.remaining = 2;
+  const first = tick(state, [...(reverse ? [two, one] : [one, two]), ...others], 10, .01);
+  assert.equal(first.moves.length, 0);
+  assert.equal(first.byId.one._teamRegroup.status, 'growth_wait');
+  assert.deepEqual(first.byId.one._teamRegroup.waitingFor.map(row => row.who), ['two']);
+  assert.equal(first.byId.one._growthReadyAtSec, undefined);
+  assert.equal(first.byId.two._growthReadyAtSec, 11);
+  assert.equal(a.here.taken, 1);
+  assert.equal(b.raw.taken, 0);
+  const next = tick(state, first.rows, 11, .01);
+  assert.equal(next.moves.length, 2);
+  assert.ok(next.moves.every(e => e.to === 'b' && e.etaSec === 3 && e.reason === 'growth_farm'));
+  assert.ok(next.rows.filter(row => row.teamId === 't').every(row => row._growthReadyAtSec === 14));
+  assert.equal(b.raw.taken, 2);
+});
+check('장비를 갖춘 동료도 현재 채집을 마칠 때까지 한 번만 기다렸다가 움직인다', () => {
+  const { state, one, two } = stagedSupply();
+  const first = tick(state, [equipped('ready', 3, 5), one, two], 10, .01);
+  assert.equal(first.moves.length, 0);
+  assert.equal(first.byId.ready._growthReadyAtSec, undefined);
+  assert.equal(first.byId.one._growthReadyAtSec, undefined);
+  assert.equal(first.byId.two._growthReadyAtSec, 11);
+  const next = tick(state, first.rows, 11, .01);
+  assert.ok(next.rows.every(row => row.zoneId === 'b'));
+  assert.equal(next.byId.ready._growthReadyAtSec, 31);
+  assert.equal(next.byId.one._growthReadyAtSec, 14);
+  assert.equal(next.byId.two._growthReadyAtSec, 14);
+});
+for (const kind of ['scarce', 'waited', 'recovery', 'night', 'solo', 'different']) {
+  check('재고 부족·반복 대기·체력 저하·보호 시간 종료·경로 불일치에 출발을 미루지 않는다', () => {
+    const { state, one, two } = stagedSupply();
+    if (kind === 'scarce') state.nextSpawn.fieldResources.byZone.b.raw.remaining = 1;
+    if (kind === 'waited') one._teamRegroup = { status: 'growth_wait' };
+    if (kind === 'recovery') two.hp = 15;
+    if (kind === 'night') state.nextPhase = 'night';
+    if (kind === 'solo') state.isSoloMatch = true;
+    if (kind === 'different') two.routePlanTargetItemIds[4] = 'head';
+    const run = tick(state, [one, two], 10, .01);
+    assert.ok(run.moves.some(e => e.who === 'one' && e.to === 'b' && e.reason === 'growth_farm'));
+  });
+}
 for (const kind of ['distinct', 'scarce', 'pending', 'reentry', 'contact', 'longer', 'other_team', 'solo']) {
   check('재료 부족·위험·우회·행동 제약이 있으면 원래 개인 채집처를 유지한다', () => {
     const { state, one, two } = early(kind === 'longer' ? 'distant' : kind);
@@ -241,5 +306,76 @@ check('같은 경로를 택해도 개인 이동 판정을 생략하지 않는다
   const run = tick(state, [one, two], 10, .99);
   assert.equal(run.moves.length, 0);
   assert.equal(state.nextSpawn.fieldResources.byZone.c.raw.taken, 0);
+});
+for (const reverse of [false, true]) check('두 출발지에 적이 있으면 전원이 닿는 빈 곳에서 합류한다', () => {
+  const state = { ...world(items), nextDay: 1, nextPhase: 'morning', phaseIdxNow: 0 };
+  const team = [equipped('lead', 1, 5), { ...equipped('wing', 2, 5), zoneId: 'd' },
+    { ...equipped('last', 3, 5), zoneId: 'd' }];
+  const others = ['a', 'b', 'd'].map(zoneId => actor('enemy-' + zoneId, 1,
+    { zoneId, teamId: 'other', _growthReadyAtSec: 60 }));
+  const run = tick(state, [...(reverse ? team.reverse() : team), ...others], 10);
+  assert.equal(run.moves.length, 3);
+  assert.ok(run.moves.every(e => e.reason === 'team_regroup' && e.to === 'c' && e.etaSec === 3));
+  for (const row of run.rows.filter(a => a.teamId === 't')) {
+    assert.equal(row._actionReadyAtSec, 13);
+    assert.equal(row._growthReadyAtSec, 30);
+    assert.equal(row._teamRegroup.rallySelection.reachableCount, 3);
+    assert.equal(row._teamRegroup.companionsAtTarget, 0);
+  }
+});
+check('빈 집결지의 일방통행과 개인 행동 시각을 지키며 앞선 대원만 먼저 이동한다', () => {
+  const state = { ...world(), zoneGraph: { a: ['b', 'c'], b: [], c: [], d: ['c'] } };
+  const run = tick(state, [actor('lead', 1), actor('wing', 2, { zoneId: 'd', _growthReadyAtSec: 402 })]);
+  assert.deepEqual(run.moves.map(e => [e.who, e.to]), [['lead', 'c']]);
+  assert.equal(run.byId.wing.zoneId, 'd');
+  assert.equal(run.byId.wing._growthReadyAtSec, 402);
+  assert.equal(run.byId.lead._teamRegroup.rallyWindow.expectedAtSec, 405);
+  const next = tick(state, run.rows, 402);
+  assert.ok(next.rows.every(a => a.zoneId === 'c'));
+});
+check('모두 갈 수 있는 빈 지역이 없으면 금지구역과 적을 가로지르지 않는다', () => {
+  const state = { ...world(), forbiddenIds: new Set(['c']) };
+  const run = tick(state, [actor('lead', 1), actor('wing', 2, { zoneId: 'd' }),
+    actor('enemy', 1, { zoneId: 'b', teamId: 'other', _growthReadyAtSec: 420 })]);
+  assert.equal(run.moves.length, 0);
+  assert.equal(run.byId.wing._teamRegroup.status, 'enemy_path');
+});
+for (const limited of [false, true]) check('개인 채집은 같은 재료를 구할 수 있는 빈 이웃에서만 대체한다', () => {
+  const { state, one } = early('direct');
+  const two = { ...equipped('two', 2, 5), zoneId: 'd', _growthReadyAtSec: 20 };
+  const other = actor('enemy', 1, { teamId: 'other', zoneId: 'b', _growthReadyAtSec: 20 });
+  if (limited) state.nextSpawn.fieldResources.byZone.c.raw.remaining = 0;
+  const run = tick(state, [one, two, other], 10, .01);
+  assert.equal(run.byId.one.zoneId, limited ? 'b' : 'c');
+  assert.equal(run.byId.one._growthReadyAtSec, 13);
+  assert.ok(run.byId.one.inventory.some(item => item.itemId === 'raw'));
+});
+for (const reverse of [false, true]) check('서로 다른 출발지에서 같은 빈 공급지 하나를 중복 선택하지 않는다', () => {
+  const catalog = structuredClone(items);
+  catalog[0].spawnZones = ['b', 'b2', 'c'];
+  const state = { ...world(catalog, { a: ['b', 'c'], d: ['b2', 'c'], b: ['a'], b2: ['d'], c: ['a', 'd'] }),
+    nextDay: 1, nextPhase: 'morning', phaseIdxNow: 0 };
+  const team = [equipped('one', 1, 3), { ...equipped('two', 2, 3), zoneId: 'd' }];
+  const others = ['b', 'b2'].map(zoneId => actor('enemy-' + zoneId, 1,
+    { zoneId, teamId: 'other', _growthReadyAtSec: 60 }));
+  const run = tick(state, [...(reverse ? team.reverse() : team), ...others], 10, .01);
+  assert.equal(run.byId.one.zoneId, 'c');
+  assert.equal(run.byId.two.zoneId, 'b2');
+  assert.equal(state.nextSpawn.fieldResources.byZone.c.raw.taken, 1);
+  assert.equal(state.nextSpawn.fieldResources.byZone.b2.raw.taken, 1);
+});
+for (const zoneId of ['a', 'b']) check('두 부위가 남은 대원과 엇갈리거나 새 행동을 시작하지 않는다', () => {
+  const state = world(items);
+  const ready = { ...equipped('ready', 1, 5), zoneId };
+  const worker = { ...equipped('worker', 2, 3), _growthReadyAtSec: 405 };
+  const wait = tick(state, [ready, worker]);
+  assert.equal(wait.byId.ready.zoneId, zoneId);
+  assert.equal(wait.byId.ready._growthReadyAtSec, undefined);
+  assert.equal(wait.byId.worker._growthReadyAtSec, 405);
+  const join = tick(state, wait.rows, 405, .01);
+  assert.ok(join.rows.every(row => row.zoneId === 'b'));
+  assert.equal(join.byId.worker._growthReadyAtSec, 408);
+  assert.equal(join.byId.ready._growthReadyAtSec, zoneId === 'a' ? 425 : undefined);
+  assert.ok(join.byId.worker.inventory.some(item => item.itemId === 'raw'));
 });
 console.log(JSON.stringify({ checks, pass: true, scope: '합류 후 장비 수집·회복·최종 구역 이동' }));

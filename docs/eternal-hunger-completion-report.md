@@ -1,5 +1,7 @@
 # 이터널 헝거 완성 기준 적용 결과
 
+전투·팀플레이의 후속 결과는 [치유·후퇴 원인과 같은 편성 113쌍 대조](eternal-hunger-squad-aid-and-retreat-2026-12-26.md)에 정리했다. 아래 비교는 당시의 기준과 결과를 보존한다.
+
 [전체 기준표](eternal-hunger-completion.md) · 2026-12-26 · 비교 기준 커밋 `7f402df6` · Windows, Node.js 24.13.0, 로컬 출시 빌드
 
 이번 범위는 101개 중 99개다. 경기 준비 16개는 [시작 전 점검](eternal-hunger-entry-audit.md), 경기 진행 40개는 [경기 판단 점검](eternal-hunger-match-audit.md), 보관·계정·운영 16개는 [기록 점검](eternal-hunger-storage-audit.md)에 정리했다. 아래에는 관전·결과 17개와 성능·종합 판정 10개를 기록한다. 항목 수에는 동작을 유지하면서 재검사한 경우와 환경에 따라 일부만 확인한 경우가 모두 포함된다. R04 전경·실물 기기와 R05 사람 평가는 요청에 따라 제외했다.

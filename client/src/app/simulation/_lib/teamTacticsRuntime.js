@@ -8,7 +8,8 @@ import { chooseTeamResourceMove } from './teamResourceGoalRuntime.js';
 import { chooseTeamPurchaseMove } from './teamPurchaseGoalRuntime.js';
 import { getRetreatAvoidZoneId, getRetreatExit } from './retreatDecisionMemoryRuntime.js';
 import { preferRetreatLanding, reviewRetreatDeparture } from './squadWithdrawalRuntime.js';
-import { alignOpeningRoutes, distributeOpeningSupply } from './squadFormationRuntime.js';
+import { alignOpeningRoutes, canShareOpeningSupply, distributeOpeningSupply, pickClearOpeningSource } from './squadFormationRuntime.js';
+import { isOpeningFarmPhase } from './pvpPhaseRuntime.js';
 import { planRallyWindow } from './teamRegroupRuntime.js';
 
 const idOf = (actor) => String(actor?._id || actor?.id || '');
@@ -134,7 +135,7 @@ export function pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds = new Se
 // the rest of a survival squad can use on its own turns. No prospective helper
 // contributes power, grants escape, or moves before actually taking a turn.
 export function pickTeamRetreatRoute(actor, roster, zoneGraph, forbiddenIds = new Set(), {
-  isSoloMatch = false, ruleset, ...options
+  isSoloMatch = false, ruleset, travelTime, ...options
 } = {}) {
   const fallback = () => pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds, options);
   const style = squadStrategy(actor);
@@ -164,7 +165,7 @@ export function pickTeamRetreatRoute(actor, roster, zoneGraph, forbiddenIds = ne
   const common = clear.filter(row => !blocked.has(row.nextStep));
   const usable = common.length ? common : clear;
   return usable.find(row => row.distance === 1 && taken.has(row.nextStep))
-    || pickSafeRouteCandidate(preferRetreatLanding(actor, roster, usable, zoneGraph, forbiddenIds, options.excludedZoneIds))
+    || pickSafeRouteCandidate(preferRetreatLanding(actor, roster, usable, zoneGraph, forbiddenIds, options.excludedZoneIds, travelTime))
     || fallback();
 }
 
@@ -206,7 +207,7 @@ function regroupPathBlockReason(actor, target, zoneGraph, forbiddenIds, maxDepth
 // Enemy-free join routes can be checked with one bounded graph traversal per
 // member. Do not repeatedly estimate combat power for every candidate/path.
 // An unfinished farmer remains at its real recipe; this never orders it away.
-function countRallyReachability(members, roster, zoneGraph, forbiddenIds, zones, stillGrowing) {
+function countRallyReachability(members, roster, zoneGraph, forbiddenIds, zones, stillGrowing, alternatives) {
   const counts = new Map(zones.map(zone => [zone, 0]));
   if (zones.length < 2) return counts;
   const enemies = new Set(liveRoster(members[0], roster)
@@ -215,6 +216,7 @@ function countRallyReachability(members, roster, zoneGraph, forbiddenIds, zones,
   for (const actor of members) {
     const from = String(actor.zoneId || '');
     const queue = [from], seen = new Set(queue), growing = stillGrowing(actor);
+    const depths = alternatives && [0];
     if (!zoneGraph[from]) continue;
     for (let i = 0; i < queue.length; i += 1) {
       const zone = queue[i];
@@ -223,6 +225,18 @@ function countRallyReachability(members, roster, zoneGraph, forbiddenIds, zones,
       for (const next of (zoneGraph[zone] || []).map(String)) {
         if (seen.has(next) || forbiddenIds.has(next) || enemies.has(next)) continue;
         seen.add(next); queue.push(next);
+        // 이미 검사하는 안전 경로에서만 빈 집결지 후보를 모은다. 출발지가
+        // 서로 막혀도 다른 빈 지역에 모두 도달할 수 있는지 확인한다.
+        if (alternatives) {
+          const distance = depths[i] + 1;
+          depths.push(distance);
+          if (counts.has(next)) continue;
+          const candidate = alternatives.get(next) || { zone: next, count: 0, longest: 0, total: 0 };
+          candidate.count++;
+          candidate.longest = Math.max(candidate.longest, distance);
+          candidate.total += distance;
+          alternatives.set(next, candidate);
+        }
       }
     }
   }
@@ -239,16 +253,17 @@ function openingRendezvous({ members, farmer, roster, zoneGraph, forbiddenIds, g
   if (plan.stage !== 'opening' || !plan.targetId
     || members.some(row => Number(row.hp) <= Math.max(0, Number(ruleset?.ai?.recoverHpBelow ?? 38))
       || forbiddenIds.has(String(row.zoneId)))) return null;
-  // 이미 모인 팀은 마지막 한 부위 이전에도 실제 채집 경로가 같으면 동행한다.
-  // 흩어진 팀의 집결지를 미리 바꾸는 것은 기존의 마지막 제작 단계로 한정한다.
+  // 장비를 갖춘 동료가 이동 중인 채집자와 엇갈리지 않게 다음 한 칸을 본다.
+  // 채집자가 여럿이면 이미 모인 팀의 실제 성장 경로만 조율한다.
   const lastSlot = workers.length === 1 && plan.totalSlots === plan.completedSlots + 1;
   const together = members.every(row => String(row.zoneId) === from);
-  if (!lastSlot && (!together || ruleset?.pvp?.teamCombatEnabled === false
+  if (!lastSlot && ((!together && workers.length !== 1) || ruleset?.pvp?.teamCombatEnabled === false
     || getCombatSpaceId(farmer) !== WORLD_COMBAT_SPACE)) return null;
   const step = getOpeningStep(farmer);
   if (!step?.nextStep || getLocalTeamCombatants(farmer, roster).enemies.length) return null;
   let zone = String(step.nextStep);
-  if (!lastSlot && (zone === from || step.pending)) return null;
+  if (workers.length > 1 && (zone === from || step.pending)) return null;
+  if (!lastSlot && !together && !members.some(row => row !== farmer && String(row.zoneId) === zone)) return null;
   if (zone === from || (step.pending && together)) return { zone: from };
   let changes, assignments;
   if (workers.length > 1) {
@@ -299,6 +314,42 @@ function openingRendezvous({ members, farmer, roster, zoneGraph, forbiddenIds, g
     routes.set(actor, route);
   }
   return { zone, routes, changes, assignments, waitingAt: step.pending ? from : '' };
+}
+
+// 첫날 보호 시간에만 적용한다. 현장에서 채집·제작하는 동료는 이번 행동을
+// 그대로 실행한다. 같은 공급지가 필요한 선발자만 한 번 출발을 맞춘다.
+function syncOpeningDeparture(workers, roster, getOpeningStep, getRotationHold, nowSec, graph, forbiddenIds, spawnState) {
+  if (!spawnState?.fieldResources) return null;
+  const pending = new Set(), local = new Set();
+  for (const actor of workers) {
+    const step = getOpeningStep(actor);
+    const plan = actor._growthPlan;
+    if (!step?.nextStep || step.nextStep !== plan.nextStep || plan.stage !== 'opening') return null;
+    if (step.nextStep === String(actor.zoneId)) {
+      if (step.pending || !(plan.readyCraftId || plan.currentZoneItemIds?.length)) return null;
+      local.add(actor);
+      continue;
+    }
+    if (hasOpeningStopWork(actor, spawnState) || actor._teamRegroup?.status === 'growth_wait') return null;
+    if (step.pending) {
+      const hold = getRotationHold(actor);
+      if (hold?.reason !== 'action_wait' || !(hold.readyAtSec > nowSec && hold.readyAtSec <= nowSec + 1)) return null;
+      pending.add(idOf(actor));
+    }
+  }
+  if (pending.size + local.size === workers.length) return null;
+  // 접촉 중인 다른 팀이 있어도 기존 채집 경로를 그대로 두고 시각만 맞춘다.
+  // 새 경로로 바꾸거나 직전 재고를 확정된 획득으로 간주하지 않는다.
+  if (local.size) {
+    if (!canShareOpeningSupply(workers, local, spawnState.fieldResources)) return null;
+    for (const worker of local) pending.add(idOf(worker));
+    return pending;
+  }
+  if (!pending.size) return null;
+  const occupied = liveRoster(workers[0], roster).filter(row => !areSameTeam(workers[0], row)
+    && shareCombatSpace(workers[0], row)).map(row => String(row.zoneId));
+  if (occupied.includes(String(workers[0].zoneId))) return null;
+  return alignOpeningRoutes(workers, graph, forbiddenIds, occupied, spawnState.fieldResources) ? pending : null;
 }
 
 function hasOpeningStopWork(actor, spawnState) {
@@ -410,7 +461,15 @@ export function* buildTeamCoordinationSteps({
     };
     zones.sort((a, b) => compare(a, b));
     const previousRally = zones[0];
-    const reachable = countRallyReachability(members, roster, zoneGraph, forbiddenIds, zones, stillGrowing);
+    const recoverHpBelow = Math.max(0, Number(ruleset?.ai?.recoverHpBelow ?? 38));
+    const healthy = members.every((row) => Number(row.hp) > recoverHpBelow);
+    const alternatives = zones.length > 1 && safeMembers.length === members.length && healthy && getRotationHold
+      && !spawnState?.endgame && ruleset?.pvp?.teamCombatEnabled !== false
+      && getCombatSpaceId(ordered[0]) === WORLD_COMBAT_SPACE
+      && members.every(row => !stillGrowing(row) && !getRetreatAvoidZoneId(row) && !getRetreatExit(row))
+      && (isOpeningFarmPhase(day, phase) || zones.every(zone => !metrics.get(zone).threat))
+      ? new Map() : null;
+    const reachable = countRallyReachability(members, roster, zoneGraph, forbiddenIds, zones, stillGrowing, alternatives);
     // Keep escorting an unfinished farmer whenever a teammate can safely
     // join it. An unreachable lone farmer must not prevent ready allies
     // from gathering elsewhere; its own real recipe is still left alone.
@@ -432,31 +491,70 @@ export function* buildTeamCoordinationSteps({
           && (zoneGraph[from] || []).map(String).includes(zone);
       });
     let rallyZone = escape ? String(escape.zoneId) : zones[0];
-    const rallySelection = escape ? { reason: 'retreat_rendezvous', who: idOf(escape), from: getRetreatAvoidZoneId(escape) }
+    let rallySelection = escape ? { reason: 'retreat_rendezvous', who: idOf(escape), from: getRetreatAvoidZoneId(escape) }
       : rallyZone !== previousRally ? { reason: 'reachable_rendezvous',
       previousZoneId: previousRally, previousReachableCount: reachable.get(previousRally),
       reachableCount: reachable.get(rallyZone) } : null;
     const leader = safeMembers.find((row) => String(row.zoneId) === rallyZone);
+    if (alternatives && reachable.get(rallyZone) < members.length) {
+      const common = [...alternatives.values()].filter(row => row.count === members.length)
+        .sort((a, b) => a.longest - b.longest || a.total - b.total || a.zone.localeCompare(b.zone))[0];
+      if (common) {
+        rallySelection = { reason: 'reachable_rendezvous', previousZoneId: rallyZone,
+          previousReachableCount: reachable.get(rallyZone), reachableCount: common.count };
+        rallyZone = common.zone;
+      }
+    }
     const farmer = getOpeningStep && !rallySelection && !spawnState?.endgame
       && safeMembers.find(row => stillGrowing(row) && String(row.zoneId) === rallyZone);
     const opening = farmer && openingRendezvous({ members: ordered, farmer, roster, zoneGraph, forbiddenIds,
       getOpeningStep, estimatePower, maxDepth: destinationDepth, ruleset, fieldResources: spawnState?.fieldResources });
+    const syncOpening = farmer && !opening && healthy && getRotationHold && isOpeningFarmPhase(day, phase)
+      && !spawnState?.endgame && ruleset?.pvp?.teamCombatEnabled !== false && zones.length === 1
+      && getCombatSpaceId(leader) === WORLD_COMBAT_SPACE && ordered.every(row => String(row.zoneId) === rallyZone
+        && (stillGrowing(row) || row._growthPlan?.openingComplete) && !getRetreatAvoidZoneId(row))
+      && syncOpeningDeparture(ordered.filter(stillGrowing), roster, getOpeningStep, getRotationHold, nowSec, zoneGraph, forbiddenIds, spawnState);
+    const occupied = !opening && healthy && managedGrowth && getOpeningStep && isOpeningFarmPhase(day, phase)
+      && !spawnState?.endgame && ruleset?.pvp?.teamCombatEnabled !== false && zones.length > 1
+      && getCombatSpaceId(leader) === WORLD_COMBAT_SPACE && members.some(stillGrowing)
+      ? new Set(liveRoster(leader, roster).filter(row => shareCombatSpace(leader, row)).map(row => String(row.zoneId))) : null;
+    const supplyRoutes = occupied && new Map();
+    if (occupied) for (const worker of ordered.filter(stillGrowing)) {
+      const route = pickClearOpeningSource(worker, ordered, zoneGraph, forbiddenIds, occupied, spawnState?.fieldResources, travelTime);
+      if (route) {
+        supplyRoutes.set(worker, route);
+        occupied.add(route.nextStep);
+      }
+    }
     if (opening) rallyZone = opening.zone;
     const separated = members.some((row) => String(row.zoneId) !== rallyZone);
     const grouped = !members.some(stillGrowing) && members.every((row) => String(row.zoneId) === rallyZone);
     // Synchronize only an already gathered, healthy squad in a safe region.
     // Opening farming, regrouping, danger/recovery and final-zone escape keep
     // their existing priorities; nobody is teleported or given a free action.
-    const recoverHpBelow = Math.max(0, Number(ruleset?.ai?.recoverHpBelow ?? 38));
-    const healthy = members.every((row) => Number(row.hp) > recoverHpBelow);
     const checkReadiness = grouped && getRotationHold && !spawnState?.endgame;
     // Waiting needs presence, not power. Keep the full assessment after the
     // hold callbacks so recipe planning reads their latest roster state.
     const atContact = checkReadiness && !(Number(day) === 1 && phase === 'morning')
       && getLocalTeamCombatants(leader, roster).enemies.length > 0;
     const canWaitForRotation = checkReadiness && healthy && !atContact;
+    // Arriving together does not mean everyone is ready to fight again.
+    // Only defer a voluntary rotation at a shared, currently clear landing.
+    // As soon as contact resumes, run the normal escape and combat decisions.
+    const reviewExit = canWaitForRotation && ruleset?.pvp?.teamCombatEnabled !== false
+      && !isOpeningFarmPhase(day, phase) && getCombatSpaceId(leader) === WORLD_COMBAT_SPACE;
+    const from = reviewExit && getRetreatExit(leader)?.from;
+    const landedTogether = from && ordered.every(row => getRetreatExit(row)?.from === from);
     const waitingFor = canWaitForRotation ? ordered.flatMap((row) => {
-      const hold = getRotationHold(row);
+      // Do not immediately replay a declined pursuit as a gathering order.
+      // A one-second field step already covers a lock ending by the next tick.
+      const locked = reviewExit && Number.isFinite(row._recentCombatUntil) && row._recentCombatUntil > nowSec + 1;
+      const lostTrack = locked && row._recentCombatReason === 'lost_track' && row._recentCombatWith;
+      const recovering = locked && landedTogether
+        && ['avoid_power', 'escape', 'critical_flee', 'tac_blink_escape'].includes(row._recentCombatReason);
+      const hold = getRotationHold(row) || ((lostTrack || recovering) && {
+        reason: lostTrack ? 'lost_track' : 'retreat_recovery', readyAtSec: row._recentCombatUntil,
+      });
       return hold ? [{ who: idOf(row), name: String(row.name || idOf(row)), ...hold }] : [];
     }) : [];
     const rotationWaiting = waitingFor.length > 0;
@@ -528,7 +626,7 @@ export function* buildTeamCoordinationSteps({
           const assessment = arrival(step);
           if (!assessment.enemyCount) continue;
           for (const member of exits) {
-            const review = reviewRetreatDeparture(member, step, assessment, ruleset);
+            const review = reviewRetreatDeparture(member, step, assessment, ruleset, nowSec);
             if (!review) continue;
             reviews.set(step, review);
             blockedFirstSteps.add(step);
@@ -614,8 +712,13 @@ export function* buildTeamCoordinationSteps({
       // An unfinished farmer keeps its real recipe. Ready allies can join it;
       // the observer must be told why this actor is not following a rally yet.
       if (stillGrowing(actor)) {
-        decision.stage = 'growing';
+        if (syncOpening && !syncOpening.has(idOf(actor))) {
+          decision.stage = 'growth_wait';
+          decision.waitForOpening = true;
+          decision.waitingFor = decision.waitingFor.filter(row => syncOpening.has(row.who));
+        } else decision.stage = 'growing';
         if (opening?.changes?.has(actor)) decision.openingRoute = opening.changes.get(actor);
+        if (supplyRoutes?.has(actor)) decision.openingRoute = supplyRoutes.get(actor);
         if (opening?.assignments?.has(actor)) {
           decision.openingSupply = { ...opening.assignments.get(actor), rallyZoneId: rallyZone,
             split: [...opening.assignments.values()].some(row => row.zoneId !== rallyZone) };
@@ -660,7 +763,7 @@ export function* buildTeamCoordinationSteps({
         decision.stage = 'growth_wait';
         decision.nextStep = route.nextStep;
       }
-      if (opening && route?.distance === 0 && !hasOpeningStopWork(actor, spawnState)) decision.waitForOpening = true;
+      if ((opening || syncOpening) && route?.distance === 0 && !hasOpeningStopWork(actor, spawnState)) decision.waitForOpening = true;
       if (recovering?.step.pending && route?.distance === 0 && Number(actor.hp) > recoverHpBelow
         && !hasOpeningStopWork(actor, spawnState)) decision.waitForRecovery = true;
       regroupDecisions.set(idOf(actor), decision);

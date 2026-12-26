@@ -175,8 +175,8 @@ export function createPhaseCombatFleeRuntime({
       flee.zoneId = String(dest || curZone);
       rememberRetreatOrigin(flee, curZone, { isSoloMatch: state.isSoloMatch, ruleset });
       applyAiRecoveryWindow(flee, currentActionSec(), { reason: 'tac_blink_escape', opponentId: String(chaser?._id || ''), recoverSec: 8, safeZoneSec: 6 });
-      upsertRuntimeSurvivor(survivorMap, flee);
       applyTacUse(flee, '블링크');
+      upsertRuntimeSurvivor(survivorMap, flee);
       addLog(`✨ [${flee.name}] 전술 스킬(블링크)로 도주! ${getZoneName(curZone)} → ${getZoneName(flee.zoneId)}`, 'combat-detail');
       emitRunEvent('move', { who: String(flee?._id || ''), name: flee?.name, from: curZone, to: String(flee.zoneId || ''), reason: 'tac_blink_escape' }, atNow());
       emitRunEvent('chase', { who: String(flee?._id || ''), whoName: flee?.name, chaserId: String(chaser?._id || ''), chaserName: chaser?.name, zoneId: String(flee.zoneId || curZone), outcome: 'blink_escape', escaped: true, caught: false, tacUsed: '블링크' }, atNow());

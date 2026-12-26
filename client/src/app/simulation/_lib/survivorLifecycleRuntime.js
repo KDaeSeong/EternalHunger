@@ -145,6 +145,7 @@ function clearRuntimeCombatFields(actor) {
   actor._recentCombatWith = '';
   actor._recentCombatReason = '';
   delete actor._lastPvpHit;
+  delete actor._reviveAidReadyAtSec;
   actor._combatIntent = null;
   actor._spatialMotion = null;
   actor._spatialLastSeen = null;
@@ -250,6 +251,8 @@ function normalizeRevivedSurvivor(actor, revivedHp, zoneId, phaseIdxNow, ruleset
   revived.deadAtPhaseIdx = undefined;
   revived.reviveEligible = false;
   applyAiRecoveryWindow(revived, absSec, { reason: 'revive', recoverSec: 8, safeZoneSec: 10 });
+  // 이번 생의 실제 부활 잠금 해제 시각이다. 이후 교전의 회복 잠금으로 갱신하지 않는다.
+  revived._reviveAidReadyAtSec = revived._recentCombatUntil;
   if (reviveKit && reviveKit._id) {
     revived.inventory = addItemToInventory(revived.inventory, reviveKit, String(reviveKit._id), 1, 1, ruleset);
   }

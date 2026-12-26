@@ -1,5 +1,7 @@
 # 이터널 헝거 완성 기준표
 
+[후속 전투·팀플레이 검사](eternal-hunger-squad-aid-and-retreat-2026-12-26.md)에서 같은 편성 113쌍을 재실행하고 아래의 잠정 목표별 달성 여부를 계산했다.
+
 기준 소스 `3f2394cd` · 2026-12-26 · 웹 게임 이터널 헝거의 일반판과 손님 평가판
 
 **구현과 실행 결과**는 [99개 항목 종합 보고서](eternal-hunger-completion-report.md)와 [경기 준비](eternal-hunger-entry-audit.md), [경기 진행](eternal-hunger-match-audit.md), [기록과 운영](eternal-hunger-storage-audit.md)에 모았다. R04 전경·기기와 R05 사람 평가는 보류했다. 아래의 현상과 제안은 최초 조사 시점을 설명한다.

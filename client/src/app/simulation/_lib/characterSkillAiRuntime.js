@@ -1,6 +1,9 @@
-import { getEffectiveStats, isTargetableByStatus, canUseSkillByStatus, getShieldValue, getDamageBlockReason } from '../../../utils/statusLogic.js';
+import { getEffectiveStats, isTargetableByStatus, canUseSkillByStatus, getShieldValue, getDamageBlockReason,
+  canActVoluntarilyByStatus, canBasicAttackByStatus } from '../../../utils/statusLogic.js';
 import { squadStrategy } from './squadStrategyRuntime.js';
-import { isInSpatialSkillRange, spatialDistance, getSpatialStats } from './combatSpatialRuntime.js';
+import { canObserveActor, SPATIAL_STEP_SEC, isInBasicAttackRange, isInSpatialSkillRange, spatialDistance,
+  getSpatialStats } from './combatSpatialRuntime.js';
+import { getRetreatExit } from './retreatDecisionMemoryRuntime.js';
 import { getCharacterSkillMovementEstimate } from './characterSkillMovementRuntime.js';
 import { alliedControlAtImpact, getCharacterStatusSkillValue } from './characterStatusSkillRuntime.js';
 import { getUniqueResourceSnapshot, normalizeSkillResourceAmount } from './uniqueResourceRuntime.js';
@@ -178,6 +181,7 @@ function scoreTarget({ target, def, priority, candidates, damageInfo, attacker, 
     statusValue,
     movementValue: movement.value,
     movementMode: movement.estimate?.movementMode || '',
+    ...(movement.estimate?.movementMode === 'toward_target' && { dashTo: movement.estimate.to }),
     killable,
     score,
     target,
@@ -188,6 +192,51 @@ function hasUtilityPayload(def, idx) {
   const heal = Array.isArray(def?.heal) ? Number(def.heal[idx] || 0) : 0;
   const shield = Array.isArray(def?.shield) ? Number(def.shield[idx] || 0) : 0;
   return heal > 0 || shield > 0;
+}
+
+// A survival squad already in combat at its retreat destination can keep
+// attacking. Only discard an unsupported dash into a second attacker's reach.
+function guardRetreatDash(actor, def, scored, opts, settings) {
+  const { nowSec, visionRoster, squadControl } = opts;
+  if (!settings.guardRetreatLanding || settings.teamCombatEnabled === false || !squadControl?.sources?.size
+    || !Number.isFinite(nowSec) || nowSec !== opts.atSec || squadStrategy(actor) !== 'avoid' || !getRetreatExit(actor)
+    || def.type !== 'attack_skill' || def.targetPriority !== 'auto' || def.useCondition !== 'auto'
+    || def.statusEffects?.length || def.radius || def.recastWindowSec || def.resourceGain
+    || def.minCasterHpPct || def.maxCasterHpPct || def.minTargetHpPct || def.maxTargetHpPct
+    || def.heal?.some(Boolean) || def.shield?.some(Boolean) || !canActVoluntarilyByStatus(actor)
+    || !canUseSkillByStatus(actor, def)) return scored;
+  // A mark still orders the remaining targets. Only an actual cast in
+  // progress confirms a combination. An ally covering the primary target
+  // cannot automatically answer a second enemy beside the landing point.
+  const pending = pendingSkillFocus(actor, scored, def, squadControl);
+  const { attackRange, moveSpeed } = getSpatialStats(actor);
+  const contact = attackRange + moveSpeed * SPATIAL_STEP_SEC;
+  const distance = (point, row) => Math.hypot(point.x - row._spatial.x, point.y - row._spatial.y);
+  const allies = visionRoster.filter(row => squadControl.sources.has(actorId(row))
+    && Number.isFinite(spatialDistance(actor, row)) && !row._wildlifeHunt && !row._pendingCharacterCast
+    && !(row._actionReadyAtSec > nowSec) && !(row._recentCombatUntil > nowSec)
+    && canActVoluntarilyByStatus(row));
+  const covered = enemy => allies.some(ally => matchesLocalFight(ally, enemy)
+    && !(ally._basicAttackReadyAtSec > nowSec) && canBasicAttackByStatus(ally, enemy)
+    && isInBasicAttackRange(ally, enemy, visionRoster) && !getDamageBlockReason(ally, enemy, { type: 'basic' }));
+
+  // Use visible positions and the runner's own one-step reach. Do not inspect
+  // enemy equipment, action timers, skill availability or intended movement.
+  let rivals;
+  return scored.filter(({ target, killable, followUp, dashTo }) => {
+    if (!dashTo || killable || followUp || target._wildlifeKind || !matchesLocalFight(actor, target)
+      || actorId(target) === pending) return true;
+    const nearest = Math.min(...allies.map(ally => distance(dashTo, ally)));
+    const limit = Math.min(contact + 1e-6, nearest - 1e-6);
+    if (distance(dashTo, target) > limit) return true;
+    rivals ??= visionRoster.filter(enemy => !enemy._wildlifeKind && matchesLocalFight(actor, enemy)
+      && canObserveActor(actor, enemy, visionRoster) && isTargetableByStatus(enemy) && !covered(enemy));
+    return !rivals.some(enemy => {
+      if (actorId(enemy) === actorId(target)) return false;
+      const after = distance(dashTo, enemy);
+      return after <= limit && after + 1e-6 < spatialDistance(actor, enemy);
+    });
+  });
 }
 
 function utilityIsWorthUsing(target, def, idx, attacker = target, healValue = null) {
@@ -224,16 +273,17 @@ function scoreSupportTarget({ target, def, idx, attacker, opts }) {
   const hp = hpSnapshot(target);
   const aid = def.type === 'heal_skill' || def.type === 'shield_skill' ? pendingSupportAid(attacker, target, opts) : [];
   const shield = Array.isArray(def?.shield) ? Math.max(0, Number(def.shield[idx] || 0)) : 0;
-  const healValue = usefulHealing(attacker, target, def, idx, hp, opts, aid);
+  const forecast = anticipateAllyHit(attacker, target, def, idx, hp, { ...opts, aid });
+  const healValue = forecast?.projectedHeal ?? usefulHealing(attacker, target, def, idx, hp, opts, aid);
   const shieldValue = shield > 0 ? shield * (1.1 + Math.max(0, 1 - hp.ratio)) : 0;
   return {
-    ...anticipateAllyHit(attacker, target, def, idx, hp, { ...opts, aid }),
+    ...forecast,
     aid,
     healValue,
     clusterCount: 0,
     expectedDamage: 0,
     killable: false,
-    score: healValue * 2 + shieldValue + (1 - hp.ratio) * 80 + (actorId(target) ? 1 : 0)
+    score: healValue * 2 + shieldValue + (1 - (forecast?.triageRatio ?? hp.ratio)) * 80 + (actorId(target) ? 1 : 0)
       + getCharacterStatusSkillValue(attacker, target, def) + getNetResourceGain(attacker, def),
     target,
   };
@@ -260,7 +310,7 @@ function selectSupportTarget({
     .filter((target) => targetPassesHpCondition(target, def))
     .map((target) => scoreSupportTarget({ target, def, idx, attacker, opts }))
     .sort((a, b) => Number(!!b.rescue) - Number(!!a.rescue) || b.score - a.score);
-  const useful = supportCandidates.filter((entry) => !entry.skipShield && (entry.supportThreat
+  const useful = supportCandidates.filter((entry) => !entry.skipShield && (entry.supportThreat || entry.recentWound
     || utilityIsWorthUsing(entry.target, def, idx, attacker, entry.healValue)));
   return {
     scored: supportCandidates,
@@ -351,9 +401,11 @@ export function selectCharacterSkillAiDecision({
 
     return {
       shouldUse: true,
-      reason: best.supportThreat ? (def.type === 'shield_skill' ? 'ally_shield' : 'preemptive_heal') : useCondition !== 'auto' ? useCondition
+      reason: best.recentWound ? 'recent_wound' : best.supportThreat ? (def.type === 'shield_skill' ? 'ally_shield' : 'preemptive_heal') : useCondition !== 'auto' ? useCondition
         : def.statusEffects?.length ? 'support_status' : 'support_low_hp',
       ...(best.supportThreat && { supportThreat: best.supportThreat, rescue: best.rescue }),
+      ...(def.type === 'heal_skill' && (best.lateAid || best.tiedHeal)
+        && { healAtRisk: best.lateAid ? 'late' : 'simultaneous' }),
       ...(scored.length > 1 && opts.atSec === opts.nowSec && { supportOptions: scored.map(row => ({
         who: actorId(row.target), hp: row.target.hp, heal: row.healValue, late: !!row.lateAid,
         shieldHeld: !!row.skipShield, rescue: !!row.rescue, ...(row.aid.length && { priorAid: row.aid }),
@@ -373,8 +425,8 @@ export function selectCharacterSkillAiDecision({
   const allCandidates = uniqueAliveTargets([defender, ...splashTargets])
     .filter((target) => actorId(target) !== actorId(attacker))
     .filter((target) => !areSameTeam(attacker, target))
-    .filter((target) => targetPassesHpCondition(target, def))
-    .filter((target) => isTargetInSkillRange(attacker, target, def, settings, opts));
+    .filter((target) => isTargetInSkillRange(attacker, target, def, settings, opts))
+    .filter((target) => targetPassesHpCondition(target, def));
   const candidates = lockToAttackTarget
     ? allCandidates.filter((target) => actorId(target) === actorId(defender))
     : allCandidates;
@@ -384,7 +436,7 @@ export function selectCharacterSkillAiDecision({
   const priority = inferTargetPriority(def, stage);
   const useCondition = cleanText(def?.useCondition, 'auto');
   const resourceValue = getNetResourceGain(attacker, def);
-  const scored = candidates
+  let scored = candidates
     .map((target) => scoreTarget({
       target,
       attacker,
@@ -396,6 +448,10 @@ export function selectCharacterSkillAiDecision({
       opts,
     }))
     .sort((a, b) => b.score - a.score);
+  if (stage === 1 && def.includesMovement && def.movementMode === 'toward_target') {
+    scored = guardRetreatDash(attacker, def, scored, opts, settings);
+    if (!scored.length) return { shouldUse: false, reason: 'exposed_dash', timing };
+  }
   const minExpectedDamage = useCondition === 'harass' ? 0 : Math.max(0, Number(def?.minExpectedDamage ?? 1));
   const minSplashTargets = Math.max(0, Math.floor(Number(def?.minSplashTargets || 0)));
   const selected = selectAllyInterception(attacker, supportTargets, scored, def, minSplashTargets, opts)

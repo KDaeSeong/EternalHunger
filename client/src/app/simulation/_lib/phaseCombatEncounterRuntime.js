@@ -7,7 +7,11 @@ import { canJoinTeamCombat, runTeamCombatRound } from './teamCombatRuntime';
 import { engageCombatParticipants } from './combatTimingRuntime.js';
 import { shareSkillFocus } from './squadFocusRuntime.js';
 import { isAiRecoveryLocked } from './survivorLifecycleRuntime.js';
-import { shareCombatSpace } from '../../../utils/combatSpaceLogic.js';
+import { getCombatSpaceId, shareCombatSpace, WORLD_COMBAT_SPACE } from '../../../utils/combatSpaceLogic.js';
+import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic.js';
+import { getCharacterCastInvalidReason } from './characterCastRuntime.js';
+import { getAssaultContact } from './squadEngagementRuntime.js';
+import { areSameTeam } from './teamRuntime.js';
 import { canMoveByStatus, isTargetableByStatus, getForcedControlEffect } from '../../../utils/statusLogic.js';
 import { resolveEquipmentEffectDamage } from './equipmentEffectDamageRuntime.js';
 import { settleEquipmentNotifications } from './equipmentEffectNotificationRuntime.js';
@@ -78,6 +82,7 @@ function resolvePhaseCombatEncounter({
   } = actions;
 
   const equipmentAction = actionType === 'equipment_effect';
+  const beforeCast = actionType === 'cast_retreat';
   const observeGate = (reason, outcome = null) => {
     if (typeof observeCombatRuntime !== 'function') return;
     observeCombatParticipation(observeCombatRuntime, { stage: 'encounter_gate', nowSec: currentActionSec(),
@@ -103,7 +108,22 @@ function resolvePhaseCombatEncounter({
   }
 
   const absNow = currentActionSec();
-  if (!equipmentAction) {
+  let castRisk;
+  if (beforeCast) {
+    // A fresh cast choice is not a battle. Count only observable threats, and
+    // leave the last survivor and anyone already accompanied to normal combat.
+    const unchanged = { actor, target, skipRemainingTurn: false };
+    if (!preparedSkill || preparedSkill.targetId !== target._id || preparedSkill.atSec > absNow
+      || getCombatSpaceId(actor) !== WORLD_COMBAT_SPACE || getForcedControlEffect(actor)) return unchanged;
+    const roster = [...survivorMap.values()].filter(row => !newDeadIds.includes(row._id));
+    const contact = getAssaultContact(actor, roster);
+    if (contact.allies.length !== 1 || contact.enemies.length < 2
+      || !roster.some(row => row.hp > 0 && !isDimensionRiftDefeated(row) && shareCombatSpace(actor, row)
+        && row.zoneId !== actor.zoneId && areSameTeam(actor, row))
+      || getCharacterCastInvalidReason(actor, { ...preparedSkill, zoneId: String(actor.zoneId) }, roster, battleSettings)) return unchanged;
+    castRisk = shouldAvoidCombatByPower(actor, target, contact);
+    if (!castRisk) return unchanged;
+  } else if (!equipmentAction) {
     tryUseConsumable(actor, 'before_battle');
     tryUseConsumable(target, 'before_battle');
   }
@@ -251,11 +271,11 @@ function resolvePhaseCombatEncounter({
       // Newly critical HP still takes precedence over an accepted power gap.
       if (Number(member.hp) <= hpBelow) return { reason: 'low_hp', hpThreshold: hpBelow };
       if (prior?.atSec === absNow && prior.acceptedTargetId === enemy._id) return false;
-      const gap = shouldAvoidCombatByPower(member, enemy);
+      const gap = castRisk || shouldAvoidCombatByPower(member, enemy);
       return gap && { reason: gap.reason || 'power_gap', comparison: gap.comparison || gap };
     };
     const aWants = wantsRetreat(actor, target);
-    const bWants = wantsRetreat(target, actor);
+    const bWants = !beforeCast && wantsRetreat(target, actor);
     if (!aWants && !bWants) return null;
 
     let flee = null;
@@ -279,7 +299,8 @@ function resolvePhaseCombatEncounter({
       chaser = (flee === actor) ? target : actor;
     }
     const prior = retreatDecisions?.get(chaser._id);
-    const disengaging = !!(aWants && bWants) || (prior?.atSec === absNow && prior.attempted);
+    const disengaging = !!(aWants && bWants) || (prior?.atSec === absNow && prior.attempted)
+      || (beforeCast && Number(chaser._actionReadyAtSec || 0) > absNow);
     retreatDecisions?.set(flee._id, { atSec: absNow, attempted: true });
     return resolveFleeSequence(flee, chaser, { curZone, disengaging, ...(flee === actor ? aWants : bWants) });
   })();
@@ -300,6 +321,10 @@ function resolvePhaseCombatEncounter({
       return { actor, target, skipRemainingTurn: true };
     }
   }
+
+  // A catch has already paid its pursuit costs and damage. Even a failed
+  // escape cannot trigger a free strike, counterattack or new engagement.
+  if (beforeCast) return { actor, target, skipRemainingTurn: !!escapeOutcome?.escaped, recheckCast: true };
 
   actor = survivorMap.get(actor._id) || actor;
   target = survivorMap.get(target._id) || target;

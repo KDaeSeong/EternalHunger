@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { auditDisengagement } from './lib/squad-disengagement-metrics.mjs';
+import { auditDisengagement, countRetreatWindows } from './lib/squad-disengagement-metrics.mjs';
 
 const runners = { id: 'run' }, hunters = { id: 'hunt' };
 const owner = new Map([['a', runners], ['b', runners], ['x', hunters], ['y', hunters]]);
@@ -45,4 +45,36 @@ assert.equal(runners.pursuitHolds, 1);
 assert.equal(runners.pursuits, 0);
 assert.deepEqual(auditDisengagement([], owner), []);
 assert.equal(runners.lostAfterExit, 0);
+
+function checkWindows(events, positions, expected) {
+  const team = { id: 'run', retreatMoves: 0, retreatAlone: 0, retreatJoined: 0, retreatDeaths: 0 };
+  const actors = new Map([['a', team], ['b', team]]);
+  countRetreatWindows(events, actors, new Map(positions));
+  auditDisengagement(events, actors);
+  assert.deepEqual([team.retreatMoves, team.retreatAlone, team.retreatJoined, team.retreatDeaths, team.lostAfterExit], expected);
+  assert.ok(team.lostAfterExit <= team.retreatDeaths);
+  assert.ok(team.retreatAlone + team.retreatJoined + team.retreatDeaths <= team.retreatMoves);
+}
+// Seed 9533 rotation 2. The first frame at 621 s sampled a position;
+// the next frame at 621 s delivered the elimination. The deadline is inclusive.
+for (const firstFrame of ['alone', 'joined']) {
+  checkWindows([move(601, 'a', 'A', 'B'), death(621, 'a', 'x', 'B')], [[0, firstFrame]], [1, 0, 0, 1, 1]);
+}
+checkWindows([move(601, 'a', 'A', 'B'), move(601, 'b', 'A', 'B'),
+  death(621.000001, 'a', 'x', 'B'), death(622, 'b', 'x', 'B')],
+  [[0, 'alone'], [1, 'joined']], [2, 1, 1, 0, 0]);
+// A single death can close several overlapping move windows, but is attributed
+// only to the last exit. No final frame is needed to confirm a real death.
+checkWindows([move(1, 'a', 'A', 'B'), { ...move(5, 'a', 'B', 'C'), kind: 'retreat' },
+  death(21, 'a', 'x', 'C'), death(22, 'a', 'x', 'C')], [], [2, 0, 0, 2, 1]);
+// The earlier move already survived its full window. Keep its position even
+// if a later move on this life or the next is followed by a death.
+checkWindows([move(1, 'a', 'A', 'B'), move(5, 'a', 'B', 'C'), death(25, 'a', 'x', 'C'),
+  move(32, 'a', 'C', 'D'), death(51.999999, 'a', 'x', 'D')],
+  [[0, 'joined'], [1, 'alone'], [3, 'joined']], [3, 0, 1, 2, 2]);
+// Event order breaks ties between lives. A prior elimination cannot apply to
+// a later move at the same timestamp. A censored window has no position.
+checkWindows([death(7, 'a', 'x', 'A'), move(7, 'a', 'A', 'B'), move(7, 'b', 'A', 'B'),
+  death(7, 'b', 'x', 'B'), { ...move(8, 'a', 'B', 'C'), retreatOutcome: 'no_safe_path' },
+  move(8, 'unknown', 'B', 'C')], [], [2, 0, 0, 1, 1]);
 console.log('PASS withdrawal windows, unique losses, returns, pursuit ownership and post-combat recovery');

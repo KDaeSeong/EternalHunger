@@ -188,6 +188,8 @@ export function planSpatialPatrol(actor, nowSec) {
   if (hasMovementInterruptStatus(actor)) { actor._spatialMotion = null; return null; }
   const point = getSpatialPosition(actor);
   if (!point || actor.hp <= 0) return null;
+  // When a squad separates, restore the actor's own patrol path.
+  if (actor._spatialMotion?.reason === 'patrol' && actor._spatialMotion.patrol) actor._spatialMotion = actor._spatialMotion.patrol;
   const old = actor._spatialMotion;
   if (old?.reason !== 'patrol' || !validPoint(old, point.zoneId, getCombatSpaceId(actor)) || Math.hypot(old.x - point.x, old.y - point.y) < 0.01) {
     const waypoints = [[4, 4], [20, 4], [20, 20], [4, 20], [12, 12]];

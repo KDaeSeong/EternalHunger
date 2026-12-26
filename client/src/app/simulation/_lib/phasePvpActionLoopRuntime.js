@@ -34,11 +34,12 @@ import {
 import { resolvePvpAvoidanceMove } from './phasePvpAvoidanceRuntime';
 import { assessTeamCombat } from './teamTacticsRuntime';
 import { retreatThreshold, squadStrategy } from './squadStrategyRuntime.js';
+import { getRetreatExit } from './retreatDecisionMemoryRuntime.js';
 import { getAssaultContact, shouldHoldAssaultEntry } from './squadEngagementRuntime.js';
 import { matchesLocalFight } from './squadFocusRuntime.js';
-import { hasRecentPvpHit, shouldRegroupAfterCombat, trySquadRecovery } from './squadRecoveryRuntime.js';
+import { canCheckCombatSupplies, hasRecentPvpHit, shouldRegroupAfterCombat, trySquadRecovery } from './squadRecoveryRuntime.js';
 import { findNextCombatAction, roundCombatTime } from './combatTimingRuntime.js';
-import { startCharacterCast, finishCharacterCast, reconcileCharacterCasts, findCharacterSkillChoice } from './characterCastRuntime.js';
+import { startCharacterCast, finishCharacterCast, reconcileCharacterCasts, findAfterBattleHeal, findCharacterSkillChoice } from './characterCastRuntime.js';
 import { resolveRiftKnockbacks } from './riftDisplacementRuntime.js';
 import { getCombatIntentOpponents } from './combatTimingRuntime.js';
 import { getActiveSimulationRandom, runSimulationSteps } from '../../../utils/simulationRandom.js';
@@ -154,7 +155,8 @@ function* pvpActionSteps({
   const estimatePower = (actor) => estimatePvpPower(actor, pvpMatchupContext);
   const useSquadDecisions = !isSoloMatch && !suddenDeath && ruleset?.pvp?.teamCombatEnabled !== false;
   const combatSettings = isSoloMatch || ruleset?.pvp?.teamCombatEnabled === false
-    ? { ...battleSettings, teamCombatEnabled: false } : battleSettings;
+    ? { ...battleSettings, teamCombatEnabled: false }
+    : { ...battleSettings, phaseIdxNow, forbiddenIds, guardRetreatLanding: useSquadDecisions && !nextSpawn?.endgame };
   const usesAssaultEntry = actor => useSquadDecisions && squadStrategy(actor) === 'attack';
   const shouldAvoidCombatByPower = (actor, opponent, contact = null) => {
     if (!contact && usesAssaultEntry(actor)) contact = getAssaultContact(actor, [...survivorMap.values()], newDeadIds);
@@ -197,7 +199,7 @@ function* pvpActionSteps({
     const now = currentActionSec();
     if (useSquadDecisions && actor._lastPvpHit?.afterBattleUseSec === now && reason === 'turn_start') return false;
     const used = consumeItem(actor, reason);
-    if (used && useSquadDecisions && hasRecentPvpHit(actor, now)) {
+    if (used && useSquadDecisions && canCheckCombatSupplies(actor, now, tickSec)) {
       const hit = { ...actor._lastPvpHit, checked: true, ...(reason === 'after_battle' && { afterBattleUseSec: now }) };
       actor._lastPvpHit = hit;
       // 소비 처리에서 정규화해 저장한 인스턴스도 동일한 판단을 유지한다.
@@ -394,7 +396,7 @@ function* pvpActionSteps({
       if (useSquadDecisions && currentActionSec() > lastRecoveryCheckSec) {
         lastRecoveryCheckSec = currentActionSec();
         trySquadRecovery(survivorMap, lastRecoveryCheckSec, {
-          consCfg, newDeadIds, forbiddenIds, assistOwners, tryUseConsumable,
+          consCfg, newDeadIds, forbiddenIds, assistOwners, tryUseConsumable, tickSec,
         });
       }
       const nextPvpCombat = findNextCombatAction(survivorMap, currentActionSec(), newDeadIds, combatSettings, assistOwners, observeCombatRuntime);
@@ -475,9 +477,30 @@ function* pvpActionSteps({
           const prepared = finishCharacterCast(actor, currentActionSec(), castActions);
           if (prepared && target) runEncounter(actor, target, 'skill_release', prepared);
         } else if (actor && nextCombat.actionType === 'skill_start') {
-          const roster = [...survivorMap.values()];
-          const choice = findCharacterSkillChoice(actor, getCombatIntentOpponents(actor, roster, currentActionSec()), roster, currentActionSec(), combatSettings);
-          startCharacterCast(actor, choice, currentActionSec(), battleSettings, castActions);
+          const now = currentActionSec();
+          const choose = (caster, roster) => nextCombat.afterBattle ? findAfterBattleHeal(caster, roster, now, combatSettings)
+            : findCharacterSkillChoice(caster, getCombatIntentOpponents(caster, roster, now), roster, now, combatSettings);
+          let caster = actor;
+          let choice = choose(caster, [...survivorMap.values()]);
+          // Only replace a new, non-finishing attack. Never interrupt a pending
+          // release, an expiring recast, a rescue or a skill that creates space.
+          if (useSquadDecisions && !isDay1MorningFarmPhase && !nextSpawn?.endgame && combatSettings.teamCombatEnabled !== false
+            && choice?.atSec <= now && choice.stage === 1
+            && (squadStrategy(actor) === 'avoid' || getRetreatExit(actor))
+            && choice.def.type === 'attack_skill' && choice.def.useCondition !== 'defensive'
+            && choice.decision.expectedDamage > 0 && choice.decision.reason !== 'killable'
+            && !choice.decision.rescue && choice.decision.movementMode !== 'away_from_target') {
+            const result = runEncounter(actor, survivorMap.get(choice.targetId), 'cast_retreat', choice);
+            if (result.skipRemainingTurn) continue;
+            if (result.recheckCast) {
+              // A tactical heal or a control change can invalidate the original
+              // choice. Re-evaluate before spending resources or starting a lock.
+              caster = survivorMap.get(nextCombat.actorId);
+              if (!caster || newDeadIds.includes(caster._id) || getForcedControlEffect(caster)) continue;
+              choice = choose(caster, [...survivorMap.values()].filter(row => !newDeadIds.includes(row._id)));
+            }
+          }
+          startCharacterCast(caster, choice, now, battleSettings, castActions);
         } else if (actor && target) runEncounter(actor, target, 'basic');
         else observeSelectedBasicGate('pair_missing', nextCombat);
         continue;
@@ -630,11 +653,12 @@ function* pvpActionSteps({
         const assault = targetEval && usesAssaultEntry(actor);
         const recovering = targetEval && useSquadDecisions && hasRecentPvpHit(actor, currentActionSec())
           && !matchesLocalFight(actor, targetEval);
-        const contact = assault || recovering ? getAssaultContact(actor, targetRoster, newDeadIds) : null;
-        const avoidInfo = targetEval ? shouldAvoidCombatByPower(actor, targetEval, contact) : null;
+        const landed = targetEval && useSquadDecisions && getRetreatExit(actor) && !matchesLocalFight(actor, targetEval);
+        const contact = assault || recovering || landed ? getAssaultContact(actor, targetRoster, newDeadIds) : null;
+        const avoidInfo = targetEval ? shouldAvoidCombatByPower(actor, targetEval, assault || recovering ? contact : null) : null;
         const holdEntry = (assault && shouldHoldAssaultEntry(actor, targetEval, targetRoster, contact, {
           nowSec: currentActionSec(), ruleset, estimatePower, forbiddenIds, newDeadIds,
-        })) || (recovering && shouldRegroupAfterCombat(actor, targetEval, contact, {
+        })) || ((recovering || landed) && shouldRegroupAfterCombat(actor, targetEval, contact, {
           nowSec: currentActionSec(), ruleset, battleSettings, forbiddenIds,
         }));
         if (avoidInfo && canMoveByStatus(actor)) {

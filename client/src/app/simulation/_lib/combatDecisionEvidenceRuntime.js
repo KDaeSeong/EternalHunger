@@ -47,6 +47,8 @@ export function describeCombatDecisionEvidence(evidence) {
   if (evidence?.version !== 1) return '';
   const { actor, allies, enemies, comparison } = evidence;
   const basis = ({ low_hp: '체력 부족', critical_flee: '피격 후 빈사', recover: '체력 회복',
+    pursuit: '전투 복귀 전 추격자 접근',
+    lethal_contact: '후퇴 지점에서 엄호 없이 치명적인 기본 공격에 노출',
     team_outnumbered: '현장 인원·전력 열세', team_power_gap: '현장 팀 전력 열세', power_gap: '전력 추정 열세',
     avoid_power: '전력 추정 열세', early_route_avoid: '초반 파밍 유지' })[evidence.reason];
   const parts = [basis ? `판단 근거: ${basis}` : '', `당시 현장 아군 ${evidence.localAllyCount}명 / 적군 ${evidence.localEnemyCount}명`,

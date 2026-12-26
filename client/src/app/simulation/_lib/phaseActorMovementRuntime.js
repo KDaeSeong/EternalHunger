@@ -38,7 +38,8 @@ import { getActorDimensionRiftId } from './dimensionRiftSpaceRuntime.js';
 import { getAvailableMovementObjective, isMovementObjectiveAvailable, publishMovementObjective } from './movementObjectiveRuntime.js';
 import { isOpeningFarmPhase } from './pvpPhaseRuntime.js';
 import { buildActorRecoveryPlan } from './recoveryPlanRuntime.js';
-import { reviewRetreatDeparture } from './squadWithdrawalRuntime.js';
+import { getVisibleRetreatPursuer, reviewRetreatDeparture } from './squadWithdrawalRuntime.js';
+import { exposedAtLanding } from './squadRecoveryRuntime.js';
 import {
   consumeRetreatAvoidDecision,
   getRetreatAvoidZoneId,
@@ -120,6 +121,8 @@ export function runActorMovementDecisionPhase({
   });
   updated = knockbackMovement.actor;
   const currentZone = knockbackMovement.currentZone;
+  const travelTime = (from, to, viaLoop = isHyperloopTransit(from, to)) =>
+    viaLoop ? hyperloopDelaySec : getLumiaWalkEtaSec(from, to);
   const neighbors = knockbackMovement.neighbors;
   const retreatAvoidZoneId = getRetreatAvoidZoneId(updated);
   const previousGrowth = updated._growthPlan;
@@ -165,7 +168,16 @@ export function runActorMovementDecisionPhase({
   const lowHpFleeInterrupt = pvpEnabled && !mustEscape && sameZoneOpponents.length > 0 && Number(updated.hp || 0) > 0 && Number(updated.hp || 0) <= recoverHpBelow;
   const powerFleeInterrupt = pvpEnabled && !mustEscape && (useTeamAssessment ? teamAssessment.shouldAvoid
     : !!avoidInfoNow && ((Number(avoidInfoNow?.ratio || 1) < extremeRatio) || ((Number(avoidInfoNow?.opP || 0) - Number(avoidInfoNow?.myP || 0)) >= extremeDelta)));
-  const fleeInterruptReason = mustEscape ? 'forbidden' : (lowHpFleeInterrupt ? 'low_hp' : (powerFleeInterrupt ? (useTeamAssessment ? teamAssessment.reason : 'power_gap') : ''));
+  const pursuer = pvpEnabled && !mustEscape && !isSoloMatch && ruleset?.pvp?.teamCombatEnabled !== false
+    && teamAssessment.allyCount === 1 && updated._retreatExit && sameZoneOpponents.length
+    ? getVisibleRetreatPursuer(updated, sameZoneOpponents, atNow()?.sec ?? state.currentActionSec?.()) : null;
+  const lethalContact = !pursuer && !lowHpFleeInterrupt && !powerFleeInterrupt && !mustEscape
+    && !isSoloMatch && pvpEnabled && !nextSpawn?.endgame && ruleset?.pvp?.teamCombatEnabled !== false
+    && sameZoneOpponents.length && getRetreatExit(updated)
+    ? exposedAtLanding(updated, getLocalTeamCombatants(updated, phaseSurvivors), atNow()?.sec ?? state.currentActionSec?.()) : null;
+  const fleeInterruptReason = mustEscape ? 'forbidden' : lowHpFleeInterrupt ? 'low_hp'
+    : powerFleeInterrupt ? (useTeamAssessment ? teamAssessment.reason : 'power_gap')
+      : pursuer ? 'pursuit' : lethalContact ? 'lethal_contact' : '';
   const recovering = !mustEscape && !fleeInterruptReason && Number(updated.hp || 0) > 0 && Number(updated.hp || 0) <= recoverHpBelow;
   const recoveryPlan = recovering ? buildActorRecoveryPlan(updated, state.publicItems, {
     ...state, excludedZoneIds: retreatAvoidZoneId ? [retreatAvoidZoneId] : [],
@@ -183,7 +195,7 @@ export function runActorMovementDecisionPhase({
     }
   }
   const attemptedDecisionEvidence = !mustEscape && (fleeInterruptReason || recovering)
-    ? captureCombatDecisionEvidence({ actor: updated, opponent: worstSameZoneOpponent, roster: phaseSurvivors,
+    ? captureCombatDecisionEvidence({ actor: updated, opponent: fleeInterruptReason === 'pursuit' ? pursuer : lethalContact || worstSameZoneOpponent, roster: phaseSurvivors,
       reason: fleeInterruptReason || 'recover', at: atNow(),
       hpThreshold: lowHpFleeInterrupt || recovering ? recoverHpBelow : null,
       comparison: powerFleeInterrupt && !lowHpFleeInterrupt
@@ -294,10 +306,10 @@ export function runActorMovementDecisionPhase({
     moveContestPressure = 0;
     const depthMax = Math.max(1, Math.floor(Number(aiCfg?.safeSearchDepth ?? 3)));
     const pick = pickTeamRetreatRoute(updated, phaseSurvivors, zoneGraph, forbiddenIds, {
-      isSoloMatch, ruleset,
+      isSoloMatch, ruleset, travelTime,
       maxDepth: depthMax,
       estimatePower,
-      enemyFree: lowHpFleeInterrupt,
+      enemyFree: lowHpFleeInterrupt || !!pursuer || !!lethalContact,
       excludedZoneIds: !mustEscape && retreatAvoidZoneId ? [retreatAvoidZoneId] : [],
     });
     moveTargets = [String(pick?.nextStep || currentZone)];
@@ -366,7 +378,7 @@ export function runActorMovementDecisionPhase({
       else if (getRetreatExit(updated) && nextMove.nextZoneId !== currentZone
         && !(activeTeamPlan?.mode === 'team_rotate' && state.teamRegroupDecision?.stage === 'together')) {
         const arrival = assessTeamCombat(updated, phaseSurvivors, { estimatePower, zoneId: nextMove.nextZoneId });
-        retreatReview = reviewRetreatDeparture(updated, nextMove.nextZoneId, arrival, ruleset);
+        retreatReview = reviewRetreatDeparture(updated, nextMove.nextZoneId, arrival, ruleset, atNow()?.sec);
       }
     }
     if (immediateReturn || retreatReview) {
@@ -385,6 +397,22 @@ export function runActorMovementDecisionPhase({
         ? `🧭 [${updated.name}] 후퇴 후 ${getZoneName(retreatReview.zoneId)} 진입 보류 · 아군 ${retreatReview.allies}명 / 적 ${retreatReview.enemies}명`
         : `🧭 [${updated.name}] 직전 위험 지역(${getZoneName(retreatAvoidZoneId)}) 즉시 복귀를 한 차례 보류합니다.`, 'normal');
     }
+  }
+  // Keep the last escort while the other member cannot yet follow a farming
+  // rotation. Safety moves, mandatory rotations and team orders take priority.
+  const guardRecovery = !mustEscape && !endgameMove && !fleeInterruptReason && !recovering
+    && !activeTeamPlan && !moveObjectiveType && !movementObjective && !nextSpawn?.endgame
+    && pvpEnabled && !isSoloMatch && ruleset?.pvp?.teamCombatEnabled !== false
+    && teamAssessment.allyCount === 2 && !teamAssessment.enemyCount && nextMove.nextZoneId !== currentZone
+    && canMoveByStatus(updated) && phaseSurvivors.find(row => row._id !== updated._id && row.hp > 0
+      && row.zoneId === currentZone && shareCombatSpace(updated, row) && areSameTeam(updated, row)
+      && !isDimensionRiftDefeated(row) && row._recentCombatUntil > atNow()?.sec
+      && (row._recentCombatReason === 'revive' || getRetreatExit(row)));
+  if (guardRecovery) {
+    nextMove.nextZoneId = currentZone;
+    moveTargets = [currentZone];
+    moveReason = 'guard_recovery';
+    addLog(`🤝 [${updated.name}] ${getZoneName(currentZone)}에서 ${guardRecovery.name}의 회복 대기 중 엄호`, 'normal');
   }
   const movementBlocked = !canMoveByStatus(updated);
   const nextZoneId = movementBlocked ? currentZone : nextMove.nextZoneId;
@@ -410,9 +438,7 @@ export function runActorMovementDecisionPhase({
   if (didChangeZone && !mustEscape && (String(moveReason || '').startsWith('flee:') || moveReason === 'recover')) {
     rememberRetreatOrigin(updated, currentZone, { to: nextZoneId, isSoloMatch, ruleset });
   } else if (updated._retreatExit && (didChangeZone || currentZone !== updated._retreatExit.zoneId)) delete updated._retreatExit;
-  const moveEtaSec = usedHyperloopMove
-    ? hyperloopDelaySec
-    : (didChangeZone ? getLumiaWalkEtaSec(currentZone, nextZoneId) : 1);
+  const moveEtaSec = travelTime(currentZone, nextZoneId, usedHyperloopMove);
   if (didChangeZone && moveEtaSec > 1) reserveActionSecond(moveEtaSec);
 
   movementObjective = getAvailableMovementObjective(movementObjective,
@@ -438,7 +464,9 @@ export function runActorMovementDecisionPhase({
     } else if (mustEscape) {
       addLog(`⚠️ [${updated.name}] 금지구역 이탈: ${getZoneName(currentZone)} → ${getZoneName(nextZoneId)}`, 'system');
     } else if (String(moveReason || '').startsWith('flee:')) {
-      const fleeLabel = moveReason === 'flee:low_hp' ? '저HP' : (fleeInterruptReason === 'team_outnumbered' ? '팀 인원·전력 열세' : (powerFleeInterrupt ? '전투력 열세' : '긴급'));
+      const fleeLabel = moveReason === 'flee:low_hp' ? '저HP' : moveReason === 'flee:pursuit' ? '추격 회피'
+        : lethalContact ? '치명적 공격 회피'
+        : fleeInterruptReason === 'team_outnumbered' ? '팀 인원·전력 열세' : powerFleeInterrupt ? '전투력 열세' : '긴급';
       addLog(`🏃 [${updated.name}] ${fleeLabel} 후퇴: ${getZoneName(currentZone)} → ${getZoneName(nextZoneId)} · ${decisionContext}`, 'system');
     } else if (forbiddenIds.has(String(nextZoneId))) {
       addLog(`⚠️ [${updated.name}] 금지구역 진입: ${getZoneName(currentZone)} → ${getZoneName(nextZoneId)}`, 'system');
@@ -486,7 +514,7 @@ export function runActorMovementDecisionPhase({
   }
 
   const publishPowerFleeDecision = !endgameMove && useTeamAssessment && powerFleeInterrupt;
-  if (retreatCooldownHeld || activeTeamPlan || publishPowerFleeDecision) {
+  if (retreatCooldownHeld || activeTeamPlan || publishPowerFleeDecision || guardRecovery) {
     const reason = String(moveReason || '').replace(/^flee:/, '');
     updated._teamDecision = { ...teamAssessment, reason, leaderId: activeTeamPlan?.leaderId || '', targetZoneId: movementTargetZoneId || nextZoneId,
       objectiveType: moveObjectiveType, objectiveSubkind: moveObjectiveSubkind, movementObjective, sharedGoalReason,

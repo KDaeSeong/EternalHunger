@@ -68,7 +68,8 @@ export function describeTeamRegroupDecision(evidence, zoneName = String) {
   }
   if (evidence.status === 'recovery') parts.push(`당시 HP ${evidence.hp}/${evidence.maxHp} · 회복 기준 ${evidence.recoverHpBelow} 이하`);
   if (evidence.status === 'rotation_wait' && evidence.waitingFor?.length) {
-    const reasons = { hunt: '사냥 중', cast: '스킬 시전 중', status: '이동 제한', combat: '교전 중', action_wait: '이동·행동 마무리 중' };
+    const reasons = { hunt: '사냥 중', cast: '스킬 시전 중', status: '이동 제한', combat: '교전 중',
+      action_wait: '이동·행동 마무리 중', retreat_recovery: '후퇴 후 전투 재개 대기 중', lost_track: '추격 중단 후 재정비 중' };
     parts.push(evidence.waitingFor.map((row) => `${row.name || row.who}: ${reasons[row.reason] || '행동 마무리 중'}`).join(', '));
   }
   if (evidence.status === 'growth_wait' && evidence.waitingFor?.length) {

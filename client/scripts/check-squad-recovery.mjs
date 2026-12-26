@@ -11,7 +11,8 @@ const { getAssaultContact } = await import(lib + 'squadEngagementRuntime.js');
 const { shouldRegroupAfterCombat, hasRecentPvpHit } = await import(lib + 'squadRecoveryRuntime.js');
 const { advanceUniqueResource } = await import(lib + 'uniqueResourceRuntime.js');
 const { advanceActorCooldownClock } = await import(lib + 'cooldownRuntime.js');
-const { normalizeRevivedSurvivor } = await import(lib + 'survivorLifecycleRuntime.js');
+const { applyAiRecoveryWindow, normalizeRevivedSurvivor } = await import(lib + 'survivorLifecycleRuntime.js');
+const { rememberRetreatOrigin } = await import(lib + 'retreatDecisionMemoryRuntime.js');
 const { enterDimensionRiftSpace } = await import(lib + 'dimensionRiftSpaceRuntime.js');
 
 const at = x => ({ zoneId: 'zone', x, y: 4 });
@@ -141,6 +142,46 @@ await check('행동 잠금 해제와 차례 시작이 겹쳐도 같은 시각에
   assert.equal(result.lead.hp, 45);
   assert.equal(result.lead.inventory[0].qty, 1);
 });
+function withdrawn(reason = 'critical_flee') {
+  const member = hurt(), opponent = red();
+  recordCombatContribution(member, opponent, 60, 2, 92);
+  rememberRetreatOrigin(member, 'front');
+  applyAiRecoveryWindow(member, 92, { reason, opponentId: opponent._id, recoverSec: 8 });
+  return member;
+}
+await check('도주로 회복 기한을 모두 쓴 대원이 잠금 해제 직후 안전한 도착지에서 한 번 소비', async () => {
+  for (const reason of ['critical_flee', 'tac_blink_escape', 'escape']) {
+    const member = withdrawn(reason);
+    assert.ok(!hasRecentPvpHit(member, 100), '새 선공 판단의 최근 피격 기준은 유지');
+    const result = await run([member], { start: 100.25, duration: .5 });
+    assert.equal(result.uses.length, 1);
+    assert.equal(result.uses[0].reason, 'after_battle');
+    assert.equal(result.uses[0].sec, 100.25);
+    assert.equal(result.lead._lastPvpHit.afterBattleUseSec, 100.25);
+    assert.equal(result.lead.inventory[0].qty, 1);
+    assert.equal(result.lead.consumableUsedCount, 1);
+    assert.equal(result.lead.hp, 45);
+    const loaded = JSON.parse(JSON.stringify(result.lead));
+    assert.equal((await run([loaded], { start: 100.75, duration: .2 })).uses.length, 0);
+  }
+});
+await check('실제 피해·후퇴가 없는 경우와 위험한 도착지, 잠금 중, 한도 소진 후는 추가 소비 금지', async () => {
+  const invalid = [
+    { _combatContributions: {} }, { _lastPvpHit: null }, { _retreatExit: null },
+    { _recentCombatReason: 'chase' }, { _lastPvpHit: { atSec: 92, checked: true } },
+    { _recentCombatWith: 'unrelated' }, { _actionReadyAtSec: 102 },
+    { consumableUsedPhaseIdx: 0, consumableUsedCount: 2 }, { activeEffects: [effect('기절', 2)] },
+  ];
+  const cases = invalid.map(extra => [[Object.assign(withdrawn(), extra)], {}]);
+  cases.push([[withdrawn()], { start: 99 }], [[withdrawn()], { start: 102 }],
+    [[withdrawn()], { forbiddenIds: new Set(['zone']) }], [[withdrawn()], { isSoloMatch: true }],
+    [[Object.assign(withdrawn(), { _spatial: at(5) }), red({ _spatial: at(6) })], {}]);
+  for (const [rows, options] of cases) {
+    const result = await run(rows, { duration: .5, ...options });
+    assert.equal(result.uses.length, 0);
+    assert.equal(result.lead.inventory[0].qty, 2);
+  }
+});
 await check('부상 직후 불필요한 선공만 유보하고 교전 중·위급한 퇴각·확정 마무리는 유지', async () => {
   const injured = () => recent({ hp: 40 });
   assert.ok(wait([injured(), red()]));
@@ -157,6 +198,32 @@ await check('부상 직후 불필요한 선공만 유보하고 교전 중·위�
     assert.ok((await run([lead, red()], opts)).hits.length);
   }
 });
+await check('후퇴한 동료가 아직 이동할 수 없을 때 새 교전 선공을 미루고 합세 시 재개', async () => {
+  const landing = () => {
+    const squad = [blue({ _spatial: at(4) }), red(), red({ _id: 'z' }),
+      blue({ _id: 'b', _spatial: at(4), _recentCombatUntil: 102 })];
+    rememberRetreatOrigin(squad[0], 'forest');
+    return squad;
+  };
+  assert.ok(wait(landing()));
+  assert.ok(!wait(landing(), { nowSec: 102 }));
+  assert.ok(!wait(landing().slice(0, 3)));
+  for (const change of [
+    ([a]) => { delete a._retreatExit; },
+    ([a]) => { a._retreatExit.zoneId = 'another'; },
+    ([, b]) => { b.hp = 1; },
+    ([, b]) => { b._spatial = at(6); },
+    ([, , c]) => { c._spatial = at(22); },
+  ]) {
+    const rows = landing();
+    change(rows);
+    assert.ok(!wait(rows), String(change));
+  }
+  assert.equal((await run(landing())).hits.length, 0);
+  assert.ok((await run(landing(), { start: 102 })).hits.length);
+  assert.ok((await run(landing(), { engage: true })).hits.length);
+});
+
 await check('고립과 실제 합세 가능 인원을 구별하며 다른 전장의 동료는 제외', () => {
   const group = helper => [recent(), red(), red({ _id: 'z' }), blue({ _id: 'b', ...helper })];
   assert.ok(!wait(group({})));

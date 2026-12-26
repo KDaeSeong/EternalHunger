@@ -1,6 +1,30 @@
 import { getFieldResourceQty } from './fieldResourceRuntime.js';
 import { getRetreatAvoidZoneId } from './retreatDecisionMemoryRuntime.js';
 
+// 현재 지역에서 얻을 수 없는 재료만 다음 공급지 수요로 센다. 실제 채집은
+// 출발할 때 다시 계획하므로, 예상한 수량을 예약하거나 미리 지급하지 않는다.
+export function canShareOpeningSupply(workers, local, fieldResources) {
+  const departing = workers.filter(row => !local.has(row));
+  const first = departing[0]?._growthPlan;
+  if (!first || departing.some(row => row._growthPlan.nextStep !== first.nextStep
+    || row._growthPlan.targetZoneId !== first.targetZoneId)) return false;
+  const demand = new Map();
+  let shared = false;
+  for (const worker of workers) {
+    let needsStop = false;
+    for (const item of worker._growthPlan.missing || []) {
+      if (!item.zones.includes(first.targetZoneId) || item.zones.includes(String(worker.zoneId))) continue;
+      const qty = (demand.get(item.itemId) || 0) + item.need;
+      if (qty > getFieldResourceQty(fieldResources, first.targetZoneId, item.itemId)) return false;
+      demand.set(item.itemId, qty);
+      needsStop = true;
+    }
+    if (!local.has(worker) && !needsStop) return false;
+    if (local.has(worker) && needsStop) shared = true;
+  }
+  return shared;
+}
+
 // 출발 지역으로 되돌아가지 않는 실제 인접 경로만 비교한다.
 function distances(first, graph, blocked) {
   const result = new Map([[first, 1]]), queue = [first];
@@ -57,6 +81,38 @@ export function alignOpeningRoutes(workers, zoneGraph, forbiddenIds, occupied, f
     if (compatible) return { zone, changes };
   }
   return null;
+}
+
+// 서로 다른 출발지에서 개인 재료를 찾는 중에는 혼잡한 채집처로 몰리지
+// 않는다. 같은 한 칸, 같은 재료 전량, 이동 시간과 후속 재료 접근성을
+// 모두 지킬 수 있을 때만 비어 있는 공급지로 바꾼다.
+export function pickClearOpeningSource(actor, members, zoneGraph, forbiddenIds, occupied, fieldResources, travelTime) {
+  const plan = actor._growthPlan, from = String(actor.zoneId), original = plan.targetZoneId;
+  if (plan.stage !== 'opening' || plan.readyCraftId || !plan.missing?.length || !fieldResources || !travelTime
+    || plan.nextStep !== original || !original || original === from || !occupied.has(original)
+    || getRetreatAvoidZoneId(actor) || members.some(row => row !== actor
+      && (String(row.zoneId) === original || String(row.zoneId) === from || row._growthPlan?.nextStep === original))) return;
+  const materials = plan.missing.filter(row => row.zones.includes(original));
+  if (!materials.length) return;
+  const cost = travelTime(from, original);
+  const reachable = (zone, row) => row.zones.includes(zone)
+    || (zoneGraph[zone] || []).some(to => row.zones.includes(String(to)));
+  const followUp = plan.missing.filter(row => !materials.includes(row) && reachable(original, row));
+  let destination, bestCost = cost;
+  for (const value of zoneGraph[from] || []) {
+    const zone = String(value);
+    if (zone === from || occupied.has(zone) || forbiddenIds.has(zone)
+      || members.some(row => row !== actor && row._growthPlan?.nextStep === zone)
+      || !materials.every(row => row.zones.includes(zone) && getFieldResourceQty(fieldResources, zone, row.itemId) >= row.need)
+      || !followUp.every(row => reachable(zone, row))) continue;
+    const time = travelTime(from, zone);
+    if (time > 0 && (time < bestCost || time === bestCost && (!destination || zone < destination))) {
+      destination = zone;
+      bestCost = time;
+    }
+  }
+  if (destination) return { from, previous: original, previousTarget: original, targetId: plan.targetId,
+    targetZoneId: destination, nextStep: destination };
 }
 
 // 같은 공급지를 고른 경우에도 남은 수량은 팀 전체가 나눠 쓴다. 먼저

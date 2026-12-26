@@ -5,6 +5,8 @@ const { runPhaseActorActionPipeline } = await import('../src/app/simulation/_lib
 const { resolvePvpAvoidanceMove } = await import('../src/app/simulation/_lib/phasePvpAvoidanceRuntime.js');
 const { createPhaseCombatFleeRuntime } = await import('../src/app/simulation/_lib/phaseCombatFleeRuntime.js');
 const { pickTeamRetreatRoute, buildTeamCoordination } = await import('../src/app/simulation/_lib/teamTacticsRuntime.js');
+const { rememberRetreatOrigin } = await import('../src/app/simulation/_lib/retreatDecisionMemoryRuntime.js');
+const { describeTeamRegroupDecision } = await import('../src/app/simulation/_lib/teamRegroupRuntime.js');
 const { createFieldResources } = await import('../src/app/simulation/_lib/fieldResourceRuntime.js');
 const { applyLootCraftResult } = await import('../src/app/simulation/_lib/lootCraftResultRuntime.js');
 const { buildCraftableItems, buildItemMetaById, buildItemNameById, buildItemKeyById } =
@@ -84,6 +86,56 @@ check('blocked return or hostile street cannot split roaming', () => {
   const alternate = tick(world(), team);
   assert.deepEqual(alternate.rows.map(row => row.zoneId), ['c', 'c']);
 });
+check('do not leave an uncontested joint landing with a combat lock still active', () => {
+  const party = () => {
+    const lead = actor('lead', 1);
+    const wing = actor('wing', 2, { _recentCombatUntil: 404.25, _recentCombatReason: 'escape' });
+    for (const member of [lead, wing]) rememberRetreatOrigin(member, 'past');
+    return [lead, wing];
+  };
+  const held = tick(world(), party());
+  for (const row of held.rows) {
+    assert.equal(row.zoneId, 'a');
+    assert.equal(row._growthReadyAtSec, undefined);
+    assert.equal(row._teamRegroup.status, 'rotation_wait');
+    assert.equal(row._teamRegroup.waitingFor[0].reason, 'retreat_recovery');
+    assert.equal(row._teamRegroup.waitingFor[0].readyAtSec, 404.25);
+    assert.match(describeTeamRegroupDecision(row._teamRegroup), /후퇴 후 전투 재개/);
+  }
+  assert.ok(!held.events.some(e => e.kind === 'action_cycle'));
+  const released = tick(world(), held.rows, 404.25);
+  assert.deepEqual(released.rows.map(row => row.zoneId), ['b', 'b']);
+  for (const change of [
+    ([lead]) => { rememberRetreatOrigin(lead, 'different'); },
+    ([, wing]) => { wing._recentCombatReason = 'revive'; },
+    ([, wing]) => { wing._recentCombatUntil = 401; },
+    (team, state) => { state.ruleset.pvp.teamCombatEnabled = false; },
+    (team, state) => { state.nextSpawn.endgame = { stage: 'approach', zoneIds: ['b'], finalZoneId: 'b', singleZoneAtSec: 415 }; },
+    (team, state) => { state.forbiddenIds.add('a'); },
+    team => { team.push(actor('enemy', 1, { teamId: 'red', stats: { attackPower: 2000 } })); },
+  ]) {
+    const state = world(), team = party();
+    change(team, state);
+    const step = tick(state, team);
+    assert.ok(step.rows.every(row => row._teamRegroup?.status !== 'rotation_wait'), String(change));
+    assert.ok(step.events.some(e => e.kind === 'action_cycle'), String(change));
+  }
+});
+
+check('a declined chase cannot resume as team exploration while a teammate is unable to fight', () => {
+  const team = [actor('lead', 1), actor('wing', 2, { _recentCombatUntil: 453.733333, _recentCombatReason: 'lost_track',
+    _recentCombatWith: 'old', aiTargetZoneId: 'b', aiTargetTTL: 1, aiTargetReason: 'lost_track' })];
+  const held = tick(world(), team, 450);
+  assert.ok(!held.events.some(e => e.kind === 'action_cycle'));
+  assert.equal(held.byId.lead._teamRegroup.waitingFor[0].reason, 'lost_track');
+  assert.match(describeTeamRegroupDecision(held.byId.lead._teamRegroup), /추격 중단 후 재정비/);
+  assert.equal(held.byId.wing.aiTargetTTL, 1);
+  const next = tick(world(), structuredClone(held.rows), 453);
+  assert.deepEqual(next.rows.map(row => row.zoneId), ['b', 'b']);
+  const clash = tick(world(), [...held.rows, actor('enemy', 1, { teamId: 'other' })], 451);
+  assert.ok(clash.events.some(e => e.kind === 'action_cycle' && e.who === 'lead'));
+});
+
 check('contact does not strand a member with twelve seconds remaining', () => {
   const state = world();
   const enemy = actor('enemy', 1, { teamId: 'enemy', _growthReadyAtSec: 500 });

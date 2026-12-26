@@ -4,6 +4,7 @@ import { ACTIVE_CHARACTER_SKILL_SLOTS, areCharacterSkillsEnabled, getCharacterSk
 import { canApproachForHeal } from './characterSkillAiRuntime.js';
 import { getCharacterCastInvalidReason } from './characterCastRuntime.js';
 import { supportUtilityAmounts } from './squadSupportRuntime.js';
+import { getRetreatExit } from './retreatDecisionMemoryRuntime.js';
 import { canPaySkillResource } from './uniqueResourceRuntime.js';
 import { planSquadBattleLine, visibleThreats } from './squadBattleLinesRuntime.js';
 import { getCombatSpaceId, WORLD_COMBAT_SPACE } from '../../../utils/combatSpaceLogic.js';
@@ -137,17 +138,20 @@ export function planSquadAssist(actor, target, roster, stats, nowSec, settings, 
   return null;
 }
 
-// 치유 발동 직전 한 걸음에서만 자발적인 추격의 종점을 사거리 원과의 교점으로 제한한다.
-// 다음 판단에서 원래 추격 경로를 다시 계산한다. 강제 이동과 위험 회피는 계속 우선한다.
+// 치유·후퇴 보호막 발동 직전 한 걸음에서만 자발적인 추격·순찰을 사거리 경계까지로 제한한다.
+// 다음 판단에서 추격 경로를 다시 계산하고 순찰 목적지는 복원한다. 강제 이동과 위험 회피는 계속 우선한다.
 export function keepPendingHealInRange(medic, roster, nowSec, settings) {
   const cast = medic._pendingCharacterCast;
-  if (cast?.def?.type !== 'heal_skill' || !cast.decision?.supportTarget || cast.targetId === idOf(medic)
+  const shield = cast?.def?.type === 'shield_skill';
+  if ((!shield && cast?.def?.type !== 'heal_skill') || !cast.decision?.supportTarget || cast.targetId === idOf(medic)
     || !(cast.releaseAtSec > nowSec && cast.releaseAtSec <= nowSec + SPATIAL_STEP_SEC + 1e-6)) return;
   const ally = roster.find(row => idOf(row) === cast.targetId);
   const motion = ally?._spatialMotion;
-  if (motion?.reason !== 'approach' || motion.guardId || !localAlly(medic, ally) || !(ally.hp < ally.maxHp)
-    || getCharacterCastInvalidReason(medic, cast, roster, settings)
-    || !supportUtilityAmounts(medic, ally, cast.def, cast.level - 1).healAmount) return;
+  const patrol = motion?.reason === 'patrol' && motion.squadReason !== 'avoid_contact';
+  if ((!patrol && motion?.reason !== 'approach') || motion.guardId || !localAlly(medic, ally) || !(ally.hp < ally.maxHp)
+    || getCharacterCastInvalidReason(medic, cast, roster, settings)) return;
+  const utility = supportUtilityAmounts(medic, ally, cast.def, cast.level - 1);
+  if (shield ? !utility.shieldValue || !getRetreatExit(ally) : !utility.healAmount) return;
   const from = getSpatialPosition(ally), center = getSpatialPosition(medic);
   const length = distanceAt(motion, ally);
   if (length <= motion.stopRange) return;
@@ -159,7 +163,8 @@ export function keepPendingHealInRange(medic, roster, nowSec, settings) {
   if (travel <= within + 1e-6) return;
   const end = { x: from.x + travel * dx, y: from.y + travel * dy };
   if (visibleThreats(ally, roster).some(t => t.gap <= 0 && distanceAt(end, t.row) > t.distance + 1e-6)) return;
-  motion.stopRange = length - within;
+  if (patrol) ally._spatialMotion = { ...motion, stopRange: length - within, patrol: motion.patrol || motion };
+  else motion.stopRange = length - within;
 }
 
 // 첫 타격 직전 이미 기다려야 하는 시간과 실제 공격 직후 두 이동 간격만 사용한다.

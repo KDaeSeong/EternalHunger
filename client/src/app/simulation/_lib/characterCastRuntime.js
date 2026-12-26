@@ -10,6 +10,8 @@ import { predictCooldownReadyAt, resolveCharacterSkillCooldownSec } from './cool
 import { canPaySkillResource, spendSkillResource } from './uniqueResourceRuntime.js';
 import { castPriority } from './squadStrategyRuntime.js';
 import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic.js';
+import { isAiRecoveryLocked } from './survivorLifecycleRuntime.js';
+import { supportUtilityAmounts } from './squadSupportRuntime.js';
 
 const idOf = (actor) => String(actor?._id || actor?.id || '');
 const roundTime = (value) => Math.round(Number(value) * 1e6) / 1e6;
@@ -19,7 +21,22 @@ const releaseDelay = (actor, tags) => getActiveStatusEffects(actor).reduce((dela
 const reasons = { dead: '시전자 사망', status: '행동 제한 상태', moved: '시전자 지역 이탈', combat_space: '전장 경계 이탈',
   target_dead: '대상 사망', target_moved: '대상 지역 이탈', untargetable: '대상 지정 불가', disabled: '스킬 사용 꺼짐',
   target_team: '대상 팀 변경', out_of_sight: '대상 시야 이탈', out_of_range: '대상 사거리 이탈', expired: '강화 대기 시간 만료',
-  hunt_end: '보스 공동 사냥 종료 또는 지원 중단' };
+  revival_aid_changed: '부활 후 치료 조건 변경', hunt_end: '보스 공동 사냥 종료 또는 지원 중단' };
+
+const simpleHeal = ({ def, stage, decision }) => stage === 1 && def.type === 'heal_skill' && decision.supportTarget
+  && def.targetPriority === 'auto' && def.useCondition === 'auto' && !def.statusEffects?.length && !def.includesMovement
+  && !def.shield?.some(Boolean) && !def.resourceGain && !def.radius && !hasSecondStagePayload(def);
+
+// 한 번의 치유만으로는 부족해도 먼저 도착하면 다음 동료가 이어서 구조할 수 있다.
+// 동시에 준비된 단순 치유끼리만 비교하고, 발동이 겹칠 때는 같은 환자에게만 더 빠른 치유를 쓴다.
+function chooseTimelyHeal(chosen, candidates) {
+  if (!chosen?.decision.healAtRisk) return chosen;
+  if (!simpleHeal(chosen)) return chosen;
+  const earlier = candidates.filter(other => other.atSec === chosen.atSec && !other.decision.healAtRisk
+    && other.def.resourceCost <= chosen.def.resourceCost && other.def.castDelaySec < chosen.def.castDelaySec && simpleHeal(other));
+  return earlier.find(other => other.targetId === chosen.targetId)
+    || (chosen.decision.healAtRisk === 'late' && earlier[0]) || chosen;
+}
 
 function chooseUltimateTiming(candidates) {
   const top = candidates[0];
@@ -107,8 +124,85 @@ export function findCharacterSkillChoice(actor, opponents, roster, nowSec, setti
   candidates.sort((a, b) => a.atSec - b.atSec || Number(!!b.decision.rescue) - Number(!!a.decision.rescue)
     || castPriority(actor, b) - castPriority(actor, a)
     || ACTIVE_CHARACTER_SKILL_SLOTS.indexOf(a.def.slot) - ACTIVE_CHARACTER_SKILL_SLOTS.indexOf(b.def.slot));
-  const chosen = chooseUltimateTiming(candidates);
+  const chosen = chooseTimelyHeal(chooseUltimateTiming(candidates), candidates);
   return squadControl ? keepFocusAcrossSkills(chosen, candidates, actor, settings) : chosen;
+}
+
+// 적이 물러나거나 쓰러져도 최근 교전에서 다친 동료는 남아 있다.
+// 순찰을 재개하기 전에 사거리 안의 동료에게 지금 쓸 수 있는 단순 치유만 검토한다.
+const fieldAidSlots = ACTIVE_CHARACTER_SKILL_SLOTS.filter(slot => slot !== 'r');
+const fieldAidWindowSec = 20;
+
+// 부활한 생명의 첫 합류에서만 쓴다. 그 뒤 피해를 받은 경우에는 기존 교전 치료에 맡긴다.
+function canReceiveRevivalAid(row, nowSec, phaseIdxNow) {
+  const ready = row._reviveAidReadyAtSec;
+  return Number.isFinite(ready) && row.revivedOnce && Number.isInteger(phaseIdxNow)
+    && row.revivedAtPhaseIdx === phaseIdxNow && row._recentCombatReason === 'revive'
+    && ready === row._recentCombatUntil && ready <= nowSec && nowSec <= ready + fieldAidWindowSec
+    && !row._pendingCharacterCast && !(row._actionReadyAtSec > nowSec)
+    && !row._lastPvpHit && !Object.keys(row._combatContributions || {}).length;
+}
+
+function safeForRevivalAid(actor, roster, nowSec) {
+  return !roster.some(row => {
+    if (row.zoneId !== actor.zoneId || !shareCombatSpace(actor, row)) return false;
+    if (!areSameTeam(actor, row)) return canObserveActor(actor, row, roster);
+    if (row.hp <= 0 || isDimensionRiftDefeated(row)) return false;
+    return row._combatIntent || row._wildlifeHunt || row._pendingCharacterCast?.def?.type === 'attack_skill'
+      || row._lastPvpHit?.atSec >= nowSec - fieldAidWindowSec;
+  });
+}
+
+function usesFullHeal(actor, target, def, level) {
+  const { healAmount } = supportUtilityAmounts(actor, target, def, level - 1);
+  return healAmount > 0 && target.hp + healAmount <= target.maxHp;
+}
+
+export function findAfterBattleHeal(actor, roster, nowSec, settings = {}) {
+  if (!actor || actor.hp <= 0 || actor._combatIntent || actor._pendingCharacterCast || actor._wildlifeHunt
+    || actor._actionReadyAtSec > nowSec || isAiRecoveryLocked(actor, nowSec) || settings.teamCombatEnabled === false
+    || getCombatSpaceId(actor) !== WORLD_COMBAT_SPACE || !areCharacterSkillsEnabled(settings)) return null;
+  const skills = actor.characterSkills || actor.customSkills;
+  if (actor.erRole !== 'support' && !fieldAidSlots.some(slot => skills?.[slot]?.type === 'heal_skill'
+    && skills[slot].supportTargetScope !== 'self')) return null;
+  const wounded = roster.filter(row => row.hp > 0 && row.hp <= row.maxHp * .75 && idOf(row) !== idOf(actor)
+    && row.zoneId === actor.zoneId && shareCombatSpace(actor, row) && areSameTeam(actor, row) && !row._wildlifeHunt);
+  if (!wounded.length) return null;
+  let patients = wounded.filter(row => Object.values(row._combatContributions || {}).some(hit =>
+    hit.pvp && hit.damage > 0 && hit.atSec <= nowSec && nowSec <= hit.atSec + fieldAidWindowSec));
+  const revival = !patients.length;
+  if (revival) {
+    if (settings.forbiddenIds?.has(String(actor.zoneId)) !== false) return null;
+    patients = wounded.filter(row => canReceiveRevivalAid(row, nowSec, settings.phaseIdxNow));
+    if (!patients.length || !safeForRevivalAid(actor, roster, nowSec)) return null;
+    // 보이지 않는 적은 기술 평가에도 전달하지 않는다.
+    roster = roster.filter(row => areSameTeam(actor, row));
+    patients = patients.filter(row => !roster.some(source => {
+      const pending = source._pendingCharacterCast;
+      return pending?.def?.type === 'heal_skill' && pending.targetId === idOf(row);
+    }));
+    if (!patients.length) return null;
+  }
+  let chosen = null;
+  for (const slot of fieldAidSlots) {
+    if (actor.skillState?.[slot]?.cooldownUntil > nowSec) continue;
+    const def = getCharacterSkillDef(actor, slot);
+    if (def?.type !== 'heal_skill' || def.supportTargetScope === 'self' || !canPaySkillResource(actor, def)) continue;
+    const plan = previewCharacterSkill(actor, patients[0], def, 1, {
+      settings, supportTargets: patients, visionRoster: roster, nowSec, atSec: nowSec,
+      validCast: (source, cast) => !getCharacterCastInvalidReason(source, cast, roster, settings),
+    });
+    if (!plan || !simpleHeal(plan) || plan.targetId === idOf(actor)) continue;
+    if (revival) {
+      const target = patients.find(row => idOf(row) === plan.targetId);
+      if (!target || !usesFullHeal(actor, target, def, plan.level)
+        || roundTime(nowSec + def.castDelaySec) > target._reviveAidReadyAtSec + fieldAidWindowSec) continue;
+      plan.decision.reason = 'revival_aid';
+      plan.reviveAidReadyAtSec = target._reviveAidReadyAtSec;
+    }
+    if (!chosen || castPriority(actor, plan) > castPriority(actor, chosen)) chosen = plan;
+  }
+  return chosen && { ...chosen, atSec: nowSec, afterBattle: true };
 }
 
 function castEvent(kind, actor, cast, nowSec, actions, extra = {}) {
@@ -116,6 +210,7 @@ function castEvent(kind, actor, cast, nowSec, actions, extra = {}) {
     castId: cast.castId, zoneId: cast.zoneId, startedAtSec: cast.startedAtSec, releaseAtSec: cast.releaseAtSec,
     recoveryUntilSec: cast.recoveryUntilSec, ...(kind === 'skill_cast' && skillDecisionEvent(cast.decision)), ...extra };
   if (kind === 'skill_cast') {
+    if (cast.afterBattle) payload.afterBattle = true;
     // 후보 목록은 결정 기록 한 곳에만 보관한다. 후속 프레임과 발동 사건에는 복제하지 않는다.
     for (const key of ['targetOptions', 'supportOptions']) {
       if (!cast.decision[key]) continue;
@@ -186,6 +281,8 @@ export function getCharacterCastInvalidReason(actor, cast, roster, settings = {}
   if (Boolean(cast.decision.supportTarget) !== areSameTeam(actor, target)) return 'target_team';
   if (idOf(actor) !== idOf(target) && !canObserveActor(actor, target, roster)) return 'out_of_sight';
   if (!isInSpatialSkillRange(actor, target, cast.def, settings, roster)) return 'out_of_range';
+  if (cast.decision?.reason === 'revival_aid' && (cast.reviveAidReadyAtSec !== target._recentCombatUntil
+    || !usesFullHeal(actor, target, cast.def, cast.level))) return 'revival_aid_changed';
   return '';
 }
 
@@ -203,6 +300,11 @@ export function reconcileCharacterCasts(roster, nowSec, settings, actions = {}) 
   for (const actor of roster) {
     const cast = actor._pendingCharacterCast;
     const reason = cast && getCharacterCastInvalidReason(actor, cast, roster, settings);
+    // 미리보기는 횟수에 넣지 않는다. 실제 시전이 등록되면 취소되더라도 이번 생에는 한 번만 시도한다.
+    if (cast?.decision?.reason === 'revival_aid') {
+      const patient = roster.find(row => idOf(row) === cast.targetId);
+      if (patient && patient._reviveAidReadyAtSec === cast.reviveAidReadyAtSec) delete patient._reviveAidReadyAtSec;
+    }
     if (cast && !reason) {
       const target = roster.find((row) => idOf(row) === cast.targetId);
       if (target && !areSameTeam(actor, target)) rememberSpatialContact(actor, target, nowSec, roster);

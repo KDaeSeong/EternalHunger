@@ -37,8 +37,9 @@ export function recordCombatContribution(victim, attacker, damage, phaseIdx, now
   if (!victim || !attacker || !shareCombatSpace(victim, attacker) || damage <= 0 || areSameTeam(victim, attacker)) return;
   const id = idOf(attacker);
   // 판정된 대인전 체력 피해만 양측에 기록한다. 사냥과 피해 없는 조우는 제외한다.
-  if (id && idOf(victim) && Number.isFinite(nowSec) && nowSec >= 0 && Number.isFinite(damage)
-    && !victim._wildlifeKind && !attacker._wildlifeKind) {
+  const pvp = !!id && !!idOf(victim) && Number.isFinite(nowSec) && nowSec >= 0 && Number.isFinite(damage)
+    && !victim._wildlifeKind && !attacker._wildlifeKind;
+  if (pvp) {
     for (const row of [attacker, victim]) {
       if (row._lastPvpHit?.atSec !== nowSec) row._lastPvpHit = { atSec: nowSec };
     }
@@ -46,7 +47,7 @@ export function recordCombatContribution(victim, attacker, damage, phaseIdx, now
   const prior = victim._combatContributions || {};
   // Keep only the current/recent life history. Revival clears this ledger.
   const ledger = Object.fromEntries(Object.entries(prior).filter(([, row]) => phaseIdx - row.phaseIdx <= 4));
-  ledger[id] = { damage: Number(ledger[id]?.damage || 0) + damage, phaseIdx, atSec: nowSec ?? 0 };
+  ledger[id] = { damage: Number(ledger[id]?.damage || 0) + damage, phaseIdx, atSec: nowSec ?? 0, pvp };
   victim._combatContributions = ledger;
 }
 

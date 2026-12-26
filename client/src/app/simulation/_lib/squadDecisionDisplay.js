@@ -7,6 +7,9 @@ const focusLabels = {
 export function squadDecisionLabel(event) {
   if (event.reason === 'taunted_target') return '';
   if (event.aiReason === 'preemptive_heal') return '선제 치유';
+  if (event.aiReason === 'recent_wound') return '피격 직후 치유';
+  if (event.aiReason === 'revival_aid') return '부활 후 동료 치료';
+  if (event.afterBattle && event.kind === 'skill_cast') return '교전 후 동료 치료';
   if (event.aiReason === 'ally_shield') return '아군 보호막 지원';
   if (event.aiReason === 'ally_intercept') return '아군을 노리는 적 제어';
   if (event.aiReason === 'ally_control') return '아군 제어기 연계';

@@ -1,10 +1,11 @@
 import './lib/register-simulation-modules.mjs';
 import assert from 'node:assert/strict';
-import { actor } from './lib/run-combat-scenario.mjs';
+import { actor, effect } from './lib/run-combat-scenario.mjs';
 const { createPhaseCombatFleeRuntime } = await import('../src/app/simulation/_lib/phaseCombatFleeRuntime.js');
 const { resolvePvpAvoidanceMove } = await import('../src/app/simulation/_lib/phasePvpAvoidanceRuntime.js');
 const { runActorMovementDecisionPhase } = await import('../src/app/simulation/_lib/phaseActorMovementRuntime.js');
-const { buildTeamCoordination } = await import('../src/app/simulation/_lib/teamTacticsRuntime.js');
+const { runPhaseActorActionPipeline } = await import('../src/app/simulation/_lib/phaseActorActionPipelineRuntime.js');
+const { buildTeamCoordination, pickTeamRetreatRoute } = await import('../src/app/simulation/_lib/teamTacticsRuntime.js');
 const { clearRuntimeCombatFields } = await import('../src/app/simulation/_lib/survivorLifecycleRuntime.js');
 const { enterDimensionRiftSpace, leaveDimensionRiftSpace } = await import('../src/app/simulation/_lib/dimensionRiftSpaceRuntime.js');
 const { runDetonationTickPhase } = await import('../src/app/simulation/_lib/phaseDetonationTickRuntime.js');
@@ -13,6 +14,7 @@ const { advanceSpatialMovement, spatialDistance } = await import('../src/app/sim
 const { squadMotionLabel } = await import('../src/app/simulation/_lib/squadDecisionDisplay.js');
 const { getRuleset } = await import('../src/utils/rulesets.js');
 const { withSimulationRandom } = await import('../src/utils/simulationRandom.js');
+const { rememberRetreatOrigin } = await import('../src/app/simulation/_lib/retreatDecisionMemoryRuntime.js');
 
 const point = (x, zoneId = 'a', y = 6) => ({ x, y, zoneId });
 const fighter = (id, teamId, x, extra = {}) => actor(id, { hp: 100, maxHp: 100, teamId, zoneId: 'a',
@@ -52,6 +54,116 @@ function move(s, who, plan, decision, extra = {}) {
   }));
 }
 const strategies = ['balanced', 'avoid', 'attack', 'growth', 'ambush'];
+check('the only escort covers a recovering ally until they can follow a farming move', () => {
+  const together = () => {
+    const s = scene('avoid');
+    s.chaser.zoneId = 'd';
+    s.add(fighter('other', 'one', 5, { _recentCombatUntil: 408, _recentCombatReason: 'revive' }));
+    Object.assign(s.flee, { aiTargetZoneId: 'c', aiTargetTTL: 2, aiTargetReason: '크레딧 파밍(야생동물)' });
+    return s;
+  };
+  for (const reason of ['revive', 'escape']) {
+    const s = together(), member = s.state.survivorMap.get('other');
+    if (reason === 'escape') {
+      member._recentCombatReason = reason;
+      rememberRetreatOrigin(member, 'b');
+    }
+    const held = move(s, s.flee);
+    assert.equal(held.actor.zoneId, 'a');
+    assert.equal(held.actor._teamDecision?.reason, 'guard_recovery');
+    assert.equal(s.events.find(e => e.kind === 'team_decision').moved, false);
+    assert.equal(member._recentCombatUntil, 408);
+  }
+  for (const change of [
+    s => { s.actions.atNow = () => ({ sec: 408 }); },
+    s => { s.state.survivorMap.get('other')._recentCombatReason = 'hunt'; },
+    s => { s.state.survivorMap.get('other').hp = 0; },
+    s => { s.add(fighter('helper', 'one', 7)); },
+    s => { s.state.forbiddenIds.add('a'); },
+    s => { s.state.ruleset.pvp.teamCombatEnabled = false; },
+  ]) {
+    const s = together();
+    change(s);
+    assert.notEqual(move(s, s.flee).actor.zoneId, 'a', String(change));
+  }
+});
+
+check('equally clear exits use the shorter paid edge without discarding a necessary hyperloop', () => {
+  const roads = { a: ['b', 'c'], b: ['a', 'd'], c: ['a', 'e'], d: ['b'], e: ['c'] };
+  for (const extra of ['clear', 'blocked', 'cover', 'occupied', 'dead_end']) {
+    const p = scene('balanced', roads), paid = [];
+    p.flee.hp = 12;
+    p.actions.isHyperloopTransit = (from, to) => from === 'a' && to === 'b';
+    p.actions.reserveActionSecond = sec => paid.push(sec);
+    if (extra === 'blocked') p.state.forbiddenIds.add('c');
+    if (extra === 'cover') p.add(fighter('ally', 'one', 4, { zoneId: 'b' }));
+    if (extra === 'occupied') p.add(fighter('enemy', 'other', 4, { zoneId: 'c' }));
+    if (extra === 'dead_end') p.state.forbiddenIds.add('e');
+    const result = move(p, p.flee);
+    const loop = extra !== 'clear';
+    assert.equal(result.nextZoneId, loop ? 'b' : 'c');
+    assert.equal(result.usedHyperloopMove, loop);
+    assert.equal(result.moveEtaSec, loop ? 3 : 1);
+    assert.deepEqual(paid, loop ? [3] : []);
+  }
+});
+check('survival compares the time to a second exit and keeps a necessary hyperloop', () => {
+  const roads = { a: ['c', 'b'], b: ['a', 'd', 'e'], c: ['a', 'd', 'f', 'g', 'h'],
+    d: ['b', 'c'], e: ['b'], f: [], g: [], h: [] };
+  for (const blocked of [[], ['d', 'e'], ['d', 'e', 'f', 'g', 'h']]) {
+    const p = scene('avoid', roads);
+    p.flee.hp = 12;
+    p.actions.isHyperloopTransit = (from, to) => from === 'c' && ['f', 'g', 'h'].includes(to);
+    for (const zone of blocked) p.state.forbiddenIds.add(zone);
+    const result = move(p, p.flee);
+    assert.equal(result.nextZoneId, blocked.length === 2 ? 'c' : 'b');
+    assert.equal(result.moveEtaSec, 1);
+  }
+});
+
+check('a second party can reach one of two empty landings via a one-way shortcut', () => {
+  const roads = { a: ['b', 'c'], b: ['a', 'd'], c: ['a', 'e'], d: [], e: [], w: ['b'] };
+  for (const mode of ['incoming', 'away', 'ally', 'equal', 'moreExits', 'cover', 'dead']) {
+    const map = structuredClone(roads);
+    if (mode === 'away') map.w = ['d', 'e'];
+    if (mode === 'equal') map.w = ['b', 'b', 'c'];
+    if (mode === 'moreExits') map.b.push('e');
+    const p = scene('balanced', map);
+    p.add(fighter('scout', mode === 'ally' ? 'one' : 'other', 4, { zoneId: 'w', hp: mode === 'dead' ? 0 : 100 }));
+    if (mode === 'cover') p.add(fighter('ally', 'one', 2, { zoneId: 'b' }));
+    assert.equal(p.evade().toZoneId, mode === 'incoming' ? 'c' : 'b', mode);
+  }
+  const p = scene('avoid', roads);
+  p.flee.hp = 12;
+  p.add(fighter('scout', 'other', 4, { zoneId: 'w' }));
+  assert.equal(move(p, p.flee).nextZoneId, 'c');
+});
+
+check('equal fallback exits spread squads without splitting a party or consuming a match draw', () => {
+  const choices = new Set();
+  for (let team = 0; team < 8; team++) {
+    const arrive = (member, reverse) => {
+      const exits = ['b', 'c', 'd', 'e'];
+      const p = scene('balanced', { a: reverse ? exits.reverse() : exits, b: ['f'], c: ['f'], d: ['f'], e: ['f'], f: [] });
+      p.flee.teamId = member.teamId = 'team:' + team;
+      p.add(member);
+      p.add(fighter('remote', 'other', 4, { zoneId: 'w' }));
+      p.flee.hp = member.hp = 12;
+      const runner = reverse ? member : p.flee;
+      const planned = withSimulationRandom(() => assert.fail('route consumed match randomness'), () =>
+        pickTeamRetreatRoute(runner, [...p.state.survivorMap.values()], p.state.zoneGraph, new Set(),
+          { allowStay: false, maxDepth: 1, estimatePower }));
+      assert.equal(move(p, runner).nextZoneId, planned.nextStep);
+      return planned.nextStep;
+    };
+    const first = arrive(fighter('friend', 'x', 2), false);
+    assert.equal(first, arrive(fighter('friend', 'x', 2), true));
+    assert.ok(['b', 'c', 'd', 'e'].includes(first));
+    choices.add(first);
+  }
+  assert.ok(choices.size > 1);
+});
+
 check('a lone runner prefers two available escape paths, but does not outrank reachable allies', () => {
   const roads = { a: ['b', 'c'], b: ['a', 'd'], c: ['a', 'e', 'f'], d: ['b'], e: ['c'], f: ['c'] };
   assert.equal(scene('avoid', roads).evade().toZoneId, 'c');
@@ -77,6 +189,17 @@ for (const strategy of strategies) {
 function shop(actor, zoneId) {
   return Object.assign(actor, { aiTargetZoneId: zoneId, aiTargetTTL: 2, aiTargetReason: '전설 목표 재료 구매' });
 }
+check('a lone runner cannot voluntarily re-enter the same duel while unable to respond', () => {
+  const p = scene();
+  p.evade();
+  const held = move(p, shop(p.flee, 'a'));
+  assert.equal(held.actor._retreatAvoidDecisions, 0);
+  const locked = move(p, shop(held.actor, 'a'));
+  assert.equal(locked.nextZoneId, 'c');
+  assert.equal(locked.actor._teamDecision.retreatReview.reason, 'recovery');
+  p.actions.atNow = () => ({ sec: locked.actor._recentCombatUntil });
+  assert.equal(move(p, shop(locked.actor, 'a')).nextZoneId, 'a');
+});
 for (const strategy of strategies) {
   check(strategy + ' avoids an occupied second exit and accepts real cover', () => {
     const p = scene(strategy);
@@ -178,6 +301,102 @@ check('the full rotation uses the reviewing member’s risk and releases with re
   p.add(fighter('joining', 'one', 7, { zoneId: 'b', teamSlot: 3 }));
   assert.deepEqual([...plan().movementPlans.values()].map(row => row.nextStep), ['a', 'a', 'a']);
 });
+function pursued() {
+  const p = scene('avoid');
+  const result = p.chase().result;
+  assert.equal(result.dest, 'c');
+  assert.equal(p.chaser.zoneId, 'c');
+  p.flee._spatial = point(4, 'c');
+  p.chaser._spatial = point(9, 'c');
+  p.state.currentActionSec = () => 405;
+  p.actions.atNow = () => ({ sec: p.state.currentActionSec() });
+  Object.assign(p.flee, { aiTargetZoneId: 'c', aiTargetTTL: 2, aiTargetReason: '크레딧 파밍(야생동물)' });
+  return p;
+}
+check('a recovering companion cannot cover a lethal basic attack at the landing', () => {
+  const exposed = () => {
+    const p = scene('ambush');
+    p.flee.hp = 52;
+    p.flee.stats.attackPower = 115;
+    rememberRetreatOrigin(p.flee, 'past');
+    p.chaser._spatial = point(6.8);
+    p.chaser._combatIntent = { zoneId: 'a', targetId: 'flee', enemyTeamId: 'one' };
+    p.chaser.stats.attackPower = 100;
+    p.ally = p.add(fighter('ally', 'one', 5, { _recentCombatUntil: 407 }));
+    return p;
+  };
+  const p = exposed();
+  const step = move(p, p.flee);
+  assert.equal(step.nextZoneId, 'c');
+  assert.equal(step.fleeInterruptReason, 'lethal_contact');
+  assert.ok(p.events.some(e => e.reason === 'flee:lethal_contact' && e.retreatOutcome === 'moved'));
+  assert.equal(p.ally.zoneId, 'a');
+  for (const change of [
+    r => { r.ally._recentCombatUntil = 400.25; },
+    r => { r.chaser._spatial = point(7.4); },
+    r => { r.flee.activeEffects = [effect('보호막', 1, { shieldValue: 100 })]; },
+    r => { r.flee.stats.sightRange = r.ally.stats.sightRange = 1; },
+    r => { r.state.nextSpawn = { endgame: { stage: 'approach', zoneIds: ['b'], finalZoneId: 'b', singleZoneAtSec: 415 } }; },
+    r => { r.chaser._combatIntent.targetId = 'ally'; },
+    r => { r.chaser.stats.attackPower = 20; },
+    r => { r.chaser._basicAttackReadyAtSec = 401; },
+    r => { r.chaser._actionReadyAtSec = 401; },
+    r => { r.chaser._combatIntent = null; },
+    r => { delete r.flee._retreatExit; },
+    r => { r.state.ruleset.pvp.teamCombatEnabled = false; },
+    r => { r.state.isSoloMatch = true; },
+  ]) {
+    const s = exposed();
+    change(s);
+    assert.notEqual(move(s, s.flee).fleeInterruptReason, 'lethal_contact', String(change));
+  }
+});
+
+check('a visible pursuer ready before the runner interrupts a retained hunting goal', () => {
+  for (const trapped of [false, true]) {
+    const p = pursued();
+    if (trapped) {
+      p.state.forbiddenIds.add('a');
+      p.add(fighter('other', 'three', 5, { zoneId: 'd', _growthReadyAtSec: 420 }));
+    }
+    p.chaser._growthReadyAtSec = 420;
+    const rows = [...p.state.survivorMap.values()];
+    const zones = Object.keys(p.state.zoneGraph).map(zoneId => ({ zoneId }));
+    const result = withSimulationRandom(() => 0, () => runPhaseActorActionPipeline({
+      state: { ...p.state, phaseSurvivors: rows, zones, mapObj: { zones },
+        nextDay: 3, nextPhase: 'night', phaseIdxNow: 5, actionIntervalSec: 20, phaseDurationSec: 5,
+        craftables: [], itemKeyById: {}, itemMetaById: {}, itemNameById: {}, kiosks: [], publicItems: [] },
+      actions: p.actions,
+    }));
+    const runner = result.updatedSurvivors.find(row => row._id === 'flee');
+    assert.equal(runner.zoneId, trapped ? 'c' : 'd');
+    assert.equal(runner.aiCurrentAction, 'flee');
+    assert.equal(runner.aiTargetTTL, 0);
+    assert.ok(!runner._wildlifeHunt);
+    assert.equal(runner._recentCombatUntil, 408);
+    const decision = p.events.find(e => e.who === 'flee' && e.reason === 'flee:pursuit');
+    assert.equal(decision.retreatOutcome, trapped ? 'no_safe_path' : 'moved');
+    assert.equal(p.events.filter(e => e.kind === 'hunt_start').length, 0);
+  }
+});
+check('the extra withdrawal requires a live exposed runner and the same visible threat', () => {
+  for (const change of [
+    p => { p.state.currentActionSec = () => 408; },
+    p => { p.chaser._recentCombatUntil = 410; },
+    p => { p.chaser._spatial = point(18, 'c'); },
+    p => { p.chaser._combatSpaceId = 'elsewhere'; },
+    p => { p.chaser.hp = 0; },
+    p => { p.flee._recentCombatWith = 'another'; },
+    p => { delete p.flee._retreatExit; },
+    p => { p.state.isSoloMatch = true; },
+    p => { p.state.ruleset.pvp.teamCombatEnabled = false; },
+    p => { p.add(fighter('helper', 'one', 7, { zoneId: 'c', _spatial: point(7, 'c') })); },
+  ]) {
+    const p = pursued();
+    change(p);
+    assert.notEqual(move(p, p.flee).fleeInterruptReason, 'pursuit');
+  }
+});
 check('forbidden and final-zone escape supersede review, even while the old fight remains', () => {
   for (const final of [true, false]) {
     const p = scene('avoid', { a: ['b'], b: ['a'] });
@@ -272,6 +491,21 @@ check('leaving a visible flanker on an ally stops pursuit', () => {
   p.add(fighter('friend', 'two', 6));
   p.add(fighter('diver', 'other', 7));
   assert.equal(p.chase().event.pursuitHold, 'ally_exposed');
+});
+check('an isolated pursuer checks ready guards before accepting an outnumbered fight', () => {
+  for (const mode of ['ready', 'locked', 'injured', 'finish']) {
+    const p = scene('balanced', { a: ['b'], b: ['a'] });
+    p.chaser.power = 170;
+    p.flee.hp = mode === 'finish' ? 2 : 80;
+    p.add(fighter('guard', 'one', 7, { zoneId: 'b', hp: mode === 'injured' ? 20 : 100,
+      _actionReadyAtSec: mode === 'locked' ? 410 : 0 }));
+    const { event } = p.chase();
+    if (mode === 'ready') {
+      assert.equal(event.pursuitHold, 'power_gap');
+      assert.equal(p.chaser.zoneId, 'a');
+      assert.equal(p.chaser._recentCombatUntil, undefined);
+    } else assert.equal(event.outcome, 'caught');
+  }
 });
 check('forbidden streets cannot be chosen to escape or pursue', () => {
   const p = scene();
