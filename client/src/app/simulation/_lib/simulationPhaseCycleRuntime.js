@@ -1,4 +1,5 @@
 import { createPhaseDeathRuntime } from './phaseDeathRuntime';
+import { getLumiaWalkEtaSec } from './lumiaMapGeometryRuntime.js';
 import { finalizeSimulationPhase } from './phaseFinalizationRuntime';
 import { runPvpActionLoop } from './phasePvpActionLoopRuntime';
 import { runPhaseActorActionPipelineSteps } from './phaseActorActionPipelineRuntime';
@@ -440,6 +441,7 @@ function* simulationPhaseSteps({
   if (phaseSetupYield) yield phaseSetupYield;
   const pvpActionLoopResult = yield runPvpActionLoop({
     state: {
+      approachCost: (from, to) => isHyperloopTransit?.(from, to) ? HYPERLOOP_DELAY_SEC : getLumiaWalkEtaSec(from, to),
       battleSettings,
       canReviveThisMatch,
       craftables,

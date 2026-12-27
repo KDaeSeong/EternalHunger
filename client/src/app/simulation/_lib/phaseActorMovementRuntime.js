@@ -175,9 +175,17 @@ export function runActorMovementDecisionPhase({
     && !isSoloMatch && pvpEnabled && !nextSpawn?.endgame && ruleset?.pvp?.teamCombatEnabled !== false
     && sameZoneOpponents.length && getRetreatExit(updated)
     ? exposedAtLanding(updated, getLocalTeamCombatants(updated, phaseSurvivors), atNow()?.sec ?? state.currentActionSec?.()) : null;
+  // 지역 전력 평가는 복귀 대기 중에도 본인 전력을 정상으로 계산한다.
+  // 혼자 열세 지역에 도착했다면 집결 대기 중 사냥을 시작하지 않고
+  // 다음 정규 이동 기회에 한 구간 더 빠진다. 적의 향후 이동은 조회하지 않는다.
+  const stranded = !pursuer && !lethalContact && !powerFleeInterrupt && !lowHpFleeInterrupt
+    && pvpEnabled && !isSoloMatch && !mustEscape && !nextSpawn?.endgame && ruleset?.pvp?.teamCombatEnabled !== false
+    && teamAssessment.allyCount === 1 && teamAssessment.enemyCount > 0
+    && teamAssessment.comparison.opP > teamAssessment.comparison.myP
+    && updated._recentCombatUntil > (atNow()?.sec ?? state.currentActionSec?.()) && getRetreatExit(updated)?.contested === true;
   const fleeInterruptReason = mustEscape ? 'forbidden' : lowHpFleeInterrupt ? 'low_hp'
     : powerFleeInterrupt ? (useTeamAssessment ? teamAssessment.reason : 'power_gap')
-      : pursuer ? 'pursuit' : lethalContact ? 'lethal_contact' : '';
+      : pursuer ? 'pursuit' : lethalContact ? 'lethal_contact' : stranded ? 'exposed_landing' : '';
   const recovering = !mustEscape && !fleeInterruptReason && Number(updated.hp || 0) > 0 && Number(updated.hp || 0) <= recoverHpBelow;
   const recoveryPlan = recovering ? buildActorRecoveryPlan(updated, state.publicItems, {
     ...state, excludedZoneIds: retreatAvoidZoneId ? [retreatAvoidZoneId] : [],
@@ -198,7 +206,7 @@ export function runActorMovementDecisionPhase({
     ? captureCombatDecisionEvidence({ actor: updated, opponent: fleeInterruptReason === 'pursuit' ? pursuer : lethalContact || worstSameZoneOpponent, roster: phaseSurvivors,
       reason: fleeInterruptReason || 'recover', at: atNow(),
       hpThreshold: lowHpFleeInterrupt || recovering ? recoverHpBelow : null,
-      comparison: powerFleeInterrupt && !lowHpFleeInterrupt
+      comparison: stranded ? { ...teamAssessment.comparison, minRatio: 0.5 } : powerFleeInterrupt && !lowHpFleeInterrupt
         ? (useTeamAssessment ? teamAssessment.comparison : avoidInfoNow) : null,
       thresholds: !useTeamAssessment && powerFleeInterrupt ? { extremeRatio, extremeDelta } : null }) : null;
   const growthActive = growthPlan && !growthPlan.openingComplete && !growthPlan.blocked;
@@ -309,7 +317,7 @@ export function runActorMovementDecisionPhase({
       isSoloMatch, ruleset, travelTime,
       maxDepth: depthMax,
       estimatePower,
-      enemyFree: lowHpFleeInterrupt || !!pursuer || !!lethalContact,
+      enemyFree: lowHpFleeInterrupt || !!pursuer || !!lethalContact || stranded,
       excludedZoneIds: !mustEscape && retreatAvoidZoneId ? [retreatAvoidZoneId] : [],
     });
     moveTargets = [String(pick?.nextStep || currentZone)];
@@ -465,7 +473,7 @@ export function runActorMovementDecisionPhase({
       addLog(`⚠️ [${updated.name}] 금지구역 이탈: ${getZoneName(currentZone)} → ${getZoneName(nextZoneId)}`, 'system');
     } else if (String(moveReason || '').startsWith('flee:')) {
       const fleeLabel = moveReason === 'flee:low_hp' ? '저HP' : moveReason === 'flee:pursuit' ? '추격 회피'
-        : lethalContact ? '치명적 공격 회피'
+        : lethalContact ? '치명적 공격 회피' : stranded ? '전투 복귀 전 열세 지역 이탈'
         : fleeInterruptReason === 'team_outnumbered' ? '팀 인원·전력 열세' : powerFleeInterrupt ? '전투력 열세' : '긴급';
       addLog(`🏃 [${updated.name}] ${fleeLabel} 후퇴: ${getZoneName(currentZone)} → ${getZoneName(nextZoneId)} · ${decisionContext}`, 'system');
     } else if (forbiddenIds.has(String(nextZoneId))) {

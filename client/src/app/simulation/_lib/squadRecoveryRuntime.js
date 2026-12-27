@@ -1,5 +1,5 @@
 import { canActVoluntarilyByStatus, canMoveByStatus, getShieldValue } from '../../../utils/statusLogic.js';
-import { findCharacterSkillChoice } from './characterCastRuntime.js';
+import { findCharacterSkillChoice, getCharacterCastInvalidReason } from './characterCastRuntime.js';
 import { calculateCombatDamage } from './combatDamageRuntime.js';
 import { canObserveActor, getSpatialStats, spatialDistance, SPATIAL_STEP_SEC } from './combatSpatialRuntime.js';
 import { getAssaultContact, getBasicApproachTime } from './squadEngagementRuntime.js';
@@ -39,17 +39,28 @@ function needsImmediateResponse(actor, { allies, visible }) {
   });
 }
 
-// A companion who just escaped may be physically present but unable to fight.
+// An escort who unlocks on the next step can already cover an enemy in
+// range. It cannot spend that same step both unlocking and closing a gap.
+function canCoverLanding(member, actor, enemy, contact, nowSec) {
+  if (member._id === actor._id) return false;
+  const deadline = nowSec + SPATIAL_STEP_SEC;
+  const cast = member._pendingCharacterCast;
+  if (cast) return cast.def && cast.decision && cast.releaseAtSec >= nowSec && cast.releaseAtSec <= deadline
+    && (cast.targetId === enemy._id || (cast.targetId === actor._id && cast.decision?.supportTarget))
+    && !getCharacterCastInvalidReason(member, cast, [...contact.allies, enemy]);
+  return getBasicApproachTime(member, enemy, nowSec, 0) <= SPATIAL_STEP_SEC
+    || getBasicApproachTime(member, enemy, deadline, 0) === 0;
+}
+
 // Interrupt the field action only for a visible, ready, potentially fatal hit.
 export function exposedAtLanding(actor, contact, nowSec) {
-  if (!getRetreatExit(actor) || !Number.isFinite(nowSec)
-    || contact.allies.some(row => row._id !== actor._id
-      && (!isAiRecoveryLocked(row, nowSec + SPATIAL_STEP_SEC) || row._pendingCharacterCast))) return null;
+  if (!getRetreatExit(actor) || !Number.isFinite(nowSec)) return null;
   const health = actor.hp + getShieldValue(actor);
   return contact.enemies.find(enemy => enemy._combatIntent?.targetId === actor._id
     && matchesLocalFight(enemy, actor) && canObserveActor(actor, enemy, contact.allies)
     && getBasicApproachTime(enemy, actor, nowSec, 0) <= SPATIAL_STEP_SEC
-    && calculateCombatDamage(enemy, actor, { critical: false }).damage >= health) || null;
+    && calculateCombatDamage(enemy, actor, { critical: false }).damage >= health
+    && !contact.allies.some(row => canCoverLanding(row, actor, enemy, contact, nowSec))) || null;
 }
 
 // 같은 시각의 공격·처치·강제 이동이 모두 끝난 뒤 한 번만 시도한다.

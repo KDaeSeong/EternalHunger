@@ -82,18 +82,20 @@ check('a retreating patrol keeps its formation outside an arriving group, withou
   }
 });
 
-check('a patrol covers an injured ally locked at a retreat landing without pulling them or crossing fire', () => {
+for (const reason of ['retreat', 'revive']) check('a patrol covers an injured ally after ' + reason + ' without pulling them or crossing fire', () => {
   const helper = unit('helper', 'blue', 9, 4, { _actionReadyAtSec: 0 });
   const patient = unit('patient', 'blue', 4, 2, { hp: 28, maxHp: 100, _recentCombatUntil: 101 });
   const path = { zoneId: 'zone', x: 20, y: 8, targetId: '', stopRange: 0, reason: 'patrol' };
   helper._spatialMotion = path;
-  rememberRetreatOrigin(patient, 'origin');
+  if (reason === 'revive') patient._recentCombatReason = 'revive';
+  else rememberRetreatOrigin(patient, 'origin');
   const pair = [helper, patient];
-  choose([...pair, unit('foe', 'red', 7, 1.5)]);
+  const rules = { guardRetreatLanding: true };
+  choose([...pair, unit('foe', 'red', 7, 1.5)], 100, rules);
   assert.deepEqual(helper._spatialMotion, path, 'No detour into attack range');
-  choose(pair, 100, { teamCombatEnabled: false });
+  choose(pair, 100, { ...rules, teamCombatEnabled: false });
   assert.deepEqual(helper._spatialMotion, path);
-  choose(pair);
+  choose(pair, 100, rules);
   assert.equal(helper._spatialMotion.escortId, 'patient');
   assert.deepEqual(helper._spatialMotion.patrol, path);
   advanceSpatialMovement(pair, 100, .25);

@@ -1,5 +1,7 @@
 import { simulationRandom } from '../../../utils/simulationRandom.js';
-import { canBasicAttackByStatus, canActVoluntarilyByStatus, isTargetableByStatus, getForcedControlEffect } from '../../../utils/statusLogic';
+import { canBasicAttackByStatus, canActVoluntarilyByStatus, isTargetableByStatus, getForcedControlEffect, getShieldValue } from '../../../utils/statusLogic';
+import { calculateCombatDamage } from './combatDamageRuntime.js';
+import { squadStrategy } from './squadStrategyRuntime.js';
 import { areSameTeam, getActorTeamId } from './teamRuntime';
 import { isAiRecoveryLocked } from './survivorLifecycleRuntime';
 import { lockActorActionTime } from './phaseActionTimelineRuntime';
@@ -190,6 +192,20 @@ export function commitRetreatCover(flee, chaser, roster, { nowSec = 0, newDeadId
     && Number(actor.hp) / Math.max(1, Number(actor.maxHp || 100)) >= 0.4)
     .sort((a, b) => estimatePower(b) - estimatePower(a) || idOf(a).localeCompare(idOf(b))).slice(0, 2);
   if (!helpers.length) return { helpers: [], bonus: 0 };
+  // Do not volunteer the last available survival escort for a full round
+  // when an already targeted, visible basic strike can kill them now.
+  if (helpers.length === 1 && squadStrategy(helpers[0]) === 'avoid') {
+    const last = helpers[0];
+    const local = [...byId.values()].filter(row => row.zoneId === last.zoneId && shareCombatSpace(last, row)
+      && canJoinTeamCombat(row, { nowSec, newDeadIds }) && canActVoluntarilyByStatus(row));
+    const supported = local.some(row => idOf(row) !== idOf(last) && idOf(row) !== idOf(flee) && areSameTeam(row, last));
+    if (!supported && local.some(enemy => enemy._combatIntent?.targetId === idOf(last)
+      && matchesLocalFight(enemy, last) && canObserveActor(last, enemy)
+      && isInBasicAttackRange(enemy, last, roster)
+      && calculateCombatDamage(enemy, last, { critical: false }).damage >= last.hp + getShieldValue(last))) {
+      return { helpers: [], bonus: 0 };
+    }
+  }
   const coverPower = helpers.reduce((sum, actor) => sum + Math.max(0, estimatePower(actor)), 0);
   const bonus = Math.min(0.24, 0.12 * coverPower / Math.max(1, estimatePower(chaser)));
   if (bonus <= 0) return { helpers: [], bonus: 0 };

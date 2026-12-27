@@ -74,7 +74,7 @@ function guardRetreatPatrol(actor, roster) {
   }
 }
 
-// A patient still locked after retreat cannot follow a departing patrol.
+// A patient still locked after retreat or revival cannot follow a departing patrol.
 // Stay on the near side of the patient until movement unlocks. Never turn
 // back through a visible attack or interrupt an evasive step to do this.
 function coverRecoveringAlly(actor, patients, roster) {
@@ -238,6 +238,6 @@ export function alignSpatialPatrols(patrols, roster, nowSec, reviewLanding = fal
     for (const { actor } of squad) guardRetreatPatrol(actor, roster);
   }
   const patients = roster.filter(row => row._recentCombatUntil > nowSec && row.hp > 0 && row.hp < row.maxHp
-    && !isDimensionRiftDefeated(row) && getRetreatExit(row));
+    && !isDimensionRiftDefeated(row) && (getRetreatExit(row) || (reviewLanding && row._recentCombatReason === 'revive')));
   if (patients.length) for (const actor of patrols) coverRecoveringAlly(actor, patients, roster);
 }

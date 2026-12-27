@@ -1,10 +1,11 @@
-// From client: node scripts/run-squad-comparison.mjs <old-client> <output-dir> [parallelism] [--extended|--formation] [--baseline-only] [--base-catalog|--catalog-file=path] [--previous=folder]
+// From client: node scripts/run-squad-comparison.mjs <old-client> <output-dir> [parallelism] [--extended|--formation|--holdout|--clash-sample] [--baseline-only] [--base-catalog|--catalog-file=path] [--previous=folder]
 // The baseline may be measured during development. Resume without --baseline-only after rebuilding the engine ID.
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
+import { HOLDOUT_CASES } from './lib/squad-life-outcomes.mjs';
 
 const [old, folder, workers = '2', ...flags] = process.argv.slice(2);
 // A prior candidate can supply the read-only baseline once the same engine
@@ -17,8 +18,12 @@ assert.ok(pinned.length <= 1 && (!pinned.length || (pinned[0].length > '--catalo
 const sharedCatalog = pinned.length ? resolve(pinned[0].slice('--catalog-file='.length)) : '';
 assert.ok(saved.length <= 1 && (!saved.length || saved[0].length > '--previous='.length));
 const previous = saved.length ? resolve(saved[0].slice('--previous='.length)) : null;
-assert.ok(options.every(option => ['--extended', '--formation', '--baseline-only', '--base-catalog'].includes(option)));
-const formation = options.includes('--formation');
+assert.ok(options.every(option => ['--extended', '--formation', '--holdout', '--clash-sample', '--baseline-only', '--base-catalog'].includes(option)));
+// --holdout runs only fresh 24-person rosters with two seeds and five rotations each.
+const holdout = options.includes('--holdout');
+const sample = options.includes('--clash-sample');
+assert.ok(!sample || !holdout, 'The clash sample is drawn from the original ten lineups');
+const formation = holdout || sample || options.includes('--formation');
 const extended = formation || options.includes('--extended');
 const baselineOnly = options.includes('--baseline-only');
 assert.ok(old && folder && /^[1-8]$/.test(workers), 'Expected old-client, output-dir, and optional worker count (1-8)');
@@ -28,11 +33,14 @@ const kit = resolve(current, 'src/app/simulation/_lib/guestDefaultSkills.js');
 const scripts = ['rotation', 'tactics', 'skill-matches'];
 const sources = scripts.map(name => readFileSync(resolve(current, 'scripts/audit-squad-' + name + '.mjs'), 'utf8'));
 const tasks = [];
-for (let i = 0; i < (formation ? 100 : extended ? 80 : 40); i++) {
+for (let i = 0; i < (holdout ? HOLDOUT_CASES.length * 10 : formation ? 100 : extended ? 80 : 40); i++) {
   const args = [Math.floor(i / 5), i % 5].map(String);
+  // First seed of each original lineup. Rotate the selected assignment so
+  // every rotation occurs twice. Never choose a replay by match outcome.
+  if (sample && i % 10 !== Math.floor(i / 10) % 5) continue;
   tasks.push([0, args, 'base'], [0, args, 'next']);
 }
-for (const [id, seed, roster] of [
+if (!holdout && !sample) for (const [id, seed, roster] of [
   ['4', '1101', 'EVALUATION_SETUP:1789192220412'], ['3', '2202', 'FIXTURE:initial-roster'],
   ['5', '20261010', 'roster-1618'], ['7', '7203', 'roster-7203'],
 ]) {
@@ -40,7 +48,7 @@ for (const [id, seed, roster] of [
     tasks.push([1, [id, style, seed, roster], version]);
   }
 }
-for (const style of ['balanced', 'attack', 'growth', 'ambush', 'avoid']) {
+if (!holdout && !sample) for (const style of ['balanced', 'attack', 'growth', 'ambush', 'avoid']) {
   for (const version of ['base', 'next']) tasks.push([2, [style], version]);
 }
 const roots = { base: resolve(old), next: resolve(current) };
@@ -66,7 +74,7 @@ if (!baselineOnly) {
 const scheduled = baselineOnly ? tasks.filter(task => task[2] === 'base') : tasks;
 mkdirSync(out, { recursive: true });
 const filename = (index, version) => {
-  const prefix = formation ? 'squad-formation-' : extended ? 'squad-cohesion-' : 'squad-play-';
+  const prefix = sample ? 'squad-clash-' : holdout ? 'squad-holdout-' : formation ? 'squad-formation-' : extended ? 'squad-cohesion-' : 'squad-play-';
   const prior = previous && version === 'base';
   return resolve(prior ? previous : out, prefix + scripts[index] + '-' + (prior ? 'next' : version) + '.jsonl');
 };
@@ -118,6 +126,9 @@ function run(index, args, version) {
       : options.includes('--base-catalog') && version === 'next' ? pathToFileURL(baseCatalog).href : '';
     env.EH_SQUAD_EXTENDED = extended ? '1' : '0';
     env.EH_SQUAD_FORMATION = formation ? '1' : '0';
+    env.EH_SQUAD_HOLDOUT = holdout ? '1' : '0';
+    env.EH_SQUAD_LIFE_URL = new URL('./lib/squad-life-outcomes.mjs', import.meta.url).href;
+    env.EH_SQUAD_CLASH_URL = sample ? new URL('./lib/squad-clashes.mjs', import.meta.url).href : '';
     env.EH_SQUAD_FORMATION_URL = new URL('./lib/squad-formation-metrics.mjs', import.meta.url).href;
     env.EH_SQUAD_METRICS_URL = new URL('./lib/squad-disengagement-metrics.mjs', import.meta.url).href;
     if (version === 'base' && injectKit) env.EH_SQUAD_GUEST_SKILLS = kit;
@@ -148,4 +159,26 @@ async function worker() {
 console.log('Resuming with', done.size, 'of', scheduled.length);
 await Promise.all(Array.from({ length: Number(workers) }, worker));
 assert.equal(done.size, scheduled.length);
+if (sample) {
+  for (const version of baselineOnly ? ['base'] : ['base', 'next']) {
+    const path = filename(0, version).replace(/squad-clash-rotation-(base|next)\.jsonl$/, 'squad-formation-rotation-$1.jsonl');
+    const original = new Map(readFileSync(path, 'utf8').trim().split(/\r?\n/).map(line => {
+      const row = JSON.parse(line);
+      return [key(0, [row.index, row.rotation], version), row];
+    }));
+    assert.equal(original.size, 100, 'Run the original 100 rotations before sampling clashes');
+    const counts = {};
+    for (const [index, args, side] of scheduled) {
+      if (side !== version) continue;
+      const id = key(index, args, version);
+      const { clashes, ...row } = done.get(id);
+      assert.deepEqual(row, original.get(id), 'Original replay changed: ' + id);
+      assert.ok(clashes && clashes.lethal <= clashes.clashes);
+      assert.ok(clashes.kills >= clashes.firstSecond && clashes.kills >= clashes.beforeReply);
+      assert.ok(clashes.unanswered + clashes.traded <= clashes.lethal);
+      for (const [metric, value] of Object.entries(clashes)) counts[metric] = (counts[metric] || 0) + value;
+    }
+    console.log(JSON.stringify({ version, counts }));
+  }
+}
 console.log('Complete', done.size, 'matched pairs', baselineOnly ? 0 : done.size / 2);

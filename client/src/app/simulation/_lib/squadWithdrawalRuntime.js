@@ -21,25 +21,57 @@ export function getVisibleRetreatPursuer(actor, localEnemies, nowSec) {
   return enemy && ready(enemy, nowSec) && canObserveActor(actor, enemy) ? enemy : null;
 }
 
-// 동료가 이미 있는 안전한 지역을 먼저 고려한다. 그 밖에는 추격당해도
-// 방금 떠난 전장으로 되돌아갈 필요가 없는 출구를 고른다.
-export function preferRetreatLanding(actor, roster, routes, zoneGraph, forbiddenIds, excludedZoneIds = [], travelTime) {
+// A breadth-first search keeps only the first parent of each reachable zone.
+// Recover all equally short paths to real cover using only the search's clear
+// layers. A one-way edge must lead to the next layer, never the reverse.
+function routesToCover(routes, cover, from, zoneGraph, travelTime) {
+  let costs = new Map([[cover.zoneId, 0]]);
+  for (let depth = cover.distance - 1; depth >= 1; depth--) {
+    const previous = new Map();
+    for (const { distance, zoneId } of routes) {
+      if (distance !== depth) continue;
+      let best = Infinity;
+      for (const next of zoneGraph[zoneId] || []) {
+        const rest = costs.get(String(next));
+        if (rest !== undefined) best = Math.min(best, (travelTime ? travelTime(zoneId, next) : 1) + rest);
+      }
+      if (Number.isFinite(best)) previous.set(zoneId, best);
+    }
+    costs = previous;
+  }
+  let fastest = Infinity;
+  for (const [step, rest] of costs) {
+    const total = (travelTime ? travelTime(from, step) : 1) + rest;
+    costs.set(step, total);
+    fastest = Math.min(fastest, total);
+  }
+  return routes.filter(row => row.distance === 1 && costs.get(row.zoneId) === fastest);
+}
+
+// 동료가 실제로 있는 곳까지 같은 시간에 갈 수 있다면, 첫 도착지에서
+// 추격자를 피하기 쉬운 길을 고른다. 도착하지 않은 동료는 전력에 넣지 않는다.
+export function preferRetreatLanding(actor, roster, routes, zoneGraph, forbiddenIds, excludedZoneIds = [], travelTime, cover, approachCost) {
+  if (cover) {
+    if (cover.distance <= 1) return [cover];
+    routes = routesToCover(routes, cover, actor.zoneId, zoneGraph, travelTime);
+    if (routes.length === 0) return [cover];
+  }
   if (routes.length < 2) return routes;
   const first = routes.filter(route => route.distance === 1);
-  if (first.length < 2 || routes.some(route => route.assessment.allyCount > 1)) return routes;
+  if (first.length < 2) return routes;
   const blocked = new Set([String(actor.zoneId), ...forbiddenIds, ...excludedZoneIds]);
-  const occupied = new Set();
+  const occupied = new Map();
   for (const row of roster) {
     if (!living(row) || !shareCombatSpace(actor, row) || areSameTeam(actor, row)) continue;
     const zone = String(row.zoneId);
     blocked.add(zone);
-    if (zone !== String(actor.zoneId)) occupied.add(zone);
+    if (zone !== String(actor.zoneId)) occupied.set(zone, (occupied.get(zone) || 0) + 1);
   }
   // 생존 전술은 다음 행동에 바로 쓸 수 있는 빠른 탈출로를 비교한다.
   // 하이퍼루프의 긴 이동을 모두 동등한 별개의 근접 퇴로로 세지 않는다.
   // 이동 시간이 없는 전투 도주는 기존 출구 수를 비교한다.
   const choices = new Map();
-  const timed = travelTime && squadStrategy(actor) === 'avoid';
+  const timed = travelTime && (cover || squadStrategy(actor) === 'avoid');
   let quickest = Infinity;
   for (const { nextStep } of first) {
     const exits = new Set((zoneGraph[nextStep] || []).filter(Boolean).map(String));
@@ -67,26 +99,39 @@ export function preferRetreatLanding(actor, roster, routes, zoneGraph, forbidden
       choices.set(step, seconds);
       shortest = Math.min(shortest, seconds);
     }
-    return lessExposed(routes.filter(route => choices.get(route.nextStep) === shortest), occupied, zoneGraph, actor, roster);
+    return lessExposed(routes.filter(route => choices.get(route.nextStep) === shortest), occupied, zoneGraph, actor, roster, approachCost);
   }
-  return lessExposed(best > 0 ? routes.filter(route => choices.get(route.nextStep) === best) : routes, occupied, zoneGraph, actor, roster);
+  return lessExposed(best > 0 ? routes.filter(route => choices.get(route.nextStep) === best) : routes, occupied, zoneGraph, actor, roster, approachCost);
 }
 
 // 같은 조건의 퇴로끼리 비교한다. 지금 다른 적이 있는 지역에서 한 번에
 // 진입할 수 있는 길만 센다. 일방통행과 하이퍼루프 때문에 방향이 중요하다.
 // 같은 출발지의 추격자와 미래의 이동 계획은 비교 대상이 아니다.
-function lessExposed(routes, occupied, zoneGraph, actor, roster) {
+function lessExposed(routes, occupied, zoneGraph, actor, roster, approachCost) {
   if (!occupied.size || routes.length < 2) return routes;
-  const approaches = new Map(routes.map(route => [route.nextStep, 0]));
+  const approaches = new Map(routes.map(route => [route.nextStep, { zones: 0, total: 0, delay: Infinity, count: 0 }]));
   if (approaches.size < 2) return routes;
-  for (const from of occupied) {
+  for (const [from, count] of occupied) {
     for (const to of new Set(zoneGraph[from] || [])) {
-      const step = String(to);
-      if (approaches.has(step)) approaches.set(step, approaches.get(step) + 1);
+      const step = String(to), risk = approaches.get(step);
+      if (!risk) continue;
+      risk.zones++;
+      risk.total += count;
+      if (!approachCost) continue;
+      // 이동은 즉시 반영된다. 비용은 진입 뒤 행동을 다시 할 때까지의 대기 시간이다.
+      const delay = approachCost(from, step);
+      if (delay < risk.delay) {
+        risk.delay = delay;
+        risk.count = count;
+      } else if (delay === risk.delay) risk.count += count;
     }
   }
-  const min = Math.min(...approaches.values());
-  const ties = [...approaches.keys()].filter(step => approaches.get(step) === min).sort();
+  // 적은 진입한 순간부터 그 지역에 있다. 진입 뒤 잠깐 행동이 늦다는 이유로
+  // 더 많은 적에게 노출될 수 있는 출구를 택하지 않는다.
+  const compare = (a, b) => a.total - b.total || a.zones - b.zones
+    || (a.delay === b.delay ? a.count - b.count : b.delay - a.delay);
+  const best = [...approaches.values()].reduce((a, b) => compare(a, b) <= 0 ? a : b);
+  const ties = [...approaches].filter(([, r]) => compare(r, best) === 0).map(([step]) => step).sort();
   // 같은 출구에 여러 팀이 동시에 몰리지 않게 팀과 출발지에 따라
   // 동률을 푼다. 시점과 명단 순서에 무관하며 경기 난수를 소비하지 않는다.
   let index = 0;

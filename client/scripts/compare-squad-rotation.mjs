@@ -1,10 +1,13 @@
-// node scripts/compare-squad-rotation.mjs before.jsonl after.jsonl [--extended|--formation] [--targets]
+// node scripts/compare-squad-rotation.mjs before.jsonl after.jsonl [--extended|--formation|--holdout] [--targets]
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SQUAD_STRATEGIES } from '../src/app/simulation/_lib/squadStrategyRuntime.js';
+import { HOLDOUT_CASES } from './lib/squad-life-outcomes.mjs';
 
 const styles = Object.keys(SQUAD_STRATEGIES);
-const seedCount = process.argv.includes('--formation') ? 20 : process.argv.includes('--extended') ? 16 : 8;
+const holdout = process.argv.includes('--holdout');
+const formation = holdout || process.argv.includes('--formation');
+const seedCount = holdout ? 2 * HOLDOUT_CASES.length : formation ? 20 : process.argv.includes('--extended') ? 16 : 8;
 function summarize(filename) {
   const rows = readFileSync(filename, 'utf8').replace(/^\uFEFF/, '').trim().split(/\r?\n/).map(line => JSON.parse(line));
   assert.equal(rows.length, seedCount * styles.length);
@@ -17,6 +20,7 @@ function summarize(filename) {
     const { engine, index, seed, rotation, lineup, input, count, winner, teams } = row;
     assert.equal(engine, rows[0].engine);
     assert.ok(Number.isInteger(index) && index >= 0 && index < seedCount);
+    if (holdout) assert.equal(seed, HOLDOUT_CASES[Math.floor(index / 2)][1 + index % 2], 'Unexpected holdout seed');
     assert.ok(Number.isInteger(rotation) && rotation >= 0 && rotation < 5);
     assert.ok([engine, input, lineup, row.events, row.frames, row.final, row.rng].every(h => /^[a-f0-9]{64}$/.test(h)));
     assert.equal(seeds.get(index) ?? seed, seed);
@@ -41,7 +45,7 @@ function summarize(filename) {
       assert.ok(team.member >= team.isolated && team.member >= team.postGrowth && team.postGrowth >= team.postGrowthAlone);
       assert.ok(team.escaped <= team.chases && team.opens <= team.encounters && team.focus <= team.strikes);
       assert.ok(team.isolatedDeaths <= team.deaths);
-      if (seedCount === 20) {
+      if (formation) {
         assert.equal(team.joint, team.sameTarget + team.lostFocus);
         assert.equal(team.split20, team.splitGrowth + team.splitSafety + team.splitTeam + team.splitOther + team.splitGoal);
         assert.equal(team.healStops, team.healDeath + team.healVictim + team.healControl + team.healRangeStops + team.healExit + team.healOther);
@@ -123,6 +127,28 @@ function summarize(filename) {
     for (const key of ['casts', 'heals']) assert.equal(byContext.combat[key], summary.healing.inCombat[key]);
     summary.healing.byContext = byContext;
   }
+  if (rows.some(row => row.outcomes)) {
+    summary.survival = {};
+    for (const context of ['combat', 'afterBattle', 'revival']) {
+      const total = {};
+      for (const row of rows) {
+        const cell = row.outcomes?.care[context];
+        assert.equal(cell?.healed, row.healingByContext[context].heals);
+        for (const h of [5, 20]) {
+          assert.ok(cell['short' + h] + cell['died' + h] <= cell.healed);
+          assert.ok(cell['hitAgain' + h] <= cell.healed);
+        }
+        for (const [metric, value] of Object.entries(cell)) {
+          assert.ok(Number.isInteger(value) && value >= 0);
+          total[metric] = (total[metric] || 0) + value;
+        }
+      }
+      summary.survival[context] = total;
+    }
+    assert.equal(counts.all.firstDeaths + counts.all.repeatDeaths, counts.all.deaths);
+    assert.equal(counts.all.combatAidDeaths20, summary.survival.combat.died20);
+    assert.equal(rows.reduce((n, row) => n + row.outcomes.exits.length, 0), counts.all.lostAfterExit);
+  }
   return { results, summary };
 }
 const [first, second] = process.argv.slice(2);
@@ -140,7 +166,7 @@ for (const [key, row] of before.results) {
 // A death can be in several 20 s windows. Keep that rate separate from the
 // one attributing the death only to the victim's most recent retreat.
 function targetsForFormation() {
-  assert.ok(process.argv.includes('--formation'), 'Targets require 10 lineups and all formation counters');
+  assert.ok(formation, 'Targets require all formation counters');
   const rules = [
     ['sameTarget', 'all', 'sameTarget', ['joint'], '>=', 57],
     ['ambushTarget', 'ambush', 'sameTarget', ['joint'], '>=', 55],

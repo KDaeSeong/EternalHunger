@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 // previously hid integration errors and replaced production revival behavior.
 const { runPhaseRevival } = await import('../src/app/simulation/_lib/phaseRevivalRuntime.js');
 const { worldPhaseIndex: phaseIndex } = await import('../src/app/simulation/_lib/worldTime.js');
+const { withSimulationRandom } = await import('../src/utils/simulationRandom.js');
+const { initializeSpatialPosition } = await import('../src/app/simulation/_lib/combatSpatialRuntime.js');
 
 const reviveCfg = {
   corpseWindowSec: 30,
@@ -39,7 +41,7 @@ function actor(id, teamId, fields = {}) {
   };
 }
 
-function runCase({ dead, survivors = [], day, phase, kiosks = [] }) {
+function runCase({ dead, survivors = [], day, phase, kiosks = [], forbiddenIds = new Set(), ruleset }) {
   const logs = [];
   const events = [];
   let deadState = dead;
@@ -47,7 +49,8 @@ function runCase({ dead, survivors = [], day, phase, kiosks = [] }) {
     state: {
       canReviveThisMatch: true,
       dead: deadState,
-      forbiddenIds: new Set(),
+      forbiddenIds,
+      ruleset,
       kiosks,
       mapObj,
       phaseIdxNow: phaseIndex(day, phase),
@@ -137,4 +140,40 @@ for (const days of [2, 3]) {
   assert.equal(fallen.simCredits, 250);
   assert.equal(fallen.corpseRemainingSec, undefined);
 }
-console.log('[check:revive] 10 cases passed');
+// The credit pool pays independently of the kiosk selected. Never charge a
+// different amount, redraw an automatic spawn or carry that spawn's coordinates.
+function kioskCase(configure, expected) {
+  const member = (id, zoneId, x, simCredits, team = 'A') => actor(id, team, {
+    zoneId, simCredits, _spatial: { zoneId, x, y: 5 }, stats: { sightRange: 6 },
+  });
+  const fallen = actor('dead', 'A', { hp: 0, deadAtPhaseIdx: phaseIndex(2, 'night'), simCredits: 80 });
+  const rich = member('rich', 'hotel', 2, 110);
+  const ally = member('other', 'temple', 2, 20);
+  const enemy = member('enemy', 'hotel', 6, 0, 'B');
+  const input = { survivors: [rich, ally, enemy], day: 3, phase: 'morning', dead: [fallen],
+    kiosks: [{ zoneId: 'hotel' }, { zoneId: 'temple' }], forbiddenIds: new Set() };
+  configure({ rich, ally, enemy, input });
+  let draws = 0;
+  const out = withSimulationRandom(() => { draws++; return 0; }, () => runCase(input));
+  assert.equal(draws, 1);
+  const [revived] = out.result.revivedNow;
+  const receipt = out.events.find(e => e.kind === 'revive').payload;
+  assert.equal(revived.zoneId, expected);
+  assert.equal(receipt.zoneId, expected);
+  assert.equal(receipt.by, expected === 'temple' ? 'other' : 'rich');
+  assert.deepEqual(revived._spatial, initializeSpatialPosition(revived, { reset: true }));
+  assert.equal(revived.hp, 65);
+  assert.equal(revived._recentCombatUntil, 8);
+  assert.equal(receipt.cost, 200);
+  assert.deepEqual(receipt.payments, [{ who: 'dead', amount: 80 }, { who: 'rich', amount: 110 }, { who: 'other', amount: 10 }]);
+  assert.equal(ally.simCredits, 10);
+}
+kioskCase(() => {}, 'temple');
+kioskCase(({ enemy }) => { enemy._spatial.x = 20; }, 'hotel');
+kioskCase(({ enemy }) => { enemy._combatSpaceId = 'rift:1'; }, 'hotel');
+kioskCase(({ enemy }) => { enemy.hp = 0; }, 'hotel');
+kioskCase(({ input }) => { input.forbiddenIds.add('temple'); }, 'hotel');
+kioskCase(({ ally }) => { ally.zoneId = ally._spatial.zoneId = 'field-without-a-kiosk'; }, 'hotel');
+kioskCase(({ input }) => { input.ruleset = { pvp: { teamCombatEnabled: false } }; }, 'hotel');
+kioskCase(({ input, enemy }) => { enemy._spatial.x = 20; input.forbiddenIds.add('hotel'); }, 'temple');
+console.log('[check:revive] 10 lifecycle cases and 8 kiosk cases passed');

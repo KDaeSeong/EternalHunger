@@ -92,6 +92,7 @@ export function resolvePvpAvoidanceMove({
   const avoidZoneId = getRetreatAvoidZoneId(actor);
   const pick = pickTeamRetreatRoute(actor, roster, zoneGraph, forbiddenIds, {
     isSoloMatch: state.isSoloMatch, ruleset,
+    approachCost: state.approachCost,
     maxDepth: depthMax,
     estimatePower,
     excludedZoneIds: avoidZoneId ? [avoidZoneId] : [],
@@ -101,7 +102,7 @@ export function resolvePvpAvoidanceMove({
 
   if (dest && dest !== from) {
     actor.zoneId = dest;
-    rememberRetreatOrigin(actor, from, { isSoloMatch: state.isSoloMatch, ruleset });
+    rememberRetreatOrigin(actor, from, { isSoloMatch: state.isSoloMatch, ruleset, contested: pick.assessment.enemyCount > 0 });
     applyAiRecoveryWindow(actor, currentActionSec(), {
       reason,
       opponentId: String(opponent?._id || ''),

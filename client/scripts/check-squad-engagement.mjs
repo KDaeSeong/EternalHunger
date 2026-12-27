@@ -5,6 +5,8 @@ const { withSimulationRandom } = await import('../src/utils/simulationRandom.js'
 const { runPvpActionLoop } = await import('../src/app/simulation/_lib/phasePvpActionLoopRuntime.js');
 const { runPhaseCombatEncounter } = await import('../src/app/simulation/_lib/phaseCombatEncounterRuntime.js');
 const { createPhaseCombatFleeRuntime } = await import('../src/app/simulation/_lib/phaseCombatFleeRuntime.js');
+const { getAssaultContact, shouldStayWithCommittedAlly } = await import('../src/app/simulation/_lib/squadEngagementRuntime.js');
+const { assessTeamCombat } = await import('../src/app/simulation/_lib/teamTacticsRuntime.js');
 
 const zoneGraph = { zone: ['safe'], safe: ['zone'] };
 const unit = (id, extra = {}) => actor(id, { hp: 100, maxHp: 100,
@@ -49,6 +51,32 @@ async function opening({ strategy = 'avoid', low = false, early = false, fleeCha
 
 const cases = [];
 const check = (name, fn) => cases.push({ name, fn });
+
+check('survival margin does not strand a committed ally during a favorable fight', () => {
+  const me = unit('a', { squadStrategy: 'avoid', hp: 81 });
+  const ally = unit('b', { teamId: 'a', _actionReadyAtSec: 100.25,
+    _combatIntent: { zoneId: 'zone', enemyTeamId: 'c', targetId: 'c' } });
+  const rows = [me, ally, unit('c'), unit('d', { teamId: 'c' })];
+  const choose = ({ nowSec = 100, opposing = 99, forbiddenIds = new Set(), team = rows } = {}) => {
+    const info = assessTeamCombat(me, team, { minRatio: .52, estimatePower: r => r.teamId === 'a' ? 100 : opposing });
+    return shouldStayWithCommittedAlly(me, info, getAssaultContact(me, team), { nowSec, ruleset: {}, forbiddenIds });
+  };
+  assert.equal(choose(), true);
+  assert.equal(choose({ nowSec: 100.25 }), false);
+  assert.equal(choose({ opposing: 101 }), false);
+  assert.equal(choose({ team: [...rows, unit('e')], opposing: 66 }), false);
+  assert.equal(choose({ forbiddenIds: new Set(['zone']) }), false);
+  ally._pendingCharacterCast = { targetId: 'c' };
+  assert.equal(choose({ nowSec: 100.25 }), true);
+  me.hp = 42;
+  assert.equal(choose(), false);
+  me.hp = 81;
+  me.squadStrategy = 'balanced';
+  assert.equal(choose(), false);
+  me.squadStrategy = 'avoid';
+  delete ally._combatIntent;
+  assert.equal(choose(), false);
+});
 check('an accepted power gap does not reroll retreat before the first attack', async () => {
   const { events, logs } = await opening({ fleeChance: 1 });
   assert.ok(logs.some(log => log.includes('불리하지만')));

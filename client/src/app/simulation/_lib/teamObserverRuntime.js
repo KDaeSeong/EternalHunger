@@ -178,6 +178,7 @@ export function describeObserverReason(event = {}) {
     'flee:low_hp': '체력이 낮아 후퇴', 'flee:forbidden': '금지구역에서 이탈',
     'flee:pursuit': '전투 복귀 전 추격자를 피해 후퇴', pursuit: '전투 복귀 전 추격자 접근',
     'flee:lethal_contact': '도착지에서 치명적인 기본 공격을 피해 후퇴', lethal_contact: '도착지에서 엄호 없이 공격에 노출',
+    'flee:exposed_landing': '전투 복귀 전 열세 지역에서 다시 후퇴', exposed_landing: '후퇴 도착지에서 혼자 전력 열세',
     'flee:team_outnumbered': '현장 인원·전력 열세로 후퇴', 'flee:team_power_gap': '현장 팀 전력 열세로 후퇴',
     'flee:power_gap': '전력 열세로 후퇴', low_hp: '체력이 낮아 후퇴', forbidden: '금지구역에서 이탈',
     power_gap: '전력 열세로 후퇴', team_outnumbered: '현장 인원·전력 열세로 후퇴',

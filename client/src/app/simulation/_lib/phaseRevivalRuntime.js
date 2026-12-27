@@ -12,6 +12,7 @@ import {
   normalizeRevivedSurvivor,
 } from './simulationEngine';
 import { getRevivePhaseConfig, getCorpseRemainingSec, isTeamWipeReviveProtected } from './revivalPolicyRuntime.js';
+import { canObserveActor } from './combatSpatialRuntime.js';
 
 function actorLevel(actor) {
   const raw = Number(actor?.level ?? actor?.erLevel ?? actor?.weaponMasteryLevel ?? 1);
@@ -49,12 +50,21 @@ function chooseSameZoneReviver(deadActor, survivors) {
     .sort((a, b) => Number(b?.hp || 0) - Number(a?.hp || 0))[0] || null;
 }
 
-function findKioskReviver(deadActor, survivors, kiosks, mapObj) {
-  return (Array.isArray(survivors) ? survivors : [])
+function findKioskReviver(deadActor, survivors, kiosks, mapObj, live, forbiddenIds, ruleset) {
+  const candidates = (Array.isArray(survivors) ? survivors : [])
     .filter((actor) => actor && Number(actor?.hp || 0) > 0 && areSameTeam(actor, deadActor)
       && getCombatSpaceId(actor) === WORLD_COMBAT_SPACE && getCombatMapId(actor) === getCombatMapId(deadActor))
     .filter((actor) => hasKioskAtZone(kiosks, mapObj, actor?.zoneId))
-    .sort((a, b) => Number(b?.simCredits || 0) - Number(a?.simCredits || 0))[0] || null;
+    .sort((a, b) => Number(b?.simCredits || 0) - Number(a?.simCredits || 0));
+  const preferred = candidates[0] || null;
+  if (!preferred || ruleset?.pvp?.teamCombatEnabled === false
+    || !candidates.some(actor => actor.zoneId !== preferred.zoneId)) return preferred;
+  // The payment is pooled. Pick a safer landing when a teammate at another
+  // kiosk can see no enemies, leaving payment order and eligibility intact.
+  const open = candidates.filter(actor => !forbiddenIds.has(String(actor.zoneId)));
+  return open.find(actor => !live.some(enemy => !areSameTeam(actor, enemy)
+    && enemy.zoneId === actor.zoneId && canObserveActor(actor, enemy, survivors)))
+    || open[0] || preferred;
 }
 
 function getTeamCreditPool(deadActor, teammates) {
@@ -161,7 +171,7 @@ export function runPhaseRevival({
         && (teamWipeProtected || phaseIdxNow === autoReviveIdx);
       const paidReviveCount = Math.max(0, Math.floor(Number(deadActor?.paidReviveCount || 0)));
       const paidCost = paidReviveCostBase + paidReviveCostPerUse * paidReviveCount;
-      const kioskReviver = findKioskReviver(deadActor, teammates, kiosks, mapObj);
+      const kioskReviver = findKioskReviver(deadActor, teammates, kiosks, mapObj, live, forbiddenIds, ruleset);
       const teamCreditPool = getTeamCreditPool(deadActor, teammates);
       const paidEligible = canReviveThisMatch
         && !sameZoneReviver
@@ -179,9 +189,13 @@ export function runPhaseRevival({
         synchronizeEquipmentHealth(deadActor);
         const maxHp = Number(deadActor?.maxHp ?? 100);
         const revivedHp = Math.max(1, Math.floor(maxHp * reviveHpRatio));
-        const zoneId = safeZonePool.length
+        // Preserve the existing single draw. Initialize spatial coordinates in
+        // the actual revival region, including corpse and paid revivals.
+        const fallbackZone = safeZonePool.length
           ? String(safeZonePool[Math.floor(simulationRandom() * safeZonePool.length)])
           : String(deadActor?.zoneId || '');
+        const zoneId = sameZoneReviver ? String(deadActor.zoneId || sameZoneReviver.zoneId || fallbackZone)
+          : paidEligible ? String(kioskReviver.zoneId || fallbackZone) : fallbackZone;
         const reviveKit = null;
 
         const revived = normalizeRevivedSurvivor(deadActor, revivedHp, zoneId, phaseIdxNow, ruleset, phaseStartSec, reviveKit);
@@ -189,14 +203,12 @@ export function runPhaseRevival({
         let paidInfo = null;
         if (sameZoneReviver) {
           reviveMethod = 'corpse_interaction';
-          revived.zoneId = String(deadActor?.zoneId || sameZoneReviver?.zoneId || revived.zoneId || '');
         }
         if (paidEligible) {
           reviveMethod = 'kiosk_paid';
           paidInfo = deductTeamReviveCost(deadActor, teammates, paidCost);
           revived.simCredits = Math.max(0, Number(deadActor?.simCredits || 0));
           revived.paidReviveCount = paidReviveCount + 1;
-          revived.zoneId = String(kioskReviver?.zoneId || revived.zoneId || '');
         }
         if (useDetonation) {
           resetDetonationTimer(revived, ruleset, { finalNight: isEndgamePhase(Math.floor(phaseIdxNow / 2), phaseIdxNow % 2 ? 'night' : 'morning') });

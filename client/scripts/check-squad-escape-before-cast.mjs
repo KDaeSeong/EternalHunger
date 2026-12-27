@@ -58,6 +58,30 @@ async function run(change = () => {}, roll = .999, afterEvent = () => {}) {
   return { byKind, runner: survivorMap.get('runner'), one: survivorMap.get('one'), newDeadIds, roundKills };
 }
 
+// Once the first member has withdrawn, a survival pair must reassess a
+// visible 2v3 before starting a new attack. No free move for the third member.
+const withdrawing = (change = () => {}) => run(s => {
+  s.rows.push(fighter('partner', 'blue', 5.5), fighter('three', 'red', 7.5));
+  s.ally._recentCombatUntil = 108;
+  rememberRetreatOrigin(s.ally, 'a');
+  change(s);
+}, 0);
+const pair = await withdrawing();
+assert.equal(pair.runner.zoneId, 'b');
+assert.equal(pair.byKind('move').length, 1);
+assert.equal(pair.byKind('skill_cast').length, 0);
+assert.equal(pair.runner.uniqueResourceValue, 50);
+for (const change of [
+  s => { s.ally._recentCombatUntil = 100; },
+  s => { rememberRetreatOrigin(s.ally, 'elsewhere'); },
+  s => { s.rows.at(-1)._spatial = point(25); },
+  s => { s.runner.squadStrategy = 'balanced'; },
+]) {
+  const staying = await withdrawing(change);
+  assert.equal(staying.runner.zoneId, 'a', String(change));
+  assert.equal(staying.byKind('chase').length, 0);
+}
+
 // Other formations re-evaluate a lopsided attack only while still at their landing.
 const landing = await run(({ runner }) => {
   runner.squadStrategy = 'balanced';
@@ -66,6 +90,28 @@ const landing = await run(({ runner }) => {
 assert.deepEqual(landing.byKind('chase').map(e => e.outcome), ['escape_fail']);
 assert.equal(landing.byKind('skill_cast').length, 1);
 assert.equal(landing.runner.uniqueResourceValue, 40);
+
+const lastLanding = change => run(s => {
+  s.ally.hp = 0;
+  s.runner.squadStrategy = 'attack';
+  rememberRetreatOrigin(s.runner, 'past');
+  change?.(s);
+}, 0);
+const lastExit = await lastLanding();
+assert.equal(lastExit.runner.zoneId, 'b');
+assert.equal(lastExit.byKind('skill_cast').length, 0);
+assert.equal(lastExit.runner.uniqueResourceValue, 50);
+for (const change of [
+  s => s.state.forbiddenIds.add('b'),
+  s => { rememberRetreatOrigin(s.runner, 'b'); },
+  s => { s.rows.push(fighter('third', 'red', 6, { zoneId: 'b', _spatial: point(6, 'b') })); },
+  s => { s.two._spatial = point(25); },
+]) {
+  const stand = await lastLanding(change);
+  assert.equal(stand.runner.zoneId, 'a');
+  assert.equal(stand.byKind('chase').length, 0);
+  assert.equal(stand.byKind('skill_cast').length, 1);
+}
 
 const failure = await run();
 assert.deepEqual(failure.byKind('chase').map(e => e.outcome), ['escape_fail']);

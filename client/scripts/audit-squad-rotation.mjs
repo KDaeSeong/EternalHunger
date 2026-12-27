@@ -12,6 +12,10 @@ const { SIMULATION_ENGINE_VERSION } = await import('../src/app/simulation/_gener
 const { auditDisengagement, countRetreatWindows, isRetreatMove } =
   await import(process.env.EH_SQUAD_METRICS_URL || './lib/squad-disengagement-metrics.mjs');
 const formation = process.env.EH_SQUAD_FORMATION === '1';
+const measureClashes = process.env.EH_SQUAD_CLASH_URL
+  ? (await import(process.env.EH_SQUAD_CLASH_URL)).measureClashes : null;
+const { auditLifeOutcomes, HOLDOUT_CASES } = formation
+  ? await import(process.env.EH_SQUAD_LIFE_URL || './lib/squad-life-outcomes.mjs') : {};
 const { createFormationAudit } = formation ? await import(process.env.EH_SQUAD_FORMATION_URL || './lib/squad-formation-metrics.mjs') : {};
 const { isInBasicAttackRange, isInSpatialSkillRange } = await import('../src/app/simulation/_lib/combatSpatialRuntime.js');
 const digest = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
@@ -21,7 +25,10 @@ if (process.env.EH_SQUAD_EXTENDED === '1' || formation) {
   seeds.push('9019', '2083', '2917', '5077', '9533', '6827', '10709', '8893');
   rosters.push('cohesion-9019', 'cohesion-2917', 'cohesion-9533', 'cohesion-10709');
 }
-if (formation) {
+if (formation && process.env.EH_SQUAD_HOLDOUT === '1') {
+  seeds.splice(0, seeds.length, ...HOLDOUT_CASES.flatMap(([, a, b]) => [a, b]));
+  rosters.splice(0, rosters.length, ...HOLDOUT_CASES.map(([roster]) => roster));
+} else if (formation) {
   seeds.push('2741', '1579', '8461', '6481');
   rosters.push('formation-2741', 'formation-8461');
 }
@@ -69,6 +76,7 @@ async function measure(fixture, index, rotation) {
   assert.equal(owner.size, 24);
   for (const t of teams) assert.equal(survivors.filter(a => a.teamId === t.id).length, 3);
   const alone = new Set(), groups = teams.map(() => []);
+  const isolatedLosses = measureClashes ? new Set() : null;
   const contacts = new Map(), formations = new Map(), retreats = [];
   const retreatPositions = new Map();
   let prevSec = 0, cursor = 0, prevDay = 0;
@@ -96,7 +104,10 @@ async function measure(fixture, index, rotation) {
     }
     for (; cursor < events.length; cursor++) {
       const e = events[cursor];
-      if (e.kind === 'elimination' && alone.has(e.victimId)) owner.get(e.victimId).isolatedDeaths++;
+      if (e.kind === 'elimination' && alone.has(e.victimId)) {
+        owner.get(e.victimId).isolatedDeaths++;
+        isolatedLosses?.add(cursor);
+      }
       if (isRetreatMove(e) && owner.has(e.who)) {
         retreats.push({ id: e.who, index: cursor, until: e.at.sec + 20 });
       }
@@ -255,7 +266,14 @@ async function measure(fixture, index, rotation) {
   // 기존 비교기의 비전투 합계는 유지하고, 일반 교전 후와 부활 치료는 별도로 공개한다.
   const field = key => healingByContext.afterBattle[key] + healingByContext.revival[key];
   assert.ok(woundHeals <= woundCasts.size);
+  const outcomes = auditLifeOutcomes?.(events, owner, evidence.ending.atSec);
+  if (outcomes) {
+    for (const [key, bucket] of Object.entries(healingByContext)) assert.equal(outcomes.care[key].healed, bucket.heals);
+    assert.equal(outcomes.exits.length, teams.reduce((sum, team) => sum + team.lostAfterExit, 0));
+  }
   return { engine: SIMULATION_ENGINE_VERSION, seed, index, rotation, lineup: digest(fixture.survivors), input: digest(input),
+    ...(outcomes && { outcomes }),
+    ...(measureClashes && { clashes: measureClashes(events, owner, isolatedLosses) }),
     afterBattle: { casts: field('casts'), heals: field('heals'), restored: field('restored') },
     healingByContext,
     recentWounds: { casts: woundCasts.size, heals: woundHeals },

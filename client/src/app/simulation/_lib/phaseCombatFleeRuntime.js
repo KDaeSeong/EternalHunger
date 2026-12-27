@@ -68,7 +68,7 @@ export function createPhaseCombatFleeRuntime({
     tacModuleLevel = () => 0,
   } = tactical;
 
-  const pickSparseSafeNeighbor = (fromZoneId, actor = null, { postCombat = false } = {}) => {
+  const pickSparseSafeNeighbor = (fromZoneId, actor = null, { postCombat = false, onRoute } = {}) => {
     const from = String(fromZoneId || '');
     if (getActorDimensionRiftId(actor)) return from;
     if (actor && !canMoveByStatus(actor)) return from;
@@ -87,13 +87,16 @@ export function createPhaseCombatFleeRuntime({
       }
       const avoidZoneId = getRetreatAvoidZoneId(actor);
       const pick = postCombat ? pickTeamSafeZone : pickTeamRetreatRoute;
-      return pick(actor, roster, zoneGraph, forbiddenIds, {
+      const route = pick(actor, roster, zoneGraph, forbiddenIds, {
         isSoloMatch: state.isSoloMatch, ruleset,
+        approachCost: state.approachCost,
         estimatePower,
         maxDepth: 1,
         allowStay: false,
         excludedZoneIds: avoidZoneId ? [avoidZoneId] : [],
-      })?.nextStep || from;
+      });
+      onRoute?.(route);
+      return route?.nextStep || from;
     }
 
     const population = {};
@@ -159,7 +162,12 @@ export function createPhaseCombatFleeRuntime({
     const neighbors = Array.isArray(zoneGraph?.[curZone]) ? zoneGraph[curZone].map((zoneId) => String(zoneId)) : [];
     const safeNeighbors = neighbors.filter((zoneId) => zoneId && !forbiddenIds.has(zoneId));
     if (!safeNeighbors.length) return holdRetreat();
-    const plannedEscape = pickSparseSafeNeighbor(curZone, flee);
+    // Keep only the route's existing occupancy warning, never enemy identities
+    // or a destination chosen by another team during this action.
+    const exit = { isSoloMatch: state.isSoloMatch, ruleset };
+    const plannedEscape = pickSparseSafeNeighbor(curZone, flee, {
+      onRoute: route => { exit.contested = route?.assessment?.enemyCount > 0; },
+    });
     consumeRetreatAvoidDecision(flee);
     if (plannedEscape === curZone) return holdRetreat();
 
@@ -173,7 +181,7 @@ export function createPhaseCombatFleeRuntime({
     if (fleeTac === '블링크' && canUseTac(flee)) {
       const dest = plannedEscape;
       flee.zoneId = String(dest || curZone);
-      rememberRetreatOrigin(flee, curZone, { isSoloMatch: state.isSoloMatch, ruleset });
+      rememberRetreatOrigin(flee, curZone, exit);
       applyAiRecoveryWindow(flee, currentActionSec(), { reason: 'tac_blink_escape', opponentId: String(chaser?._id || ''), recoverSec: 8, safeZoneSec: 6 });
       applyTacUse(flee, '블링크');
       upsertRuntimeSurvivor(survivorMap, flee);
@@ -270,7 +278,7 @@ export function createPhaseCombatFleeRuntime({
     const departed = { ...flee };
     const dest = plannedEscape;
     flee.zoneId = String(dest || curZone);
-    rememberRetreatOrigin(flee, curZone, { isSoloMatch: state.isSoloMatch, ruleset });
+    rememberRetreatOrigin(flee, curZone, exit);
     applyAiRecoveryWindow(flee, currentActionSec(), { reason: String(opts.moveReason || 'escape'), opponentId: String(chaser?._id || ''), recoverSec: 8, safeZoneSec: 6 });
     upsertRuntimeSurvivor(survivorMap, flee);
     addLog(`🏃 [${flee.name}] ${opts.escapeText || '교전을 피하려 도주'}: ${getZoneName(curZone)} → ${getZoneName(flee.zoneId)}`, 'combat-detail');

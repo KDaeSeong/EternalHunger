@@ -35,7 +35,7 @@ import { resolvePvpAvoidanceMove } from './phasePvpAvoidanceRuntime';
 import { assessTeamCombat } from './teamTacticsRuntime';
 import { retreatThreshold, squadStrategy } from './squadStrategyRuntime.js';
 import { getRetreatExit } from './retreatDecisionMemoryRuntime.js';
-import { getAssaultContact, shouldHoldAssaultEntry } from './squadEngagementRuntime.js';
+import { getAssaultContact, shouldHoldAssaultEntry, shouldStayWithCommittedAlly } from './squadEngagementRuntime.js';
 import { matchesLocalFight } from './squadFocusRuntime.js';
 import { canCheckCombatSupplies, hasRecentPvpHit, shouldRegroupAfterCombat, trySquadRecovery } from './squadRecoveryRuntime.js';
 import { findNextCombatAction, roundCombatTime } from './combatTimingRuntime.js';
@@ -167,6 +167,10 @@ function* pvpActionSteps({
       estimatePower, minRatio: retreatThreshold(actor, Number(ruleset?.ai?.fightAvoidMinRatio ?? 0.4)),
     });
     if (info.allyCount <= 1 && info.enemyCount <= 1) return individual;
+    if (useSquadDecisions && !nextSpawn?.endgame && info.shouldAvoid && info.allyCount > 1 && squadStrategy(actor) === 'avoid') {
+      const local = contact || getAssaultContact(actor, [...survivorMap.values()], newDeadIds);
+      if (shouldStayWithCommittedAlly(actor, info, local, { nowSec: currentActionSec(), ruleset, forbiddenIds })) return null;
+    }
     return info.shouldAvoid ? { ...info, ...info.comparison } : null;
   };
 
@@ -217,7 +221,8 @@ function* pvpActionSteps({
       currentActionSec, estimatePower, forbiddenIds, isSoloMatch, itemMetaById, itemNameById,
       newDeadIds, nextDay, phaseIdxNow, phaseSurvivors, publicItems, restrictedRatio,
       reviveCutoffIdx, roundAssists, roundKills, ruleset, shouldAvoidCombatByPower, retreatDecisions,
-      survivorMap, todaysSurvivors, totalZonesCount, useDetonation, zoneGraph, actionType, preparedSkill, equipmentEffectId },
+      survivorMap, todaysSurvivors, totalZonesCount, useDetonation, zoneGraph, approachCost: state.approachCost,
+      actionType, preparedSkill, equipmentEffectId },
     actions: { addEarnedCredits, addLog, appendPhaseDeadSnapshots, applyErTraitAfterBattle,
       applyErWeaponSkillAfterCombat, atNow, emitDeathRunEventOnce, emitEffectRunEvents, emitRunEvent, observeCombatRuntime,
       flushDeadSnapshots, getZoneName, grantPvpDamageMastery, grantPvpKillMastery,
@@ -635,6 +640,7 @@ function* pvpActionSteps({
               estimatePower,
               safeZoneSec: 3,
               survivorMap,
+              approachCost: state.approachCost,
               zoneGraph,
             },
             text: {
@@ -690,6 +696,7 @@ function* pvpActionSteps({
                 estimatePower,
                 safeZoneSec: 4,
                 survivorMap,
+                approachCost: state.approachCost,
                 zoneGraph,
               },
               text: {

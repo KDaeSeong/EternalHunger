@@ -12,6 +12,9 @@ import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic
 import { getCharacterCastInvalidReason } from './characterCastRuntime.js';
 import { getAssaultContact } from './squadEngagementRuntime.js';
 import { areSameTeam } from './teamRuntime.js';
+import { getRetreatAvoidZoneId, getRetreatExit } from './retreatDecisionMemoryRuntime.js';
+import { pickTeamRetreatRoute } from './teamTacticsRuntime.js';
+import { squadStrategy } from './squadStrategyRuntime.js';
 import { canMoveByStatus, isTargetableByStatus, getForcedControlEffect } from '../../../utils/statusLogic.js';
 import { resolveEquipmentEffectDamage } from './equipmentEffectDamageRuntime.js';
 import { settleEquipmentNotifications } from './equipmentEffectNotificationRuntime.js';
@@ -110,17 +113,32 @@ function resolvePhaseCombatEncounter({
   const absNow = currentActionSec();
   let castRisk;
   if (beforeCast) {
-    // A fresh cast choice is not a battle. Count only observable threats, and
-    // leave the last survivor and anyone already accompanied to normal combat.
+    // A fresh cast choice is not a battle. A survival pair may also have
+    // lost its third member to an ongoing withdrawal. Reassess before
+    // committing the pair to another attack against a larger visible group.
     const unchanged = { actor, target, skipRemainingTurn: false };
     if (!preparedSkill || preparedSkill.targetId !== target._id || preparedSkill.atSec > absNow
       || getCombatSpaceId(actor) !== WORLD_COMBAT_SPACE || getForcedControlEffect(actor)) return unchanged;
     const roster = [...survivorMap.values()].filter(row => !newDeadIds.includes(row._id));
     const contact = getAssaultContact(actor, roster);
-    if (contact.allies.length !== 1 || contact.enemies.length < 2
-      || !roster.some(row => row.hp > 0 && !isDimensionRiftDefeated(row) && shareCombatSpace(actor, row)
-        && row.zoneId !== actor.zoneId && areSameTeam(actor, row))
+    const pair = contact.allies.length === 2 && squadStrategy(actor) === 'avoid';
+    if ((!pair && contact.allies.length !== 1) || contact.enemies.length <= contact.allies.length
       || getCharacterCastInvalidReason(actor, { ...preparedSkill, zoneId: String(actor.zoneId) }, roster, battleSettings)) return unchanged;
+    const regroup = roster.some(row => row.hp > 0 && !isDimensionRiftDefeated(row) && shareCombatSpace(actor, row)
+      && row.zoneId !== actor.zoneId && areSameTeam(actor, row)
+      && (!pair || (row._recentCombatUntil > absNow && getRetreatExit(row)?.from === actor.zoneId)));
+    if (!regroup) {
+      // A last survivor cannot regroup, but can still leave a landing overrun
+      // by a new group. Check the actual next hop, including the return ban.
+      const exit = getRetreatExit(actor);
+      if (pair || !exit || isSoloMatch || ruleset?.pvp?.teamCombatEnabled === false) return unchanged;
+      const avoid = getRetreatAvoidZoneId(actor);
+      const route = pickTeamRetreatRoute(actor, roster, zoneGraph, forbiddenIds, {
+        estimatePower, ruleset, approachCost: state.approachCost, maxDepth: 1, allowStay: false,
+        excludedZoneIds: avoid ? [avoid] : [],
+      });
+      if (!route || route.nextStep === exit.from || route.assessment.enemyCount) return unchanged;
+    }
     castRisk = shouldAvoidCombatByPower(actor, target, contact);
     if (!castRisk) return unchanged;
   } else if (!equipmentAction) {
@@ -150,6 +168,7 @@ function resolvePhaseCombatEncounter({
   } = tacticalRuntime;
   const combatFleeRuntime = createPhaseCombatFleeRuntime({
     state: {
+      approachCost: state.approachCost,
       battleSettings,
       currentActionSec,
       estimatePower,

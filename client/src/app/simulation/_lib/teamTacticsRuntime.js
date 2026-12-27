@@ -135,7 +135,7 @@ export function pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds = new Se
 // the rest of a survival squad can use on its own turns. No prospective helper
 // contributes power, grants escape, or moves before actually taking a turn.
 export function pickTeamRetreatRoute(actor, roster, zoneGraph, forbiddenIds = new Set(), {
-  isSoloMatch = false, ruleset, travelTime, ...options
+  isSoloMatch = false, ruleset, travelTime, approachCost = travelTime, ...options
 } = {}) {
   const fallback = () => pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds, options);
   const style = squadStrategy(actor);
@@ -164,9 +164,16 @@ export function pickTeamRetreatRoute(actor, roster, zoneGraph, forbiddenIds = ne
   }
   const common = clear.filter(row => !blocked.has(row.nextStep));
   const usable = common.length ? common : clear;
-  return usable.find(row => row.distance === 1 && taken.has(row.nextStep))
-    || pickSafeRouteCandidate(preferRetreatLanding(actor, roster, usable, zoneGraph, forbiddenIds, options.excludedZoneIds, travelTime))
-    || fallback();
+  // With no clear way out, compare the actual first contacts. Distant allies
+  // cannot shield a retreat through a stronger enemy on this decision.
+  if (!usable.length) return pickTeamSafeZone(actor, roster, zoneGraph, forbiddenIds,
+    { ...options, maxDepth: Math.min(1, options.maxDepth ?? 1) });
+  const follow = usable.find(row => row.distance === 1 && taken.has(row.nextStep));
+  if (follow) return follow;
+  const cover = usable.some(row => row.assessment.allyCount > 1) ? pickSafeRouteCandidate(usable) : null;
+  const pick = pickSafeRouteCandidate(preferRetreatLanding(actor, roster, usable, zoneGraph, forbiddenIds,
+    options.excludedZoneIds, travelTime, cover, approachCost));
+  return cover && pick.nextStep !== cover.nextStep ? { ...cover, nextStep: pick.nextStep } : cover || pick;
 }
 
 // Recipe selection changes only the requested destination. Its internal
@@ -402,6 +409,22 @@ function sharedRoamingMove({ leader, members, roster, zoneGraph, forbiddenIds, e
   return { targets: [step || from], reason: '팀 탐색' };
 }
 
+// When the lone survivor at a clear stop cannot yet move, a ready escort
+// can reach them sooner than waiting for the usual majority rally. Keep
+// the party together and only consider a direct, fully paid step.
+function isolatedRally(members, zones, metrics, zoneGraph, now, getHold, travelTime) {
+  if (zones.length !== 2 || !travelTime || !Number.isFinite(now)
+    || zones.some(zone => metrics.get(zone).threat)) return '';
+  const [from, to] = zones;
+  if (metrics.get(to).present !== 1 || !(zoneGraph[from] || []).map(String).includes(to)) return '';
+  const patient = members.find(row => String(row.zoneId) === to);
+  const hold = getHold(patient);
+  if (hold?.reason !== 'action_wait' || !Number.isFinite(hold.readyAtSec)
+    || members.some(row => row !== patient && (getHold(row) || getRetreatAvoidZoneId(row) === to))) return '';
+  const travel = travelTime(from, to);
+  return travel > 0 && now + travel < hold.readyAtSec ? to : '';
+}
+
 export function buildTeamCoordination(options = {}) {
   const steps = buildTeamCoordinationSteps(options);
   let step = steps.next();
@@ -463,12 +486,17 @@ export function* buildTeamCoordinationSteps({
     const previousRally = zones[0];
     const recoverHpBelow = Math.max(0, Number(ruleset?.ai?.recoverHpBelow ?? 38));
     const healthy = members.every((row) => Number(row.hp) > recoverHpBelow);
-    const alternatives = zones.length > 1 && safeMembers.length === members.length && healthy && getRotationHold
+    const canReroute = zones.length > 1 && safeMembers.length === members.length && healthy && getRotationHold
       && !spawnState?.endgame && ruleset?.pvp?.teamCombatEnabled !== false
-      && getCombatSpaceId(ordered[0]) === WORLD_COMBAT_SPACE
-      && members.every(row => !stillGrowing(row) && !getRetreatAvoidZoneId(row) && !getRetreatExit(row))
-      && (isOpeningFarmPhase(day, phase) || zones.every(zone => !metrics.get(zone).threat))
-      ? new Map() : null;
+      && getCombatSpaceId(ordered[0]) === WORLD_COMBAT_SPACE && !members.some(stillGrowing);
+    const survival = canReroute && !isOpeningFarmPhase(day, phase)
+      && members.every(row => squadStrategy(row) === 'avoid');
+    // If a pursuit has filled every occupied rally, asking the isolated
+    // runner to stay there leaves their escorts without an enemy-free path.
+    const contested = survival && zones.every(zone => metrics.get(zone).threat)
+      && members.some(row => getRetreatExit(row) && metrics.get(String(row.zoneId)).present === 1);
+    const alternatives = canReroute && (contested || (members.every(row => !getRetreatAvoidZoneId(row) && !getRetreatExit(row))
+      && (isOpeningFarmPhase(day, phase) || zones.every(zone => !metrics.get(zone).threat)))) ? new Map() : null;
     const reachable = countRallyReachability(members, roster, zoneGraph, forbiddenIds, zones, stillGrowing, alternatives);
     // Keep escorting an unfinished farmer whenever a teammate can safely
     // join it. An unreachable lone farmer must not prevent ready allies
@@ -490,15 +518,20 @@ export function* buildTeamCoordinationSteps({
           && safeMembers.some(other => String(other.zoneId) === from && squadStrategy(other) === 'avoid')
           && (zoneGraph[from] || []).map(String).includes(zone);
       });
-    let rallyZone = escape ? String(escape.zoneId) : zones[0];
+    const isolated = survival && !escape && isolatedRally(ordered, zones, metrics, zoneGraph, nowSec, getRotationHold, travelTime);
+    let rallyZone = escape ? String(escape.zoneId) : isolated || zones[0];
     let rallySelection = escape ? { reason: 'retreat_rendezvous', who: idOf(escape), from: getRetreatAvoidZoneId(escape) }
-      : rallyZone !== previousRally ? { reason: 'reachable_rendezvous',
+      : !isolated && rallyZone !== previousRally ? { reason: 'reachable_rendezvous',
       previousZoneId: previousRally, previousReachableCount: reachable.get(previousRally),
       reachableCount: reachable.get(rallyZone) } : null;
     const leader = safeMembers.find((row) => String(row.zoneId) === rallyZone);
     if (alternatives && reachable.get(rallyZone) < members.length) {
-      const common = [...alternatives.values()].filter(row => row.count === members.length)
-        .sort((a, b) => a.longest - b.longest || a.total - b.total || a.zone.localeCompare(b.zone))[0];
+      const options = [...alternatives.values()].filter(row => row.count === members.length
+        && (!contested || (row.longest === 1 && !members.some(actor => getRetreatAvoidZoneId(actor) === row.zone))));
+      if (contested && travelTime) for (const row of options) {
+        row.longest = Math.max(...zones.map(from => travelTime(from, row.zone)));
+      }
+      const common = options.sort((a, b) => a.longest - b.longest || a.total - b.total || a.zone.localeCompare(b.zone))[0];
       if (common) {
         rallySelection = { reason: 'reachable_rendezvous', previousZoneId: rallyZone,
           previousReachableCount: reachable.get(rallyZone), reachableCount: common.count };

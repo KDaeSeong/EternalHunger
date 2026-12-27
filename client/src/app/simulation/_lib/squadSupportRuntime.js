@@ -3,7 +3,7 @@ import { canBasicAttackByStatus, getDamageBlockReason, getEffectiveStats, getFor
 import { isDimensionRiftDefeated } from '../../../utils/dimensionRiftDefeatLogic.js';
 import { shareCombatSpace } from '../../../utils/combatSpaceLogic.js';
 import { areSameTeam } from './teamRuntime.js';
-import { canObserveActor, isInBasicAttackRange, isInSpatialSkillRange } from './combatSpatialRuntime.js';
+import { canObserveActor, isInBasicAttackRange, isInSpatialSkillRange, spatialDistance } from './combatSpatialRuntime.js';
 import { calculateCombatDamage, getCombatStats } from './combatDamageRuntime.js';
 import { levelValue } from './characterSkillDefinitionRuntime.js';
 import { activeFocusId, chooseBasicFocus, imminentBasicFocus, matchesLocalFight, sharedTargetId } from './squadFocusRuntime.js';
@@ -49,10 +49,20 @@ function observedHit(observer, source, target, opts) {
   if (source._wildlifeHunt) return null;
   const cast = source._pendingCharacterCast;
   if (cast) {
-    if (cast.def?.type !== 'attack_skill' || cast.targetId !== idOf(target) || !(cast.releaseAtSec >= nowSec)
-      || !opts.validCast(source, cast) || getDamageBlockReason(source, target)) return null;
+    if (cast.def?.type !== 'attack_skill' || !(cast.releaseAtSec >= nowSec)) return null;
+    // 광역기는 주 대상의 위치를 중심으로 주변 대원별 방어력을 적용한다.
+    // 현재 관측한 범위만 사용하고, 발동 전 이동 가능성은 다음 판단에서 다시 확인한다.
+    let area;
+    if (cast.targetId !== idOf(target)) {
+      const radius = Number(cast.def.radius);
+      if (opts.settings?.teamCombatEnabled === false || !(radius > 0)) return null;
+      const center = roster.find(row => idOf(row) === cast.targetId);
+      if (!center || !canObserveActor(observer, center, roster) || spatialDistance(center, target) > radius + 1e-6) return null;
+      area = { centerId: cast.targetId, radius };
+    }
+    if (!opts.validCast(source, cast) || getDamageBlockReason(source, target)) return null;
     const estimatedDamage = opts.pendingDamage(source, target, cast);
-    return { kind: 'skill', atSec: cast.releaseAtSec, sourceId: idOf(source), estimatedDamage };
+    return { kind: 'skill', atSec: cast.releaseAtSec, sourceId: idOf(source), estimatedDamage, ...area };
   }
   const forced = getForcedControlEffect(source);
   if (!forced && (!matchesLocalFight(source, target) || isAiRecoveryLocked(source, nowSec))) return null;

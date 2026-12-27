@@ -5,7 +5,7 @@ import { calculateCombatDamage } from './combatDamageRuntime.js';
 import { filterObservableActors, getSpatialStats, spatialDistance, SPATIAL_STEP_SEC } from './combatSpatialRuntime.js';
 import { getBasicAttackIntervalSec } from './combatTimingRuntime.js';
 import { matchesLocalFight } from './squadFocusRuntime.js';
-import { retreatThreshold } from './squadStrategyRuntime.js';
+import { retreatThreshold, squadStrategy } from './squadStrategyRuntime.js';
 import { canJoinTeamCombat } from './teamCombatRuntime.js';
 import { areSameTeam } from './teamRuntime.js';
 import { getLocalTeamCombatants } from './teamTacticsRuntime.js';
@@ -15,6 +15,19 @@ export function getAssaultContact(actor, roster, newDeadIds = []) {
   const local = getLocalTeamCombatants(actor, roster.filter(row => !newDeadIds.includes(row._id)));
   const visible = filterObservableActors(actor, local.enemies, local.allies);
   return { allies: local.allies, enemies: visible.filter(isTargetableByStatus), visible };
+}
+
+// 생존 전술의 추가 회피 여유 때문에 이미 싸우는 동료를 남겨 두지 않는다.
+// 지원을 예약하거나 동료의 시전, 이동 대기, 행동 비용을 바꾸지는 않는다.
+export function shouldStayWithCommittedAlly(actor, info, contact, { nowSec, ruleset, forbiddenIds }) {
+  if (squadStrategy(actor) !== 'avoid' || !info.shouldAvoid || info.allyCount < 2
+    || info.enemyCount > info.allyCount || info.comparison.ratio < Math.max(.5, Number(ruleset.ai?.fightAvoidMinRatio ?? .4))
+    || actor.hp <= Math.max(Number(ruleset.ai?.escapeHpBelow ?? 42), Number(ruleset.ai?.recoverHpBelow ?? 38))
+    || forbiddenIds.has(String(actor.zoneId))) return false;
+  return contact.allies.some(ally => ally._id !== actor._id
+    && (ally._pendingCharacterCast || ally._actionReadyAtSec > nowSec || !canMoveByStatus(ally) || !canActVoluntarilyByStatus(ally))
+    && contact.enemies.some(enemy => matchesLocalFight(ally, enemy)
+      || (enemy._combatIntent?.targetId === ally._id && matchesLocalFight(enemy, ally))));
 }
 
 // 이미 각자의 행동과 기본 공격을 쓸 수 있는 대원끼리만 첫 타격 시점을 비교한다.

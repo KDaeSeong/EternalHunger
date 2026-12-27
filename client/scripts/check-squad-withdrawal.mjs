@@ -352,6 +352,40 @@ check('a recovering companion cannot cover a lethal basic attack at the landing'
   }
 });
 
+check('an isolated runner still locked in a stronger occupied landing continues on the next field action', () => {
+  const setup = () => {
+    const p = scene('growth', { a: ['c'], c: ['a', 'd'], d: ['c'] });
+    p.flee.hp = 92;
+    p.add(fighter('second', 'two', 6));
+    p.guard = p.add(fighter('guard', 'three', 9, { zoneId: 'c', _spatial: point(9, 'c') }));
+    assert.equal(p.evade().toZoneId, 'c');
+    assert.equal(p.flee._retreatExit.contested, true);
+    p.flee._spatial = point(4, 'c');
+    p.state.currentActionSec = () => 401;
+    p.actions.atNow = () => ({ sec: p.state.currentActionSec() });
+    return p;
+  };
+  const p = setup();
+  const step = move(p, p.flee);
+  assert.equal(step.fleeInterruptReason, 'exposed_landing');
+  assert.equal(step.actor.zoneId, 'd');
+  assert.equal(step.actor._recentCombatUntil, 404);
+  assert.ok(p.events.some(e => e.reason === 'flee:exposed_landing' && e.retreatOutcome === 'moved'));
+  for (const change of [
+    s => { s.state.currentActionSec = () => 408; },
+    s => { s.flee.hp = 100; },
+    s => { s.guard.hp = 0; },
+    s => { delete s.flee._retreatExit; },
+    s => { delete s.flee._retreatExit.contested; },
+    s => { s.state.isSoloMatch = true; },
+    s => { s.state.ruleset.pvp.teamCombatEnabled = false; },
+    s => { s.add(fighter('helper', 'one', 7, { zoneId: 'c' })); },
+  ]) {
+    const test = setup();
+    change(test);
+    assert.notEqual(move(test, test.flee).fleeInterruptReason, 'exposed_landing', String(change));
+  }
+});
 check('a visible pursuer ready before the runner interrupts a retained hunting goal', () => {
   for (const trapped of [false, true]) {
     const p = pursued();

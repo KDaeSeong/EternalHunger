@@ -15,7 +15,7 @@ export function consumeRetreatAvoidDecision(actor) {
   return zoneId;
 }
 
-export function rememberRetreatOrigin(actor, zoneId, { to = actor?.zoneId, isSoloMatch, ruleset } = {}) {
+export function rememberRetreatOrigin(actor, zoneId, { to = actor?.zoneId, isSoloMatch, ruleset, contested = false } = {}) {
   if (!actor || typeof actor !== 'object') return actor;
   const origin = String(zoneId || '');
   actor._retreatAvoidZoneId = origin;
@@ -23,6 +23,7 @@ export function rememberRetreatOrigin(actor, zoneId, { to = actor?.zoneId, isSol
   if (origin && to && origin !== String(to) && !isSoloMatch && ruleset?.pvp?.teamCombatEnabled !== false
     && getCombatSpaceId(actor) === WORLD_COMBAT_SPACE) {
     actor._retreatExit = { from: origin, zoneId: String(to), mapId: getCombatMapId(actor) };
+    if (contested) actor._retreatExit.contested = true;
   } else delete actor._retreatExit;
   return actor;
 }
